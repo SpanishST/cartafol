@@ -99,8 +99,8 @@ export const recouper = (b: Base, envoi: string, coupes: number[]) => {
 
 /** Supprime le document et rend les chemins des fichiers devenus inutiles. */
 export const supprimerDocument = (b: Base, id: number): string[] => {
-  const pages = b.tous<{ image: string; fichier_id: number; envoi_id: string }>('SELECT image, fichier_id, envoi_id FROM page WHERE document_id = ?', id);
-  const chemins = pages.map((p) => p.image);
+  const pages = b.tous<{ image: string; photo: string | null; fichier_id: number; envoi_id: string }>('SELECT image, photo, fichier_id, envoi_id FROM page WHERE document_id = ?', id);
+  const chemins = pages.flatMap((p) => [p.image, ...(p.photo ? [p.photo] : [])]);
   oublier(b, id);
   for (const f of new Set(pages.map((p) => p.fichier_id))) {
     // Un même PDF peut contenir plusieurs documents.
@@ -114,7 +114,7 @@ export const supprimerDocument = (b: Base, id: number): string[] => {
 
 /** Pour un envoi en échec, qui n'a donc aucun document. */
 export const supprimerEnvoi = (b: Base, id: string): string[] => {
-  const chemins = b.tous<{ c: string }>('SELECT chemin c FROM fichier WHERE envoi_id = ?1 UNION ALL SELECT image FROM page WHERE envoi_id = ?1', id).map((l) => l.c);
+  const chemins = b.tous<{ c: string }>('SELECT chemin c FROM fichier WHERE envoi_id = ?1 UNION ALL SELECT image FROM page WHERE envoi_id = ?1 UNION ALL SELECT photo FROM page WHERE envoi_id = ?1 AND photo IS NOT NULL', id).map((l) => l.c);
   b.faire('DELETE FROM envoi WHERE id = ?', id);
   return chemins;
 };

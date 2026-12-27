@@ -47,7 +47,7 @@ export const fauxModele = () => {
       const lire = async (jpeg: Buffer) => {
         const { channels: [r, g] } = await sharp(await sharp(jpeg).extract({ left: 5, top: 5, width: 20, height: 20 }).toBuffer()).stats();
         const p = g!.mean > 60 ? PAPIERS[1]! : PAPIERS[Math.round(r!.mean / 20)]!; // sans coin : la facture d'exemple des réglages
-        return { contenu: p.texte, debut_document: p.debut };
+        return { contenu: p.texte, debut_document: p.debut, coins: p === PAPIERS[7] ? [[100, 60], [900, 60], [900, 940], [100, 940]].map(([x, y]) => ({ x, y })) : [] }; // le relevé est recadré
       };
       const v = d.nom === 'extraction' ? { pages: await Promise.all(d.images!.map(lire)) }
         : d.nom === 'tri' ? { documents: JSON.parse(d.texte).documents.filter((x: { titre: string }) => /voiture/.test(x.titre)).map((x: { id: number }) => x.id) }

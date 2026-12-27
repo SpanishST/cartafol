@@ -36,7 +36,7 @@ export const Fiche = ({ id }: { id: number }) => {
   return <>
     <div className="rangee entre"><Link href="/" className="retour"><Icone nom="back" />{t('Tous les documents')}</Link>{verifier && douteux && <span className="discret">{autres.length ? t('Encore {n} à vérifier', { n: autres.length + 1 }) : t('Dernier à vérifier')}</span>}</div>
     <div className="fiche">
-      <Lecteur d={d} page={Math.min(page, d.contenu.length)} setPage={(n) => { setPage(n); setCible(null); }} vue={vue} setVue={setVue} cible={cible} />
+      <Lecteur d={d} rafraichir={rafraichir} page={Math.min(page, d.contenu.length)} setPage={(n) => { setPage(n); setCible(null); }} vue={vue} setVue={setVue} cible={cible} />
       <section aria-label={t('Informations lues')} className="infos">
         {d.etat === 'en_cours' ? <><h1>{t('Classement en cours…')}</h1><p className="discret">{t('Cette page se met à jour toute seule.')}</p></> : <>
           <Titre titre={d.titre} corriger={corriger} />
@@ -104,7 +104,7 @@ const Doute = ({ q, id, corriger, rafraichir }: { q: Question; id: number; corri
       </div>}</section>;
 };
 
-const Lecteur = ({ d, page, setPage, vue, setVue, cible }: { d: Doc; page: number; setPage: (n: number) => void; vue: 'page' | 'contenu'; setVue: (v: 'page' | 'contenu') => void; cible: string | null }) => {
+const Lecteur = ({ d, rafraichir, page, setPage, vue, setVue, cible }: { d: Doc; rafraichir: (d: Doc) => void; page: number; setPage: (n: number) => void; vue: 'page' | 'contenu'; setVue: (v: 'page' | 'contenu') => void; cible: string | null }) => {
   const [grand, setGrand] = useState(false), [zoom, setZoom] = useState(false), avis = useAvis(), texte = useRef<HTMLDivElement>(null), p = d.contenu[page - 1], n = d.contenu.length;
   useLayoutEffect(() => {
     if (vue !== 'contenu' || !texte.current) return;
@@ -122,11 +122,14 @@ const Lecteur = ({ d, page, setPage, vue, setVue, cible }: { d: Doc; page: numbe
     avis({ texte: t('Contenu copié.|Contenu des {n} pages copié.', { n }) });
   };
   if (!p) return null;
+  const image = `/api/pages/${p.id}/image${p.recadree ? '?recadree' : ''}`; // une autre adresse, pour que l'image change à l'écran
+  const photoEntiere = () => void appeler<Doc>('DELETE', `/api/pages/${p.id}/recadrage`).then(rafraichir).catch((e) => avis({ texte: messageDe(e), erreur: true }));
   const pager = n > 1 && <div className="pager"><button type="button" className="rond blanc" aria-label={t('Page précédente')} disabled={page === 1} onClick={() => setPage(page - 1)}><Icone nom="back" /></button><span>{t('Page {page} sur {total}', { page, total: n })}</span><button type="button" className="rond blanc" aria-label={t('Page suivante')} disabled={page === n} onClick={() => setPage(page + 1)}><Icone nom="next" /></button></div>;
   return <section aria-label={t('Document')} className="lecteur"><div className="rangee"><div className="onglets">{(['page', 'contenu'] as const).map((v) => <button key={v} type="button" aria-pressed={vue === v} onClick={() => setVue(v)}>{v === 'page' ? t('Page') : t('Contenu')}</button>)}</div>{pager}{vue === 'page' ? <button type="button" className="bouton blanc" onClick={() => setGrand(true)}>{t('Agrandir')}</button> : <button type="button" className="bouton blanc" onClick={() => void copier()}>{t('Copier')}</button>}</div>
-    {vue === 'page' ? <button type="button" className="feuille" aria-label={t('Agrandir la page {page}', { page })} onClick={() => setGrand(true)}><img src={`/api/pages/${p.id}/image`} alt={t('Page {page} du document', { page })} /></button>
+    {vue === 'page' ? <button type="button" className="feuille" aria-label={t('Agrandir la page {page}', { page })} onClick={() => setGrand(true)}><img src={image} alt={t('Page {page} du document', { page })} /></button>
       : <div ref={texte} className="contenu" tabIndex={0} role="region" aria-label={t('Contenu de la page {page}', { page })}><Markdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <span>{alt}</span>, a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer nofollow">{children}</a>, h1: 'h3', h2: 'h3', h3: 'h4' }}>{p.contenu || t('*Page vide*')}</Markdown></div>}
-    {grand && <Dialogue large titre={t('Page {page} sur {total}', { page, total: n })} fermer={() => setGrand(false)}><div className="rangee">{pager}<button type="button" className="bouton contour" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? t('Page entière') : t('Taille réelle')}</button><a className="bouton nu" href={`/api/fichiers/${p.fichier}`} download>{t('Télécharger l’original')}</a></div><div className={`loupe ${zoom ? 'zoom' : ''}`} tabIndex={0} role="region" aria-label={t('Page agrandie')}><img src={`/api/pages/${p.id}/image`} alt={t('Page {page} du document', { page })} /></div></Dialogue>}</section>;
+    {vue === 'page' && p.recadree && <button type="button" className="bouton souligne" onClick={photoEntiere}>{t('Mal recadrée ? Remettre la photo entière')}</button>}
+    {grand && <Dialogue large titre={t('Page {page} sur {total}', { page, total: n })} fermer={() => setGrand(false)}><div className="rangee">{pager}<button type="button" className="bouton contour" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? t('Page entière') : t('Taille réelle')}</button><a className="bouton nu" href={`/api/fichiers/${p.fichier}`} download>{t('Télécharger l’original')}</a></div><div className={`loupe ${zoom ? 'zoom' : ''}`} tabIndex={0} role="region" aria-label={t('Page agrandie')}><img src={image} alt={t('Page {page} du document', { page })} /></div></Dialogue>}</section>;
 };
 
 const Proches = ({ id }: { id: number }) => {

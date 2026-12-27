@@ -37,6 +37,8 @@ You need Node.js 24 or later, or [Docker](#docker).
 
 Images added together are read in the order of their names, and the AI splits them into documents. Each PDF is read on its own.
 
+When a photo shows a sheet lying on a table, the AI also gives its four corners, and the server crops and straightens it. If the result is wrong, the document page has a button to restore the whole photo. The original file is always kept.
+
 Forgotten password: run `npm run cli forget` while the server is running, then reload the page.
 
 Settings can also come from a `.env` file, see `.env.example`. What you save in the web interface wins. Keys saved there are encrypted with `data/secret-key`, so back up the whole `data` folder.

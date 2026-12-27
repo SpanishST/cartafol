@@ -1,4 +1,5 @@
 import { classer, extraire, PAGES_PAR_APPEL, type Domaine } from '@cartafol/core/harness.ts';
+import { recadrer, type Point } from '@cartafol/core/crop.ts';
 import { FormatRefuse, preparer } from '@cartafol/core/images.ts';
 import { MoteurIndisponible, type Moteur } from '@cartafol/core/engine.ts';
 import { octets } from '@cartafol/core/search.ts';
@@ -14,6 +15,15 @@ const ESSAIS_MAX = 3;
 
 /** `langueFiches` : la langue dans laquelle l'IA écrit titres et descriptions. */
 export const creerFile = (b: Base, stockage: Stockage, moteur: Moteur, journal: Journal, { ouvriers = 2, delaiMs = 15_000, langueFiches = (): Langue => 'fr' } = {}) => {
+  /** Range la feuille découpée à côté de la photo. Au moindre souci, la photo reste telle quelle. */
+  const recadrage = async (p: { image: string; chemin: string }, coins: Point[] = []) => {
+    if (p.chemin.endsWith('.pdf') || !coins.length) return null;
+    try {
+      const feuille = await recadrer(await stockage.lire(p.chemin), coins), image = p.image.replace(/\.jpg$/, '-cropped.jpg');
+      if (feuille) await stockage.ecrire(image, feuille);
+      return feuille && image;
+    } catch (e) { journal.warn({ raison: String(e) }, 'photo non recadrée'); return null; }
+  };
   const extraction = async (envoi: string) => {
     for (const f of b.tous<{ id: number; chemin: string; sha256: string }>('SELECT id, chemin, sha256 FROM fichier WHERE envoi_id = ? AND prepare = 0 ORDER BY ordre', envoi)) {
       const images = await preparer(await stockage.lire(f.chemin));
@@ -27,11 +37,13 @@ export const creerFile = (b: Base, stockage: Stockage, moteur: Moteur, journal: 
     }
     // Chaque lot lu est enregistré aussitôt : un redémarrage ne le repaie pas.
     for (;;) {
-      const lot = b.tous<{ id: number; numero: number; image: string }>('SELECT id, numero, image FROM page WHERE envoi_id = ? AND contenu IS NULL ORDER BY numero LIMIT ?', envoi, PAGES_PAR_APPEL);
+      const lot = b.tous<{ id: number; numero: number; image: string; chemin: string }>('SELECT p.id, p.numero, p.image, f.chemin FROM page p JOIN fichier f ON f.id = p.fichier_id WHERE p.envoi_id = ? AND p.contenu IS NULL ORDER BY p.numero LIMIT ?', envoi, PAGES_PAR_APPEL);
       if (!lot.length) break;
       const precedente = b.un<{ contenu: string }>('SELECT contenu FROM page WHERE envoi_id = ? AND numero = ?', envoi, lot[0]!.numero - 1)?.contenu ?? null;
       const { pages } = await extraire(moteur, await Promise.all(lot.map((p) => stockage.lire(p.image))), precedente, langue());
-      b.transaction(() => lot.forEach((p, i) => b.faire('UPDATE page SET contenu = ?, debut = ? WHERE id = ?', pages[i]!.contenu, Number(pages[i]!.debut_document), p.id)));
+      const feuilles: (string | null)[] = [];
+      for (const [i, p] of lot.entries()) feuilles.push(await recadrage(p, pages[i]!.coins));
+      b.transaction(() => lot.forEach((p, i) => b.faire('UPDATE page SET contenu = ?1, debut = ?2, photo = CASE WHEN ?3 IS NULL THEN photo ELSE image END, image = coalesce(?3, image) WHERE id = ?4', pages[i]!.contenu, Number(pages[i]!.debut_document), feuilles[i]!, p.id)));
     }
     return () => assembler(b, envoi);
   };

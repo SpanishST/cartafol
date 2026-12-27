@@ -4,7 +4,7 @@ import type { Langue } from './i18n.ts';
 export type Resume = { id: number; titre: string; description: string; type: string; domaine: string | null; emetteur: string | null; date: string | null; etat: 'en_cours' | 'classe' | 'a_verifier'; raisons: string[]; pages: number; ajoute_le: string; envoi: string; premiere_page: number; montant: string | null };
 export type Champ = { id: number; cle: string; nature: 'date' | 'montant' | 'reference' | 'autre'; valeur: string; page: number | null; citation: string | null; probleme: string | null };
 export type Question = { sorte: 'classement' | 'date' | 'emetteur' | 'champ' | 'libre'; question: string; detail: string; champ: number | null; choix: { libelle: string; valeur: string }[] };
-export type Fiche = Resume & { champs: Champ[]; contenu: { id: number; page: number; contenu: string; fichier: number }[]; question: Question | null; corrections?: number[] };
+export type Fiche = Resume & { champs: Champ[]; contenu: { id: number; page: number; contenu: string; fichier: number; recadree: boolean }[]; question: Question | null; corrections?: number[] };
 export type Modification = { titre?: string; description?: string; domaine?: string; emetteur?: string; date?: string | null; champs?: { id: number; valeur: string }[]; verifie?: true };
 export type Envoi = { id: string | null; etat: 'en_cours' | 'termine' | 'echec' | 'doublon'; erreur: string | null; attente: string | null; pages: number; pages_lues: number; documents: Resume[]; noms: string[]; doublons?: { nom: string; envoi: string | null }[] };
 export type Domaine = { id: number; nom: string; description: string; protege: number; documents: number };

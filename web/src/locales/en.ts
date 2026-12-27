@@ -173,6 +173,7 @@ export const WEB_EN = {
   '*Page vide*': '*Empty page*',
   'Page entière': 'Whole page',
   'Taille réelle': 'Actual size',
+  'Mal recadrée ? Remettre la photo entière': 'Badly cropped? Restore the whole photo',
   'Télécharger l’original': 'Download the original',
   'Page agrandie': 'Enlarged page',
   'Documents proches': 'Similar documents',

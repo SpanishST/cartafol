@@ -37,6 +37,8 @@ Il faut Node.js 24 ou plus, ou [Docker](#avec-docker).
 
 Les images ajoutées ensemble sont lues dans l'ordre de leurs noms, et l'IA sépare les documents. Chaque PDF est lu à part.
 
+Quand une photo montre une feuille posée sur une table, l'IA donne aussi ses quatre coins, et le serveur la découpe et la redresse. Si le résultat est raté, un bouton sur la page du document remet la photo entière. Le fichier d'origine est toujours gardé.
+
 Mot de passe oublié : `npm run cli oublier`, serveur lancé, puis recharger la page.
 
 Les réglages peuvent aussi venir d'un fichier `.env`, voir `.env.example`. Ce qui est enregistré dans l'interface l'emporte. Les clés y sont chiffrées avec `data/secret-key` : sauvegardez tout le dossier `data`.

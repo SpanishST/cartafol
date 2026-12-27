@@ -43,7 +43,7 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
     if (!l) throw new Refus(404, 'Document inconnu.');
     return { ...presenter(l),
       champs: b.tous<ChampLu>('SELECT id, cle, nature, valeur, page, citation, probleme FROM champ WHERE document_id = ? ORDER BY id', id),
-      contenu: b.tous<{ id: number; page: number; contenu: string; fichier: number }>('SELECT p.id, p.rang page, p.contenu, p.fichier_id fichier FROM page p WHERE document_id = ? ORDER BY rang', id) };
+      contenu: b.tous<{ id: number; page: number; contenu: string; fichier: number; recadree: number }>('SELECT p.id, p.rang page, p.contenu, p.fichier_id fichier, p.photo IS NOT NULL recadree FROM page p WHERE document_id = ? ORDER BY rang', id).map((p) => ({ ...p, recadree: !!p.recadree })) };
   };
   const pret = (id: number) => { const d = document(id); if (d.etat === 'en_cours') throw new Refus(409, 'Document en cours de lecture, réessayez dans un instant.'); return d; };
   const idDomaine = (nom: string | undefined) => { if (nom === undefined) return null; const d = domaineParNom(b, nom); if (!d) throw new Refus(404, 'Domaine inconnu : {nom}.', { nom }); return d.id; };
@@ -172,6 +172,14 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
       if (coupes.some((c) => c > e.pages)) throw new Refus(400, 'Cet envoi n’a que {n} page.|Cet envoi n’a que {n} pages.', { n: e.pages });
       b.transaction(() => recouperEnBase(b, id, coupes));
       file.reveiller();
+    },
+    /** Remet la photo entière à la place de son recadrage. */
+    async annulerRecadrage(page: number) {
+      const p = b.un<{ image: string; photo: string | null; document_id: number }>('SELECT image, photo, document_id FROM page WHERE id = ?', page);
+      if (!p?.photo) throw new Refus(404, 'Cette page n’est pas recadrée.');
+      b.faire('UPDATE page SET image = photo, photo = NULL WHERE id = ?', page);
+      await effacer([p.image]);
+      return p.document_id;
     },
     /** Le PDF d'origine s'il correspond exactement au document, sinon un PDF fait avec ses pages. */
     async pdf(id: number): Promise<{ nom: string; contenu: Buffer }> {

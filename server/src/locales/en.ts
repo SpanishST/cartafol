@@ -173,6 +173,8 @@ export const SERVER_EN = {
   'Pour relier votre compte Telegram, scannez ce code ou ouvrez ce lien. Il sert une seule fois, pendant une heure.': 'To link your Telegram account, scan this code or open this link. It works once, for one hour.',
   'secrets illisibles, la clé a changé : ressaisissez-les dans l’interface': 'secrets cannot be read, the key has changed: enter them again in the web interface',
   'tâche terminée': 'task done',
+  'photo non recadrée': 'photo not cropped',
+  'Cette page n’est pas recadrée.': 'This page is not cropped.',
   'tâche en erreur': 'task failed',
   'erreur interne': 'internal error',
   'Telegram est injoignable, nouveaux essais en cours': 'Telegram cannot be reached, retrying',

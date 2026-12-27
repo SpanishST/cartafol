@@ -98,6 +98,18 @@ try {
     await p.locator('.doutes').waitFor({ state: 'detached' });
   });
 
+  await etape('photo recadrée, puis remise entière', async () => {
+    await p.goto(adresse);
+    await p.getByRole('link', { name: 'Relevé de compte de mars' }).click();
+    const image = p.getByRole('img', { name: 'Page 1 du document' }), largeur = () => image.evaluate((i: HTMLImageElement) => (i.complete ? i.naturalWidth : 0));
+    await jusqua(async () => { const l = await largeur(); return l > 0 && l < 800; });
+    await inspecter('recadree');
+    await bouton('Mal recadrée ? Remettre la photo entière').click();
+    await jusqua(async () => (await largeur()) === 900);
+    assert.equal(await bouton('Mal recadrée ? Remettre la photo entière').count(), 0);
+    await p.goto(adresse);
+  });
+
   await etape('fiche : corriger, annuler, retrouver le passage', async () => {
     await p.getByRole('link', { name: 'Facture d’électricité de mars' }).click();
     const montant = p.getByLabel('Montant total');

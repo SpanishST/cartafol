@@ -58,6 +58,9 @@ CREATE TABLE appareil (id INTEGER PRIMARY KEY, nom TEXT NOT NULL, empreinte TEXT
 `, `
 -- Langue du bot pour ce compte : celle de son Telegram, puis celle qu'il choisit
 ALTER TABLE telegram_compte ADD COLUMN langue TEXT;
+`, `
+-- La photo entière, quand « image » en est le recadrage
+ALTER TABLE page ADD COLUMN photo TEXT;
 `];
 
 export type Base = ReturnType<typeof ouvrirBase>;

@@ -188,9 +188,15 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
     const p = b.un<{ image: string }>('SELECT image FROM page WHERE id = ?', valider(Numero, req.params).id);
     if (!p) throw new Refus(404, 'Page inconnue.');
     const { largeur } = valider(z.object({ largeur: z.enum(['160', '480']).optional() }), req.query);
-    if (largeur) return rep.type('image/jpeg').header('Cache-Control', 'private, max-age=31536000, immutable').send(await sharp(stockage.absolu(p.image)).resize({ width: Number(largeur), withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer());
-    return rep.type('image/jpeg').header('Cache-Control', 'private, max-age=31536000, immutable').send(fs.createReadStream(stockage.absolu(p.image)));
+    // L'image d'une page change si son recadrage est annulé : le navigateur garde sa copie, mais demande si elle est encore bonne.
+    const etag = `"${path.basename(p.image, '.jpg')}-${largeur ?? 'entiere'}"`;
+    rep.header('Cache-Control', 'private, no-cache').header('ETag', etag);
+    if (req.headers['if-none-match'] === etag) return rep.code(304).send();
+    rep.type('image/jpeg');
+    if (largeur) return rep.send(await sharp(stockage.absolu(p.image)).resize({ width: Number(largeur), withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer());
+    return rep.send(fs.createReadStream(stockage.absolu(p.image)));
   });
+  app.delete('/api/pages/:id/recadrage', async (req) => document(await ops.annulerRecadrage(valider(Numero, req.params).id)));
   app.get('/api/fichiers/:id', async (req, rep) => {
     const f = b.un<{ chemin: string; nom: string }>('SELECT chemin, nom FROM fichier WHERE id = ?', valider(Numero, req.params).id);
     if (!f) throw new Refus(404, 'Fichier inconnu.');

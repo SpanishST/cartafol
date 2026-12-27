@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { MoteurIndisponible, ReponseInvalide, RIEN } from '@cartafol/core/engine.ts';
-import { demarrer, dossierTemporaire, fauxMoteur, jusqua, photos } from './helpers.ts';
+import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
+import sharp from 'sharp';
+import { demarrer, dossierTemporaire, fauxMoteur, jusqua, lirePage, numeroLu, photos } from './helpers.ts';
 
 const menage: (() => unknown)[] = [];
 after(async () => { for (const f of menage) await f(); });
@@ -126,4 +128,41 @@ test('supprimer un document efface ses fichiers et son index', async () => {
   assert.equal((await s.envoyer(await photos(1))).code, 202, 'on peut le renvoyer');
   await s.repos();
   assert.ok(fs.existsSync(path.join(s.dossier, 'cartafol.db')));
+});
+
+test('photo recadrée d’après les coins donnés par le modèle, puis remise entière', async () => {
+  const s = await nouveau(), d = s.moteur.demander, coins = [[200, 200], [800, 200], [800, 800], [200, 800]].map(([x, y]) => ({ x, y }));
+  s.moteur.demander = async (x) => {
+    if (x.nom !== 'extraction') return d.call(s.moteur, x) as never;
+    const pages = await Promise.all(x.images!.map(async (i) => { const n = await numeroLu(i); return { ...lirePage(n), coins: n === 2 ? 'illisible' : n === 3 ? [] : coins }; }));
+    return { valeur: x.schema.parse({ pages }), usage: { cout: 0, entree: 0, sortie: 0, ms: 0 } };
+  };
+  const taille = async (id: number) => { const m = await sharp((await s.api('GET', `/api/pages/${id}/image`)).corps).metadata(); return [m.width, m.height]; };
+  await s.envoyer(await photos(1, 2, 3));
+  await s.repos();
+  const [{ id }] = (await s.api('GET', '/api/documents')).corps.documents, { contenu } = (await s.api('GET', `/api/documents/${id}`)).corps;
+  assert.deepEqual(contenu.map((p: any) => p.recadree), [true, false, false], 'des coins mal formés ne font pas échouer la lecture');
+  assert.deepEqual(await taille(contenu[0].id), [37, 49]);
+  assert.deepEqual(await taille(contenu[1].id), [60, 80]);
+  assert.equal(fichiers(s.dossier), 7); // 3 originaux, 3 photos, 1 recadrage
+
+  const image = (etag?: string) => s.app.inject({ url: `/api/pages/${contenu[0].id}/image`, headers: { authorization: `Bearer ${s.jeton}`, ...(etag ? { 'if-none-match': etag } : {}) } });
+  const etag = (await image()).headers.etag as string;
+  assert.equal((await image(etag)).statusCode, 304);
+  const apres = await s.api('DELETE', `/api/pages/${contenu[0].id}/recadrage`);
+  assert.equal(apres.corps.contenu[0].recadree, false);
+  assert.equal((await image(etag)).statusCode, 200, 'l’ancienne image gardée par le navigateur n’est plus bonne');
+  assert.deepEqual(await taille(contenu[0].id), [60, 80]);
+  assert.equal(fichiers(s.dossier), 6);
+  assert.equal((await s.api('DELETE', `/api/pages/${contenu[0].id}/recadrage`)).code, 404);
+
+  // Un PDF n'est jamais recadré, et supprimer un document recadré ne laisse rien.
+  await s.envoyer([await pdfDepuisImages(await photos(6))]);
+  await s.envoyer(await photos(7));
+  await s.repos();
+  const docs = (await s.api('GET', '/api/documents')).corps.documents;
+  const recadrees = (await Promise.all(docs.map(async (x: any) => (await s.api('GET', `/api/documents/${x.id}`)).corps.contenu))).flat().filter((p: any) => p.recadree);
+  assert.equal(recadrees.length, 1);
+  for (const x of docs) await s.api('DELETE', `/api/documents/${x.id}`);
+  assert.equal(fichiers(s.dossier), 0);
 });
