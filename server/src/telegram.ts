@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as attendre } from 'node:timers/promises';
 import { comprendreCorrection } from '@cartafol/core/correction.ts';
 import { ILLISIBLE, type Domaine } from '@cartafol/core/harness.ts';
+import { reconnaitre } from '@cartafol/core/images.ts';
 import { MoteurIndisponible, type Moteur } from '@cartafol/core/engine.ts';
 import { choisirLangue, estLangue, langue, LANGUES } from '@cartafol/core/shared/i18n.ts';
 import { jour } from '@cartafol/core/shared/text.ts';
@@ -123,8 +124,8 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
   };
 
   // --- Réception des pages
-  const minuteries = new Map<number, NodeJS.Timeout[]>();
-  const stopper = (chat: number) => { minuteries.get(chat)?.forEach(clearTimeout); minuteries.delete(chat); };
+  const minuteries = new Map<number, NodeJS.Timeout>();
+  const stopper = (chat: number) => { clearTimeout(minuteries.get(chat)); minuteries.delete(chat); };
   const lotDe = (chat: number) => b.un<Lot>('SELECT * FROM telegram_lot WHERE chat_id = ?', chat);
   const pagesDuLot = (chat: number) => b.tous<{ message_id: number; nom: string; chemin: string; compressee: number }>('SELECT * FROM telegram_page WHERE chat_id = ? ORDER BY message_id', chat);
   const ouvrirLot = (chat: number, mode: Lot['mode']) => b.faire("INSERT INTO telegram_lot (chat_id, envoi_id, mode) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET mode = CASE WHEN mode = 'dossier' THEN mode ELSE excluded.mode END", chat, crypto.randomUUID(), mode);
@@ -140,28 +141,34 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     for (const p of pages) await stockage.supprimer(p.chemin);
   };
 
-  /** Le compteur reste en bas de la conversation. Une simple photo part toute seule si personne ne répond ; un dossier attend « Terminé ». */
+  /** Le compteur reste en bas de la conversation. Rien n'est lu avant « Terminé ». */
   const compter = async (chat: number) => {
     const lot = lotDe(chat);
     if (!lot) return;
     const n = pagesDuLot(chat).length, auto = lot.mode === 'auto';
     if (auto && !n) return;
-    const suite = auto ? t('Une autre page ? Envoyez-la. Sinon, touchez « Terminé ». Sans réponse, je lis dans {n} seconde.|Une autre page ? Envoyez-la. Sinon, touchez « Terminé ». Sans réponse, je lis dans {n} secondes.', { n: Math.round(config.TELEGRAM_WAIT_SECONDS) }) : t('Envoyez la suite, puis touchez « Terminé ».');
+    const suite = auto ? t('Une autre page ? Envoyez-la. Sinon, touchez « Terminé ».') : t('Envoyez la suite, puis touchez « Terminé ».');
     const m = await dire(chat, n ? `${gras(t('{n} fichier reçu|{n} fichiers reçus', { n }))}\n${suite}` : t('Envoyez vos pages, en plusieurs fois si besoin. Je les lis quand vous touchez « Terminé ».'),
-      { discret: true, clavier: auto ? [[bouton(t('Ajouter une page'), 'lot:plus'), bouton(t('Terminé'), 'lot:fin')]] : [...(n ? [[bouton(t('Terminé'), 'lot:fin')], [bouton(t('Retirer le dernier'), 'lot:moins'), bouton(t('Tout annuler'), 'lot:non')]] : [[bouton(t('Annuler'), 'lot:non')]])] });
+      { discret: true, clavier: auto ? [[bouton(t('Ajouter une page'), 'lot:plus'), bouton(t('Terminé'), 'lot:fin')], [bouton(t('Tout annuler'), 'lot:non')]] : [...(n ? [[bouton(t('Terminé'), 'lot:fin')], [bouton(t('Retirer le dernier'), 'lot:moins'), bouton(t('Tout annuler'), 'lot:non')]] : [[bouton(t('Annuler'), 'lot:non')]])] });
     // Le lot a pu partir pendant l'envoi de ce message : il n'a plus rien à proposer.
     const garde = b.faire('UPDATE telegram_lot SET statut = ? WHERE chat_id = ? AND envoi_id = ?', m, chat, lot.envoi_id).changes;
     await effacer(chat, [...(lot.statut ? [lot.statut] : []), ...(garde ? [] : [m])]);
   };
-  /** Après un court silence, met à jour le compteur. Sans réponse, lance la lecture ; des PDF seuls sont complets, rien n'est demandé. */
+  const armer = (chat: number, secondes: number, f: (chat: number) => Promise<void>) => {
+    stopper(chat);
+    minuteries.set(chat, setTimeout(() => { minuteries.delete(chat); enFond(() => f(chat), chat); }, secondes * 1000));
+  };
+  /** Sans ce message, les photos resteraient en attente sans que personne le sache : insister si le réseau manque. */
+  const demander = async (chat: number) => {
+    try { await compter(chat); } catch (e) { if (e instanceof GrammyError) throw e; if (!arrete && !minuteries.has(chat)) armer(chat, 30, demander); }
+  };
+  /** Après un court silence, demande s'il y a une autre page. Des PDF seuls sont complets : ils sont lus aussitôt. */
   const programmer = (chat: number) => {
     stopper(chat);
     const lot = lotDe(chat);
     if (!lot || arrete) return;
-    const dans = (secondes: number, f: (chat: number) => Promise<void>) => setTimeout(() => enFond(() => f(chat), chat), secondes * 1000), attente = config.TELEGRAM_WAIT_SECONDS;
-    minuteries.set(chat, lot.mode === 'dossier' ? [dans(Math.min(1, attente), compter)]
-      : pagesDuLot(chat).every((p) => /\.pdf$/i.test(p.nom)) ? [dans(Math.min(3, attente), lancer)]
-      : [dans(Math.min(1, attente / 3), compter), dans(attente, lancer)]);
+    const complet = lot.mode === 'auto' && pagesDuLot(chat).every((p) => p.chemin.endsWith('.pdf'));
+    armer(chat, complet ? config.TELEGRAM_WAIT_SECONDS : Math.min(1, config.TELEGRAM_WAIT_SECONDS), complet ? lancer : demander);
   };
 
   const lancements = new Set<number>();
@@ -308,11 +315,13 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     stopper(chat);
     try {
       const contenu = await telecharger(f.file_id);
-      const chemin = `inbox/${chat}-${ctx.msgId}`;
+      const nom = doc?.file_name ?? `photo-${ctx.msgId}.jpg`, format = reconnaitre(contenu);
+      if (!format) { await dire(chat, h(t('{nom} : format non pris en charge. Utilisez JPEG, PNG, WebP ou PDF.', { nom })), { repondreA: ctx.msgId }); return; }
+      const chemin = `inbox/${chat}-${ctx.msgId}.${format}`;
       await stockage.ecrire(chemin, contenu);
       b.transaction(() => {
         ouvrirLot(chat, 'auto');
-        b.faire('INSERT OR REPLACE INTO telegram_page (chat_id, message_id, nom, chemin, compressee) VALUES (?, ?, ?, ?, ?)', chat, ctx.msgId, doc?.file_name ?? `photo-${ctx.msgId}.jpg`, chemin, Number(!!photo));
+        b.faire('INSERT OR REPLACE INTO telegram_page (chat_id, message_id, nom, chemin, compressee) VALUES (?, ?, ?, ?, ?)', chat, ctx.msgId, nom, chemin, Number(!!photo));
       });
     } catch (e) {
       journal.warn({ raison: String(e) }, 'fichier telegram non reçu');
@@ -434,7 +443,7 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
         journal.info({ bot: bot.botInfo.username }, 'connecté à Telegram');
         pret();
         for (const { chat_id } of b.tous<{ chat_id: number }>('SELECT chat_id FROM telegram_compte')) await menu(chat_id);
-        for (const l of b.tous<Lot>("SELECT * FROM telegram_lot WHERE mode = 'auto'")) programmer(l.chat_id);
+        for (const l of b.tous<Lot>('SELECT * FROM telegram_lot WHERE statut IS NULL')) programmer(l.chat_id);
         annoncer();
         await bot.start({ allowed_updates: ['message', 'callback_query'] });
       } catch (e) {

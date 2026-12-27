@@ -121,6 +121,8 @@ test('Telegram : la langue du compte, puis celle qu’il choisit', async () => {
   await elle.lire(/Votre compte est relié/);
   const [p1, , , p4] = await photos(1, 2, 3, 4);
   moi.photo(p1!); elle.photo(p4!);
+  await moi.lire(/1 file received[^]*Another page/); moi.toucher('Done');
+  await elle.lire(/1 fichier reçu/); elle.toucher('Terminé');
   assert.match((await moi.lire(/Filed in/)).texte, /18 March 2026, 1 page\nMontant total: €84\.20\nFiled in <b>Logement<\/b>/);
   assert.match((await elle.lire(/Quel est le bon prix/)).texte, /Il est écrit « Prix 449,00 € »/);
   moi.toucher('Correct'); await jusqua(() => moi.visibles().some((m) => m.boutons.some((k) => k.text === 'Write the correction')));

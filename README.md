@@ -96,7 +96,7 @@ To publish a new version, raise `version` and `android.versionCode` in `mobile/a
 
 | In the chat | Effect |
 | --- | --- |
-| Send a photo or an album | Asks whether there is another page, then files the document and replies with its record. Without an answer, it goes ahead after a minute |
+| Send a photo or an album | Asks whether there is another page. When you tap “Done”, files the document and replies with its record |
 | Send a PDF | Files it straight away |
 | Write a few words | Searches and offers to open the PDF |
 | Reply to a message from the bot | Corrects that document, for example “move it to Housing” |

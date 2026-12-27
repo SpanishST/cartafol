@@ -114,7 +114,7 @@ export const SERVER_EN = {
   'C’est corrigé.': 'Corrected.',
   'C’était déjà le cas.': 'It was already so.',
   'Annuler cette correction': 'Undo this correction',
-  'Une autre page ? Envoyez-la. Sinon, touchez « Terminé ». Sans réponse, je lis dans {n} seconde.|Une autre page ? Envoyez-la. Sinon, touchez « Terminé ». Sans réponse, je lis dans {n} secondes.': 'Another page? Send it. Otherwise, tap “Done”. Without an answer, I will start reading in {n} second.|Another page? Send it. Otherwise, tap “Done”. Without an answer, I will start reading in {n} seconds.',
+  'Une autre page ? Envoyez-la. Sinon, touchez « Terminé ».': 'Another page? Send it. Otherwise, tap “Done”.',
   'Envoyez la suite, puis touchez « Terminé ».': 'Send the next ones, then tap “Done”.',
   'Ajouter une page': 'Add a page',
   '{n} fichier reçu|{n} fichiers reçus': '{n} file received|{n} files received',

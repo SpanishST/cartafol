@@ -19,7 +19,9 @@ const nouveau = async (env: Record<string, string> = {}) => {
   menage.push(async () => { await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
   const code = lien.split('start=')[1]!, moi = tg.compte(7);
   const relier = async () => { moi.ecrire(`/start ${code}`); await moi.lire(/Votre compte est relié/); };
-  return { dossier, moteur, tg, moi, code, relier, s: () => s, relancer: async () => { await s.fermer(); await lancer(); } };
+  /** Attend le compteur, puis touche « Terminé ». */
+  const terminer = async (n: number, apres = 0) => { const m = await moi.lire(new RegExp(`${n} fichiers? reçu`), apres); moi.toucher('Terminé', m); return m.id; };
+  return { dossier, moteur, tg, moi, code, relier, terminer, s: () => s, relancer: async () => { await s.fermer(); await lancer(); } };
 };
 const restes = (d: string) => (fs.existsSync(`${d}/inbox`) ? fs.readdirSync(`${d}/inbox`).length : 0);
 
@@ -47,6 +49,7 @@ test('un album devient un document, se retrouve, s’ouvre et se corrige', { con
   const t = await nouveau();
   await t.relier();
   const [premier] = (await photos(1, 2, 3)).map((p) => t.moi.photo(p));
+  await t.terminer(3);
   const carte = await t.moi.lire(/Facture d’électricité/);
   assert.match(carte.texte, /3 pages/);
   assert.match(carte.texte, /18 mars 2026/);
@@ -102,11 +105,13 @@ test('un album devient un document, se retrouve, s’ouvre et se corrige', { con
 });
 
 test('une photo : une autre page, ou terminé ; un PDF part seul', { concurrency: true }, async () => {
-  const t = await nouveau({ TELEGRAM_WAIT_SECONDS: '60' }), [p1, p2, p4] = await photos(1, 2, 4);
+  const t = await nouveau(), [p1, p2, p4] = await photos(1, 2, 4);
   await t.relier();
   t.moi.photo(p1!);
-  const q = await t.moi.lire(/1 fichier reçu[^]*Une autre page[^]*60 secondes/);
-  assert.deepEqual(q.boutons.map((k) => k.text), ['Ajouter une page', 'Terminé']);
+  const q = await t.moi.lire(/1 fichier reçu[^]*Une autre page/);
+  assert.deepEqual(q.boutons.map((k) => k.text), ['Ajouter une page', 'Terminé', 'Tout annuler']);
+  await new Promise((ok) => setTimeout(ok, 600)); // quatre fois le délai des PDF
+  assert.equal(t.moteur.appels.length, 0, 'sans réponse, rien n’est lu');
   t.moi.photo(p2!); // sans toucher de bouton
   await t.moi.lire(/2 fichiers reçus/);
   t.moi.toucher('Terminé');
@@ -171,10 +176,12 @@ test('questions : date peu lisible, montant douteux, passage illisible', { concu
   };
   const [p1, p4] = await photos(1, 4);
   t.moi.photo(p1!);
+  await t.terminer(1);
   const q = await t.moi.lire(/De quel jour date ce document/);
   assert.match(q.texte, /« Le 1\[illisible\] février 2026 »/);
   assert.match(q.texte, /renvoyez la photo comme fichier/);
   t.moi.fichier(p4!, 'garantie.png');
+  await t.terminer(1, q.id);
   const q2 = await t.moi.lire(/Quel est le bon prix/);
   assert.deepEqual(q2.boutons.slice(0, 2).map((k) => k.text), ['449,00\u00a0€', '494,00\u00a0€']);
   assert.doesNotMatch(q2.texte, /renvoyez la photo/);
@@ -199,7 +206,8 @@ test('coupures : album en attente, puis résultat à annoncer', { concurrency: t
   for (const p of await photos(1, 2)) t.moi.photo(p);
   await jusqua(() => t.s().base.un<{ n: number }>('SELECT count(*) n FROM telegram_page')!.n === 2);
   t.moteur.avant = () => { throw new MoteurIndisponible('Plafond mensuel de 5 $ atteint'); };
-  await t.relancer(); // les deux photos sont reçues, mais pas encore envoyées à la lecture
+  await t.relancer(); // les deux photos sont reçues, « Terminé » n'a pas été touché
+  await t.terminer(2);
   await t.moi.lire(/bien reçu et gardé[^]*Plafond mensuel/);
   t.moteur.avant = () => {};
   await t.relancer();
@@ -213,9 +221,11 @@ test('une photo arrivée pendant le lancement n’est pas perdue', { concurrency
   await t.relier();
   const [p1, p4] = await photos(1, 4);
   let glisse = false;
-  t.tg.refuser((m) => { if (m === 'sendMessage' && !glisse) { glisse = true; t.moi.photo(p4!); return { error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } }; } return null; });
+  t.tg.refuser((m, corps) => { if (m === 'sendMessage' && /Je lis/.test(corps?.text) && !glisse) { glisse = true; t.moi.photo(p4!); return { error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } }; } return null; });
   t.moi.photo(p1!);
+  const c = await t.terminer(1);
   await t.moi.lire(/Facture d’électricité/);
+  await t.terminer(1, c);
   await t.moi.lire(/Garantie du lave-linge/);
   assert.equal(restes(t.dossier), 0);
 });
@@ -233,8 +243,10 @@ test('refus et doublons : toujours une réponse claire', { concurrency: true }, 
   t.moi.toucher('Supprimer');
   await t.moi.lire(/Envoi supprimé/);
   t.moi.photo(p1!);
+  await t.terminer(1);
   const carte = await t.moi.lire(/Facture/);
   t.moi.photo(p1!);
+  await t.terminer(1, carte.id);
   await t.moi.lire(/Je l’ai déjà/);
   await t.moi.lire(/Facture/, carte.id);
   t.moi.ecrire('/inconnue');
@@ -246,6 +258,7 @@ test('effacement des photos, seulement si demandé et après classement', { conc
   const t = await nouveau({ TELEGRAM_DELETE_PHOTOS: 'yes' });
   await t.relier();
   const ids = (await photos(1, 2)).map((p) => t.moi.photo(p));
+  await t.terminer(2);
   await t.moi.lire(/Facture/);
   await jusqua(() => t.tg.appels.some((a) => a.methode === 'deleteMessages' && ids.every((i) => a.corps.message_ids.includes(i))));
 });

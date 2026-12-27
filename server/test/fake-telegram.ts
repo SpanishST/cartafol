@@ -8,7 +8,7 @@ type Msg = { chat: number; id: number; texte: string; boutons: { text: string; c
 /** Imite l'API des bots : garde les messages comme une vraie conversation. */
 export const fauxTelegram = async () => {
   const messages: Msg[] = [], appels: { methode: string; corps: any }[] = [], fichiers = new Map<string, Buffer>();
-  let attente: any[] = [], n = 100, maj = 1, refus: ((methode: string) => { error_code: number; description: string; parameters?: object } | null) = () => null;
+  let attente: any[] = [], n = 100, maj = 1, refus: ((methode: string, corps: any) => { error_code: number; description: string; parameters?: object } | null) = () => null;
   const boutons = (k: any) => (k?.inline_keyboard ?? []).flat();
   const serveur = http.createServer(async (req, res) => {
     const morceaux: Buffer[] = [];
@@ -28,7 +28,7 @@ export const fauxTelegram = async () => {
       }
     } else if (morceaux.length) corps = JSON.parse(Buffer.concat(morceaux).toString());
     if (methode !== 'getUpdates') appels.push({ methode, corps });
-    const err = refus(methode);
+    const err = refus(methode, corps);
     if (err) return dire(err.error_code, { ok: false, ...err });
     const ok = (result: unknown) => dire(200, { ok: true, result });
     const trouver = () => messages.find((m) => m.chat === corps.chat_id && m.id === corps.message_id && !m.efface);

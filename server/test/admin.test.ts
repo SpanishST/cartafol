@@ -191,6 +191,8 @@ test('Telegram se règle, se change et se retire sans redémarrer', async () => 
   moi.ecrire(`/start ${lien.split('start=')[1]}`);
   await moi.lire(/compte est relié/);
   moi.photo((await photos(1))[0]!);
+  await moi.lire(/1 fichier reçu/);
+  moi.toucher('Terminé');
   await moi.lire(/Facture/);
   await jeton(JETON); // le même bot : les comptes restent
   assert.equal((await s.api('GET', '/api/telegram')).corps.comptes.length, 1);

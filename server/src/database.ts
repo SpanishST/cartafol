@@ -44,7 +44,7 @@ ALTER TABLE correction ADD COLUMN champ_id INTEGER;
 ALTER TABLE correction ADD COLUMN probleme TEXT;
 ALTER TABLE correction ADD COLUMN raisons TEXT;
 CREATE TABLE telegram_compte (chat_id INTEGER PRIMARY KEY, nom TEXT NOT NULL, relie_le TEXT NOT NULL);
--- Pages reçues, pas encore envoyées à la lecture. mode : auto = part après un silence, dossier = attend « Terminé »
+-- Pages reçues, pas encore envoyées à la lecture. mode : auto = des photos attendent « Terminé », des PDF seuls partent aussitôt ; dossier = attend toujours « Terminé »
 CREATE TABLE telegram_lot (chat_id INTEGER PRIMARY KEY REFERENCES telegram_compte ON DELETE CASCADE, envoi_id TEXT NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('auto', 'dossier')), statut INTEGER);
 CREATE TABLE telegram_page (chat_id INTEGER NOT NULL REFERENCES telegram_lot ON DELETE CASCADE, message_id INTEGER NOT NULL, nom TEXT NOT NULL, chemin TEXT NOT NULL, compressee INTEGER NOT NULL, PRIMARY KEY (chat_id, message_id));
 -- Envois dont le résultat est à annoncer dans une conversation

@@ -81,8 +81,11 @@ test('envoi page par page : demandes refusées, vieux dossiers effacés', async 
   await rangerReception(stockage);
   assert.ok(fs.existsSync(d));
   fs.utimesSync(d, vieux, vieux);
+  const telegram = path.join(s.dossier, 'inbox', '7-100.jpg');
+  fs.writeFileSync(telegram, 'x'); fs.utimesSync(telegram, vieux, vieux);
   await rangerReception(stockage);
   assert.equal(fs.existsSync(d), false);
+  assert.ok(fs.existsSync(telegram), 'une photo Telegram attend « Terminé » sans limite');
 });
 
 test('même fichier envoyé deux fois en même temps, l’une échoue : l’original reste', async () => {

@@ -22,7 +22,8 @@ export const rangerReception = async (stockage: Stockage) => {
   const racine = stockage.absolu(RECEPTION);
   for (const id of await fs.readdir(racine).catch(() => [])) {
     const d = path.join(racine, id), s = await fs.stat(d).catch(() => null);
-    if (s && Date.now() - s.mtimeMs > GARDE_MS) await fs.rm(d, { recursive: true, force: true });
+    // Seulement les dossiers des téléphones : les fichiers sont des photos Telegram, qui attendent « Terminé » sans limite.
+    if (s?.isDirectory() && Date.now() - s.mtimeMs > GARDE_MS) await fs.rm(d, { recursive: true, force: true });
   }
 };
 
