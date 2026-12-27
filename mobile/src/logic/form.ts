@@ -17,14 +17,15 @@ export const lireDate = (saisie: string): string | null => {
 export const montrerDate = (iso: string | null) => (iso && langue() === 'fr' && /^\d{4}-\d\d-\d\d$/.test(iso) ? iso.split('-').reverse().join('/') : iso ?? '');
 export const montrerChamp = (c: Champ) => (c.nature === 'date' ? montrerDate(c.valeur) : c.nature === 'montant' && langue() === 'fr' ? c.valeur.replace('.', ',') : c.valeur);
 
-export type Formulaire = { titre: string; domaine: string; emetteur: string; date: string; champs: Record<number, string> };
-export const remplir = (d: Fiche): Formulaire => ({ titre: d.titre, domaine: d.domaine ?? '', emetteur: d.emetteur ?? '', date: montrerDate(d.date), champs: Object.fromEntries(d.champs.map((c) => [c.id, montrerChamp(c)])) });
+export type Formulaire = { titre: string; domaine: string; espace: number; emetteur: string; date: string; champs: Record<number, string> };
+export const remplir = (d: Fiche): Formulaire => ({ titre: d.titre, domaine: d.domaine ?? '', espace: d.espace_id, emetteur: d.emetteur ?? '', date: montrerDate(d.date), champs: Object.fromEntries(d.champs.map((c) => [c.id, montrerChamp(c)])) });
 
 /** Compare le formulaire à la fiche : seulement ce qui a changé, ou les erreurs à montrer. */
 export const comparer = (d: Fiche, f: Formulaire): { modification: Modification | null; erreurs: Record<string, string> } => {
   const avant = remplir(d), m: Modification = {}, erreurs: Record<string, string> = {};
   if (f.titre.trim() !== avant.titre) { if (f.titre.trim()) m.titre = f.titre.trim(); else erreurs.titre = t('Donnez un titre.'); }
   if (f.domaine !== avant.domaine) m.domaine = f.domaine;
+  if (f.espace !== avant.espace) m.espace = f.espace;
   if (f.emetteur.trim() !== avant.emetteur) m.emetteur = f.emetteur.trim();
   if (f.date.trim() !== avant.date) { const v = f.date.trim() ? lireDate(f.date) : null; if (f.date.trim() && !v) erreurs.date = t('Écrivez la date comme 18/03/2026.'); else m.date = v; }
   const champs: { id: number; valeur: string }[] = [];

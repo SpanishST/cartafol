@@ -10,6 +10,8 @@ export type Lot = {
   id: string; cree_le: string; pages: Page[];
   /** null : le serveur sépare les documents. Sinon, positions des pages qui en commencent un nouveau. */
   coupes: number[] | null;
+  /** L'espace choisi. Absent : celui par défaut du serveur. */
+  espace?: number | null;
   /** brouillon : pas encore envoyé par l'utilisateur. refuse : le serveur n'en veut pas, réessayer ne sert à rien. */
   etat: 'brouillon' | 'attente' | 'recu' | 'refuse';
   /** Écrit par ecrireMessage, à montrer avec enClair : la langue peut changer entre-temps. */
@@ -22,7 +24,7 @@ export type Lot = {
 export type Reponse = { code: number; corps: any };
 export type Disque = { lister(): Promise<Lot[]>; ecrire(l: Lot): Promise<void>; effacerPages(l: Lot): Promise<void>; supprimer(l: Lot): Promise<void> };
 /** Rejette si le serveur est injoignable. */
-export type Reseau = { page(id: string, n: number, fichier: string): Promise<Reponse>; terminer(id: string, corps: { noms: string[]; coupes: number[] | null }): Promise<Reponse> };
+export type Reseau = { page(id: string, n: number, fichier: string): Promise<Reponse>; terminer(id: string, corps: { noms: string[]; coupes: number[] | null; espace?: number }): Promise<Reponse> };
 
 const GARDE_MS = 86_400_000, TOURS = 4;
 const INJOIGNABLE = msg('Serveur injoignable. L’envoi reprendra tout seul.');
@@ -55,7 +57,7 @@ export const creerFile = (disque: Disque, reseau: () => Reseau | null, horloge =
         if (!apres) return;
         await garder({ ...apres, erreur: null, pages: apres.pages.map((x, j) => (j === i ? { ...x, envoyee: true } : x)) });
       }
-      const l = trouver(id)!, rep = await r.terminer(id, { noms: l.pages.map((p) => p.nom), coupes: l.coupes });
+      const l = trouver(id)!, rep = await r.terminer(id, { noms: l.pages.map((p) => p.nom), coupes: l.coupes, ...(l.espace ? { espace: l.espace } : {}) });
       if (rep.code === 409 && Array.isArray(rep.corps?.manquantes)) {
         // Le serveur a perdu des pages, par exemple après une restauration : elles repartent d'ici.
         const manque = new Set<number>(rep.corps.manquantes);

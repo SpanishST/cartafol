@@ -4,30 +4,34 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, View } from 'react-native';
 import type { Resume } from '../../../core/src/shared/contract.ts';
 import { jour } from '../../../core/src/shared/text.ts';
+import { useEspaces } from '../document.ts';
 import { enClair, t } from '../logic/i18n.ts';
 import { useLangue } from '../native/language.ts';
 import { lireOuGarde, messageDe } from '../native/api.ts';
 import { ajouterPages, brouillon, envoyerPdf, useLots } from '../native/uploads.ts';
 import { choisirPdf, choisirPhotos, scannerPages } from '../native/scanner.ts';
+import { useDemanderEspace } from '../space.tsx';
 import { Bouton, BoutonIcone, C, Ecran, Icone, Info, Logo, P, Texte, Titre, useAvis, Vignette } from '../ui.tsx';
 
 /** Ouvre le scanner, puis l'écran des pages prêtes. */
 export const useAjout = () => {
-  const r = useRouter(), avis = useAvis(), [occupe, setOccupe] = useState(false);
+  const r = useRouter(), avis = useAvis(), demanderEspace = useDemanderEspace(), [occupe, setOccupe] = useState(false);
   const faire = (f: () => Promise<void>) => { if (occupe) return; setOccupe(true); void f().catch((e) => avis({ texte: messageDe(e) })).finally(() => setOccupe(false)); };
   const pages = async (uris: string[]) => { if (!uris.length) return; await ajouterPages(uris); r.navigate('/batch'); };
   return { occupe,
     scanner: () => faire(async () => pages((await scannerPages()).pages)),
     photos: () => faire(async () => pages(await choisirPhotos())),
-    pdf: () => faire(async () => { const l = await choisirPdf(); if (!l.length) return; const ids = await envoyerPdf(l); if (ids.length === 1) r.push(`/upload/${ids[0]!}`); else avis({ texte: t('{n} PDF ajoutés à la file d’envoi.', { n: ids.length }) }); }) };
+    pdf: () => faire(async () => { const l = await choisirPdf(); if (!l.length) return; const choix = await demanderEspace(); if (!choix) return; const ids = await envoyerPdf(l, choix.espace); if (ids.length === 1) r.push(`/upload/${ids[0]!}`); else avis({ texte: t('{n} PDF ajoutés à la file d’envoi.', { n: ids.length }) }); }) };
 };
 const Coin = ({ h, v }: { h: 'left' | 'right'; v: 'top' | 'bottom' }) => <View style={{ position: 'absolute', [h]: 0, [v]: 0, width: 34, height: 34, borderColor: '#FFFFFF', [`border${v === 'top' ? 'Top' : 'Bottom'}Width`]: 4, [`border${h === 'left' ? 'Left' : 'Right'}Width`]: 4, [`border${v === 'top' ? 'Top' : 'Bottom'}${h === 'left' ? 'Left' : 'Right'}Radius`]: 12 }} />;
 
 export const LigneDocument = ({ d }: { d: Resume }) => { const r = useRouter(); return <Pressable accessibilityRole="button" onPress={() => r.push(`/document/${d.id}`)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, paddingVertical: 10, borderTopWidth: 1, borderColor: C.trait }, pressed && { opacity: 0.6 }]}>
-  <Vignette page={d.premiere_page} /><View style={{ flex: 1 }}><Texte gras numberOfLines={1}>{d.titre}</Texte><Texte taille={14} discret numberOfLines={1}>{[d.domaine, d.emetteur].filter(Boolean).join(', ')}</Texte></View><Texte taille={14} discret>{d.montant ?? (d.date ? jour(d.date) : '')}</Texte></Pressable>; };
+  <Vignette page={d.premiere_page} /><View style={{ flex: 1 }}><Texte gras numberOfLines={1}>{d.titre}</Texte><Texte taille={14} discret numberOfLines={1}>{[d.domaine, d.espace, d.emetteur].filter(Boolean).join(', ')}</Texte></View><Texte taille={14} discret>{d.montant ?? (d.date ? jour(d.date) : '')}</Texte></Pressable>; };
 
 export default function Accueil() {
   useLangue();
+  // Prêts avant le premier envoi, et gardés pour le hors ligne.
+  useEspaces();
   const r = useRouter(), ajout = useAjout(), lots = useLots(), b = brouillon(lots);
   const recents = useQuery({ queryKey: ['documents', 'recents'], queryFn: () => lireOuGarde<{ total: number; documents: Resume[] }>('recents', '/api/documents?limite=15'), refetchInterval: 20_000 });
   const doutes = useQuery({ queryKey: ['documents', 'doutes'], queryFn: () => lireOuGarde<{ total: number; documents: Resume[] }>('doutes', '/api/documents?etat=a_verifier&limite=1'), refetchInterval: 20_000 });

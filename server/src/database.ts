@@ -61,6 +61,17 @@ ALTER TABLE telegram_compte ADD COLUMN langue TEXT;
 `, `
 -- La photo entière, quand « image » en est le recadrage
 ALTER TABLE page ADD COLUMN photo TEXT;
+`, `
+-- Un numéro d'espace ne resservira jamais : un téléphone hors ligne peut encore en envoyer un ancien
+CREATE TABLE espace (id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL UNIQUE COLLATE NOCASE, protege INTEGER NOT NULL DEFAULT 0);
+INSERT INTO espace (nom, protege) VALUES ('Par défaut', 1);
+ALTER TABLE envoi ADD COLUMN espace_id INTEGER REFERENCES espace;
+ALTER TABLE document ADD COLUMN espace_id INTEGER REFERENCES espace;
+UPDATE envoi SET espace_id = 1;
+UPDATE document SET espace_id = 1;
+CREATE INDEX document_espace ON document (espace_id);
+-- L'espace où partent les photos de ce compte : le dernier choisi, vide pour celui par défaut
+ALTER TABLE telegram_compte ADD COLUMN espace_id INTEGER REFERENCES espace;
 `];
 
 export type Base = ReturnType<typeof ouvrirBase>;

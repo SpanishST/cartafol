@@ -18,10 +18,13 @@ export const renommerDomaine = (b: Base, id: number, nom: string, description: s
   if (avant !== nom) for (const k of ['avant', 'apres']) b.faire(`UPDATE correction SET ${k} = ? WHERE champ = 'domaine' AND champ_id IS NULL AND ${k} = ?`, nom, avant);
 };
 
-/** Passe dans une autre langue les domaines de départ que personne n'a modifiés. Les documents restent où ils sont. */
-export const traduireDomaines = (b: Base, vers: Langue) => b.transaction(() => {
+const ESPACE: Record<Langue, string> = { fr: 'Par défaut', en: 'Default' };
+
+/** Passe dans une autre langue les domaines et l'espace de départ que personne n'a modifiés. Les documents restent où ils sont. */
+export const traduireDepart = (b: Base, vers: Langue) => b.transaction(() => {
   for (const l of Object.keys(DOMAINES) as Langue[]) if (l !== vers) DOMAINES[l].forEach(([nom, description], i) => {
     const d = b.un<{ id: number }>('SELECT id FROM domaine WHERE nom = ? AND description = ?', nom, description), [neuf, texte] = DOMAINES[vers][i]!;
     if (d && !b.un('SELECT 1 FROM domaine WHERE nom = ? AND id <> ?', neuf, d.id)) renommerDomaine(b, d.id, neuf, texte);
   });
+  if (!b.un('SELECT 1 FROM espace WHERE nom = ?', ESPACE[vers])) b.faire(`UPDATE espace SET nom = ?1 WHERE protege = 1 AND nom IN (${Object.values(ESPACE).map((n) => `'${n}'`).join(', ')})`, ESPACE[vers]);
 });

@@ -19,7 +19,7 @@ export const lire = <T>(url: string) => () => appeler<T>('GET', url);
 
 const IMAGE = /\.(jpe?g|png|webp|heic|heif)$/i;
 /** Les images partent ensemble, l'IA sépare les documents. Chaque PDF part seul : s'il est illisible, les autres passent. */
-export const envoyer = async (fichiers: File[]): Promise<{ recus: number; doublons: string[]; erreurs: string[] }> => {
+export const envoyer = async (fichiers: File[], espace: number | null): Promise<{ recus: number; doublons: string[]; erreurs: string[] }> => {
   const tries = [...fichiers].sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
   const estImage = (f: File) => f.type.startsWith('image/') || IMAGE.test(f.name);
   const images = tries.filter(estImage), lots = [...(images.length ? [images] : []), ...tries.filter((f) => !estImage(f)).map((f) => [f])];
@@ -27,6 +27,7 @@ export const envoyer = async (fichiers: File[]): Promise<{ recus: number; doublo
   for (const lot of lots) {
     const corps = new FormData();
     corps.append('id', idUnique());
+    if (espace !== null) corps.append('espace', String(espace));
     for (const f of lot) corps.append('fichiers', f);
     try {
       const e = await appeler<Envoi>('POST', '/api/envois', corps);

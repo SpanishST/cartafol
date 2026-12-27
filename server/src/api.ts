@@ -12,7 +12,7 @@ import { depenseDuMois, routesAdmin, type Services } from './api-admin.ts';
 import { routesAppareils } from './api-devices.ts';
 import type { Appareils } from './devices.ts';
 import { racine } from './config.ts';
-import { traduireDomaines } from './default-domains.ts';
+import { traduireDepart } from './default-domains.ts';
 import { enClair, enLangue, expliquer, t, type Langue } from './i18n.ts';
 import { DOCUMENT, presenter, Refus, type Ligne } from './operations.ts';
 import { prochaineQuestion } from './questions.ts';
@@ -24,6 +24,8 @@ import type { Stockage } from './storage.ts';
 class Invalide extends Error { statusCode = 400; detail: z.ZodError; constructor(detail: z.ZodError) { super('Données refusées.'); this.detail = detail; } }
 export const valider = <T>(schema: z.ZodType<T>, v: unknown): T => { const r = schema.safeParse(v ?? {}, { reportInput: true }); if (!r.success) throw new Invalide(r.error); return r.data; };
 export const Numero = z.object({ id: z.coerce.number().int().positive() });
+/** « 1,3 » : seulement ces espaces. Absent ou vide : tous. */
+export const Espaces = z.string().regex(/^(\d+(,\d+)*)?$/, 'écrire des numéros d’espace comme 1,3').transform((v) => (v ? v.split(',').map(Number) : [])).optional();
 const COOKIE = 'cartafol';
 const INTERFACE = path.join(racine, 'web/dist');
 
@@ -91,7 +93,7 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
     const premier = !sessions.configure();
     poser(req, rep, await (premier ? sessions.creer(motdepasse) : sessions.connecter(motdepasse, req.ip)), sessions.duree);
     // La première personne à ouvrir Cartafol donne sa langue aux domaines et aux fiches. Cela se change ensuite.
-    if (premier && !reglages.lire().CARTAFOL_LANGUAGE) { reglages.modifier({ CARTAFOL_LANGUAGE: langue() }); traduireDomaines(b, langue()); }
+    if (premier && !reglages.lire().CARTAFOL_LANGUAGE) { reglages.modifier({ CARTAFOL_LANGUAGE: langue() }); traduireDepart(b, langue()); }
     return { configure: true, connecte: true };
   });
   app.delete('/api/session', async (req, rep) => { sessions.fermer(jetonSession(req)); poser(req, rep, '', 0); return { configure: sessions.configure(), connecte: false }; });
@@ -103,7 +105,7 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   /** Mot de passe oublié : possible seulement avec le jeton, donc avec un accès au serveur. */
   app.delete('/api/compte', async (req, rep) => { if (!req.parJeton) throw new Refus(403, 'Réservé au jeton d’accès.'); sessions.oublier(); rep.code(204); });
 
-  const { etatEnvoi, idDomaine } = ops;
+  const { etatEnvoi, idDomaine, filtreEspaces } = ops;
   const document = (id: number) => { const d = ops.document(id); return { ...d, question: prochaineQuestion(d) }; };
   app.get('/api/sante', async () => ({ ok: true }));
   app.get('/api/etat', async () => ({
@@ -121,12 +123,13 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
         if (part.type === 'field') { champs[part.fieldname] = part.value; continue; }
         await reception.ajouter(part.filename || t('sans nom'), await part.toBuffer());
       }
-      const { id, coupes } = valider(z.object({
+      const { id, coupes, espace } = valider(z.object({
+        espace: z.coerce.number().int().positive().optional(),
         id: z.uuid().default(() => crypto.randomUUID()),
         // « auto », vide pour un seul document, ou les pages qui en commencent un nouveau : « 4,6 »
         coupes: z.string().regex(/^(auto|(\d+(,\d+)*)?)$/, 'écrire « auto », rien, ou des numéros de page comme 4,6').default('auto'),
       }), champs);
-      const r = reception.terminer(id, coupes === 'auto' ? null : coupes ? coupes.split(',').map(Number) : []);
+      const r = reception.terminer(id, coupes === 'auto' ? null : coupes ? coupes.split(',').map(Number) : [], espace);
       if (r.nouveau) rep.code(202);
       return { ...(r.envoi ? etatEnvoi(r.envoi) : { id: null, etat: 'doublon' }), doublons: r.doublons };
     } finally { await reception.nettoyer(); }
@@ -153,17 +156,17 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   });
 
   app.get('/api/documents', async (req) => {
-    const q = valider(z.object({ domaine: z.string().optional(), etat: z.enum(['en_cours', 'classe', 'a_verifier']).optional(), limite: z.coerce.number().int().min(1).max(200).default(50), depuis: z.coerce.number().int().min(0).default(0) }), req.query);
-    const filtre = "(?1 IS NULL OR d.domaine_id = ?1) AND CASE WHEN ?2 IS NULL THEN d.etat <> 'en_cours' ELSE d.etat = ?2 END", domaine = idDomaine(q.domaine), etat = q.etat ?? null;
-    const documents = b.tous<Ligne>(`${DOCUMENT} WHERE ${filtre} ORDER BY coalesce(d.date, substr(d.cree_le, 1, 10)) DESC, d.id DESC LIMIT ?3 OFFSET ?4`, domaine, etat, q.limite, q.depuis).map(presenter);
-    return { total: b.un<{ n: number }>(`SELECT count(*) n FROM document d WHERE ${filtre}`, domaine, etat)!.n, documents };
+    const q = valider(z.object({ domaine: z.string().optional(), espaces: Espaces, etat: z.enum(['en_cours', 'classe', 'a_verifier']).optional(), limite: z.coerce.number().int().min(1).max(200).default(50), depuis: z.coerce.number().int().min(0).default(0) }), req.query);
+    const filtre = "(?1 IS NULL OR d.domaine_id = ?1) AND CASE WHEN ?2 IS NULL THEN d.etat <> 'en_cours' ELSE d.etat = ?2 END AND (?3 IS NULL OR d.espace_id IN (SELECT value FROM json_each(?3)))", domaine = idDomaine(q.domaine), etat = q.etat ?? null, espaces = filtreEspaces(q.espaces);
+    const documents = b.tous<Ligne>(`${DOCUMENT} WHERE ${filtre} ORDER BY coalesce(d.date, substr(d.cree_le, 1, 10)) DESC, d.id DESC LIMIT ?4 OFFSET ?5`, domaine, etat, espaces, q.limite, q.depuis).map(presenter);
+    return { total: b.un<{ n: number }>(`SELECT count(*) n FROM document d WHERE ${filtre}`, domaine, etat, espaces)!.n, documents };
   });
   app.get('/api/documents/:id', async (req) => document(valider(Numero, req.params).id));
 
   app.patch('/api/documents/:id', async (req) => {
     const { id } = valider(Numero, req.params);
     const p = valider(z.strictObject({
-      titre: z.string().trim().min(1).optional(), description: z.string().optional(), type: z.string().optional(), domaine: z.string().optional(), emetteur: z.string().optional(),
+      titre: z.string().trim().min(1).optional(), description: z.string().optional(), type: z.string().optional(), domaine: z.string().optional(), espace: z.int().optional(), emetteur: z.string().optional(),
       date: z.string().refine(dateValide, { error: 'écrire AAAA-MM-JJ' }).nullable().optional(),
       champs: z.array(z.strictObject({ id: z.int(), valeur: z.string() })).optional(),
       verifie: z.literal(true).optional(),
@@ -204,8 +207,8 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   });
 
   app.get('/api/recherche', async (req) => {
-    const q = valider(z.object({ q: z.string().trim().min(1).max(500), domaine: z.string().optional(), limite: z.coerce.number().int().min(1).max(50).default(10) }), req.query);
-    const { sens, resultats } = await chercher(b, moteur, q.q, { domaine: idDomaine(q.domaine), limite: q.limite });
+    const q = valider(z.object({ q: z.string().trim().min(1).max(500), domaine: z.string().optional(), espaces: Espaces, limite: z.coerce.number().int().min(1).max(50).default(10) }), req.query);
+    const { sens, resultats } = await chercher(b, moteur, q.q, { domaine: idDomaine(q.domaine), espaces: filtreEspaces(q.espaces), limite: q.limite });
     return { sens, resultats: resultats.map((r) => ({ page: r.page, extrait: extrait(r.extrait, q.q), document: presenter(b.un<Ligne>(`${DOCUMENT} WHERE d.id = ?`, r.document)!) })) };
   });
 

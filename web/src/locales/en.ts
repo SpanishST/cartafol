@@ -90,6 +90,28 @@ export const WEB_EN = {
   'Essayez avec d’autres mots, ou <a>cherchez dans tous les domaines</a>.': 'Try other words, or <a>search in all categories</a>.',
   'Page {page} : « <e>extrait</e> »': 'Page {page}: “<e>extrait</e>”',
 
+  // --- Espaces
+  'Espaces': 'Spaces',
+  'Espace': 'Space',
+  'Usage': 'Use',
+  'Un espace tient des documents à part, par exemple les personnels et les professionnels. Dès qu’il y en a deux, Cartafol demande où ranger chaque envoi, et la recherche peut se limiter à l’un d’eux.': 'A space keeps some documents apart, for example personal and work ones. As soon as there are two, Cartafol asks where each upload goes, and searches can be limited to one of them.',
+  'Reçoit ce qui arrive sans choix d’espace': 'Receives whatever arrives without a chosen space',
+  'Nouvel espace': 'New space',
+  'Par exemple « Pro ». Vos documents actuels restent dans « {nom} », que vous pouvez renommer.': 'For example “Work”. Your current documents stay in “{nom}”, which you can rename.',
+  'Créer l’espace': 'Create the space',
+  'Espace « {nom} » créé.': 'Space “{nom}” created.',
+  'Espace « {nom} » enregistré.': 'Space “{nom}” saved.',
+  'Espace « {nom} » supprimé.': 'Space “{nom}” deleted.',
+  'Où ranger ce qui arriverait encore pour lui ?': 'Where should anything still on its way go?',
+  'Supprimer l’espace': 'Delete the space',
+  'Filtrer par espace': 'Filter by space',
+  'Tous les espaces': 'All spaces',
+  'Dans quel espace ?': 'Which space?',
+  '{n} fichiers à ranger.': '{n} files to file.',
+  'Aucun document ici pour l’instant.': 'No documents here yet.',
+  'Essayez avec d’autres mots, ou <a>cherchez partout</a>.': 'Try other words, or <a>search everywhere</a>.',
+  'Déplacé dans l’espace {espace}.': 'Moved to the space {espace}.',
+
   // --- Domaines
   'L’IA range chaque document dans un de ces domaines. Elle se sert de la description pour choisir.': 'The AI files each document in one of these categories. It uses the description to choose.',
   'Ce qu’on y range': 'What goes in it',

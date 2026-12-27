@@ -8,7 +8,7 @@ import { chargerEnv, lireConfig } from './config.ts';
 import { enClair, enLangue, langueSysteme, t } from './i18n.ts';
 import { montrerLien } from './link.ts';
 
-type Doc = { id: number; titre: string; description: string; domaine: string | null; emetteur: string | null; date: string | null; pages: number; etat: string; raisons: string[] };
+type Doc = { id: number; titre: string; description: string; domaine: string | null; espace: string | null; emetteur: string | null; date: string | null; pages: number; etat: string; raisons: string[] };
 type Champ = { cle: string; valeur: string; probleme: string | null };
 type Envoi = { id: string | null; etat: string; erreur: string | null; attente: string | null; pages: number; pages_lues: number; documents: Doc[]; doublons?: { nom: string }[] };
 
@@ -29,14 +29,22 @@ const principal = async () => {
   };
   const montrer = (d: Doc) => {
     console.log(`\n[${d.id}] ${d.titre}`);
-    console.log(`    ${[d.domaine, d.emetteur, d.date, t('{n} page|{n} pages', { n: d.pages })].filter(Boolean).join(' · ')}`);
+    console.log(`    ${[d.domaine, d.espace, d.emetteur, d.date, t('{n} page|{n} pages', { n: d.pages })].filter(Boolean).join(' · ')}`);
     if (d.description) console.log(`    ${d.description}`);
     if (d.raisons.length) console.log(`    ${t('À vérifier : {raisons}', { raisons: d.raisons.map(raison).join(', ') })}`);
   };
 
-  const [mot = '', ...args] = process.argv.slice(2), ALIAS: Record<string, string> = { send: 'envoyer', search: 'chercher', show: 'voir', link: 'relier', accounts: 'comptes', unlink: 'delier', forget: 'oublier' }, commande = ALIAS[mot] ?? mot;
+  const [mot = '', ...suite] = process.argv.slice(2), args = suite.filter((a) => !a.startsWith('--space=')), voulu = suite.find((a) => a.startsWith('--space='))?.slice(8) ?? process.env.npm_config_space, ALIAS: Record<string, string> = { send: 'envoyer', search: 'chercher', show: 'voir', link: 'relier', accounts: 'comptes', unlink: 'delier', forget: 'oublier' }, commande = ALIAS[mot] ?? mot;
+  /** Le numéro de l'espace demandé par « --space=Nom ». Sans « -- » devant, npm garde l'option pour lui et la met dans l'environnement. */
+  const espace = async () => {
+    if (voulu === undefined) return null;
+    const tous = await api<{ id: number; nom: string }[]>('/api/espaces'), e = tous.find((x) => x.nom.toLowerCase() === voulu.toLowerCase());
+    if (!e) throw new Error(t('Espace inconnu : {nom}. Vos espaces : {espaces}.', { nom: voulu, espaces: tous.map((x) => x.nom).join(', ') }));
+    return String(e.id);
+  };
   if (commande === 'envoyer' && args.length) {
-    const f = new FormData();
+    const f = new FormData(), dans = await espace();
+    if (dans) f.append('espace', dans);
     // npm lance ce programme à la racine du projet : repartir du dossier de l'utilisateur.
     for (const a of args) { const p = path.resolve(process.env.INIT_CWD ?? '.', a); if (!fs.existsSync(p)) throw new Error(t('Fichier introuvable : {fichier}', { fichier: p })); f.append('fichiers', await fs.openAsBlob(p), path.basename(p)); }
     let e = await api<Envoi>('/api/envois', { method: 'POST', body: f });
@@ -53,7 +61,7 @@ const principal = async () => {
     if (e.etat === 'echec') throw new Error(t('Lecture impossible : {erreur}', { erreur: e.erreur ?? '' }));
     if (e.etat === 'termine') { e.documents.forEach(montrer); console.log(`\n${t('Terminé en {duree} s.', { duree: Math.round((Date.now() - debut) / 100) / 10 })}`); }
   } else if (commande === 'chercher' && args.length) {
-    const r = await api<{ sens: boolean; resultats: { page: number; document: Doc }[] }>(`/api/recherche?q=${encodeURIComponent(args.join(' '))}`);
+    const r = await api<{ sens: boolean; resultats: { page: number; document: Doc }[] }>(`/api/recherche?${new URLSearchParams({ q: args.join(' '), espaces: await espace() ?? '' })}`);
     if (!r.sens) console.log(t('Recherche par mots seulement : le modèle de recherche ne répond pas.'));
     if (!r.resultats.length) console.log(t('Aucun document trouvé.'));
     for (const x of r.resultats) montrer(x.document);
@@ -73,6 +81,6 @@ const principal = async () => {
   } else if (commande === 'oublier') {
     await api('/api/compte', { method: 'DELETE' });
     console.log(t('Mot de passe effacé. Ouvrez l’interface pour en choisir un nouveau.'));
-  } else { console.log(t('Commandes : envoyer <fichiers…> | chercher <mots…> | voir <numéro> | relier | comptes | delier <numéro> | oublier (le mot de passe)')); process.exitCode = 1; }
+  } else { console.log(t('Commandes : envoyer <fichiers…> | chercher <mots…> | voir <numéro> | relier | comptes | delier <numéro> | oublier (le mot de passe). Option pour envoyer et chercher : --space=<espace>')); process.exitCode = 1; }
 };
 await enLangue(langueSysteme(), () => principal().catch((e: unknown) => { console.error(enClair(e)); process.exitCode = 1; }));

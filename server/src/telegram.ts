@@ -5,17 +5,18 @@ import { ILLISIBLE, type Domaine } from '@cartafol/core/harness.ts';
 import { reconnaitre } from '@cartafol/core/images.ts';
 import { MoteurIndisponible, type Moteur } from '@cartafol/core/engine.ts';
 import { choisirLangue, estLangue, langue, LANGUES } from '@cartafol/core/shared/i18n.ts';
+import { basculerEspace, espacesValides } from '@cartafol/core/shared/spaces.ts';
 import { jour } from '@cartafol/core/shared/text.ts';
 import { Bot, GrammyError, HttpError, InputFile, type Context } from 'grammy';
 import type { Base } from './database.ts';
 import type { Config } from './config.ts';
-import { maintenant } from './documents.ts';
+import { espaceOuDefaut, espaces, maintenant } from './documents.ts';
 import { enClair, enLangue, t, type Langue } from './i18n.ts';
 import { Refus, type Operations } from './operations.ts';
 import { chercher, extrait } from './search.ts';
 import type { Stockage } from './storage.ts';
 import type { File, Journal } from './tasks.ts';
-import { bouton, carte, clavierCorriger, clavierDocument, couper, enDocuments, enPages, gras, h, parLignes, question, type Clavier } from './telegram-messages.ts';
+import { bouton, boutonsEspaces, carte, clavierCorriger, clavierDocument, couper, enDocuments, enPages, gras, h, parLignes, question, range, type Clavier } from './telegram-messages.ts';
 
 const RECU_MAX = 20 * 1024 * 1024, ENVOI_MAX = 50 * 1024 * 1024;
 const LIEN_MS = 60 * 60_000;
@@ -71,7 +72,7 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
   const excuse = (e: unknown) => e instanceof Refus ? enClair(e) : e instanceof MoteurIndisponible ? t('Le modèle ne répond pas pour l’instant. Réessayez plus tard, ou utilisez les boutons.') : t('Je n’ai pas réussi. Réessayez, le détail est dans le journal du serveur.');
 
   // --- Messages
-  const retenir = (chat: number, message: number, role: 'document' | 'decoupe', cible: string | number) => b.faire('INSERT INTO telegram_message (chat_id, message_id, role, cible) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role, cible = excluded.cible', chat, message, role, String(cible));
+  const retenir = (chat: number, message: number, role: 'document' | 'decoupe' | 'recherche', cible: string | number) => b.faire('INSERT INTO telegram_message (chat_id, message_id, role, cible) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role, cible = excluded.cible', chat, message, role, String(cible));
   const dire = async (chat: number, texte: string, o: { clavier?: Clavier; document?: number; repondreA?: number | undefined; discret?: boolean } = {}) => {
     const m = await bot.api.sendMessage(chat, texte, { parse_mode: 'HTML', disable_notification: o.discret ?? false,
       ...(o.clavier ? { reply_markup: { inline_keyboard: o.clavier } } : {}), ...(o.repondreA ? { reply_parameters: { message_id: o.repondreA, allow_sending_without_reply: true } } : {}) });
@@ -80,15 +81,15 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
   };
   const effacer = async (chat: number, ids: number[]) => { for (let i = 0; i < ids.length; i += 100) await bot.api.deleteMessages(chat, ids.slice(i, i + 100)).catch(() => {}); };
 
-  const fiche = (id: number) => { const d = ops.document(id); return question(d) ?? { texte: carte(d), clavier: clavierDocument(id) }; };
+  const fiche = (id: number) => { const d = ops.document(id); return question(d) ?? { texte: carte(d), clavier: clavierDocument(d) }; };
   const resteAVerifier = (sauf = 0) => b.un<{ id: number }>("SELECT id FROM document WHERE etat = 'a_verifier' AND id <> ? ORDER BY id LIMIT 1", sauf)?.id;
   const montrer = (chat: number, id: number, o: { note?: string; repondreA?: number | undefined } = {}) => { const f = fiche(id); return dire(chat, f.texte + (o.note ? `\n\n${o.note}` : ''), { clavier: f.clavier, document: id, repondreA: o.repondreA }); };
 
   const envoyerPdf = async (chat: number, id: number) => {
     await bot.api.sendChatAction(chat, 'upload_document').catch(() => {});
-    const { nom, contenu } = await ops.pdf(id);
+    const { nom, contenu } = await ops.pdf(id), d = ops.document(id);
     if (contenu.length > ENVOI_MAX) throw new Refus(413, 'Ce PDF dépasse 50 Mo, la limite de Telegram. Ouvrez-le depuis Cartafol.');
-    const m = await bot.api.sendDocument(chat, new InputFile(contenu, nom), { caption: carte(ops.document(id)), parse_mode: 'HTML', reply_markup: { inline_keyboard: clavierDocument(id, { pdf: false }) } });
+    const m = await bot.api.sendDocument(chat, new InputFile(contenu, nom), { caption: carte(d), parse_mode: 'HTML', reply_markup: { inline_keyboard: clavierDocument(d, { pdf: false }) } });
     retenir(chat, m.message_id, 'document', id);
   };
 
@@ -97,17 +98,26 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     clavier: parLignes(lignes.map((l, i) => bouton(t('Ouvrir {i}', { i: i + 1 }), `ouv:${l.id}`)), 3),
   });
 
-  const rechercher = async (chat: number, q: string) => {
+  /** Cherche dans les espaces choisis, tous si aucun ne l'est. S'il y en a plusieurs, des boutons sous le résultat permettent de changer. */
+  const resultat = async (q: string, demandes: number[]) => {
+    const tous = espaces(b), choisis = espacesValides(demandes, tous.map((e) => e.id));
+    const { resultats } = await chercher(b, moteur, q, { limite: 3, espaces: ops.filtreEspaces(choisis) });
+    const filtres = tous.length > 1 ? parLignes([bouton(`${choisis.length ? '' : '✓ '}${t('Tous les espaces')}`, 'che:0'), ...boutonsEspaces(tous, choisis, 'che')], 3) : [];
+    if (!resultats.length) return { choisis, texte: choisis.length ? h(t('Je n’ai rien trouvé dans {espaces}.', { espaces: tous.filter((e) => choisis.includes(e.id)).map((e) => e.nom).join(', ') })) : t('Je n’ai rien trouvé. Essayez avec d’autres mots.'), clavier: filtres };
+    const l = liste(resultats.map((r) => { const d = ops.document(r.document); return { id: d.id, titre: d.titre, detail: t('{domaine}, page {page}', { domaine: [d.domaine, d.espace].filter(Boolean).join(', '), page: r.page }), citation: extrait(r.extrait, q) }; }));
+    return { choisis, texte: l.texte, clavier: [...l.clavier, ...filtres] };
+  };
+  const noterRecherche = (chat: number, message: number, q: string, choisis: number[]) => retenir(chat, message, 'recherche', JSON.stringify({ q, choisis }));
+  const rechercheDe = (chat: number, message: number) => { const n = b.un<{ cible: string }>("SELECT cible FROM telegram_message WHERE chat_id = ? AND message_id = ? AND role = 'recherche'", chat, message)?.cible; return n ? JSON.parse(n) as { q: string; choisis: number[] } : null; };
+  const rechercher = async (chat: number, demande: string) => {
     await bot.api.sendChatAction(chat, 'typing').catch(() => {});
-    const { resultats } = await chercher(b, moteur, q.slice(0, 500), { limite: 3 });
-    if (!resultats.length) { await dire(chat, t('Je n’ai rien trouvé. Essayez avec d’autres mots.')); return; }
-    const l = liste(resultats.map((r) => { const d = ops.document(r.document); return { id: d.id, titre: d.titre, detail: t('{domaine}, page {page}', { domaine: d.domaine ?? '', page: r.page }), citation: extrait(r.extrait, q) }; }));
-    await dire(chat, l.texte, { clavier: l.clavier });
+    const q = demande.slice(0, 500), r = await resultat(q, []);
+    noterRecherche(chat, await dire(chat, r.texte, { clavier: r.clavier }), q, r.choisis);
   };
   const derniers = async (chat: number) => {
     const ids = b.tous<{ id: number }>("SELECT id FROM document WHERE etat <> 'en_cours' ORDER BY id DESC LIMIT 5");
     if (!ids.length) { await dire(chat, t('Aucun document pour l’instant. Envoyez-moi une photo.')); return; }
-    const l = liste(ids.map(({ id }) => { const d = ops.document(id); return { id, titre: d.titre, detail: [d.domaine, d.emetteur, d.date && jour(d.date), d.etat === 'a_verifier' && t('à vérifier')].filter(Boolean).join(', ') }; }));
+    const l = liste(ids.map(({ id }) => { const d = ops.document(id); return { id, titre: d.titre, detail: [d.domaine, d.espace, d.emetteur, d.date && jour(d.date), d.etat === 'a_verifier' && t('à vérifier')].filter(Boolean).join(', ') }; }));
     await dire(chat, l.texte, { clavier: l.clavier });
   };
   const verifier = async (chat: number, sauf = 0) => { const id = resteAVerifier(sauf); if (id) await montrer(chat, id); else await dire(chat, t('Rien à vérifier.')); };
@@ -115,8 +125,9 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
   const domaines = () => b.tous<Domaine & { id: number }>('SELECT id, nom, description FROM domaine ORDER BY ordre, id');
   const corrigerParEcrit = async (chat: number, id: number, phrase: string) => {
     const tous = domaines(), direct = tous.find((d) => d.nom.toLowerCase() === phrase.trim().toLowerCase());
-    if (!direct) await bot.api.sendChatAction(chat, 'typing').catch(() => {});
-    const p = direct ? { domaine: direct.nom } : await comprendreCorrection(moteur, ops.document(id), phrase.slice(0, 500), tous);
+    const espace = direct ? undefined : espaces(b).find((e) => e.nom.toLowerCase() === phrase.trim().toLowerCase().replace(/^(espace|space) /, ''));
+    if (!direct && !espace) await bot.api.sendChatAction(chat, 'typing').catch(() => {});
+    const p = direct ? { domaine: direct.nom } : espace ? { espace: espace.id } : await comprendreCorrection(moteur, ops.document(id), phrase.slice(0, 500), tous);
     if (!p) { await dire(chat, t('Je n’ai pas compris la correction. Écrivez par exemple « la date est le 12 mars 2026 » ou « range-le dans Logement ».')); return; }
     const [correction] = ops.corriger(id, p);
     const f = fiche(id);
@@ -141,15 +152,22 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     for (const p of pages) await stockage.supprimer(p.chemin);
   };
 
+  /** L'espace où iront les pages : le dernier choisi dans cette conversation. */
+  const espaceDe = (chat: number) => espaceOuDefaut(b, b.un<{ espace_id: number | null }>('SELECT espace_id FROM telegram_compte WHERE chat_id = ?', chat)?.espace_id);
+  /** Ce que dit le compteur, et ses boutons. S'il y a plusieurs espaces, celui de l'envoi se voit et se change ici. */
+  const compteur = (chat: number, lot: Lot) => {
+    const n = pagesDuLot(chat).length, auto = lot.mode === 'auto', tous = espaces(b), choisi = espaceDe(chat);
+    const suite = auto ? t('Une autre page ? Envoyez-la. Sinon, touchez « Terminé ».') : t('Envoyez la suite, puis touchez « Terminé ».');
+    const vers = tous.length > 1 ? `\n${t('Espace : {espace}', { espace: gras(tous.find((e) => e.id === choisi)!.nom) })}` : '';
+    const texte = (n ? `${gras(t('{n} fichier reçu|{n} fichiers reçus', { n }))}\n${suite}` : t('Envoyez vos pages, en plusieurs fois si besoin. Je les lis quand vous touchez « Terminé ».')) + vers;
+    const clavier: Clavier = auto ? [[bouton(t('Ajouter une page'), 'lot:plus'), bouton(t('Terminé'), 'lot:fin')], [bouton(t('Tout annuler'), 'lot:non')]] : [...(n ? [[bouton(t('Terminé'), 'lot:fin')], [bouton(t('Retirer le dernier'), 'lot:moins'), bouton(t('Tout annuler'), 'lot:non')]] : [[bouton(t('Annuler'), 'lot:non')]])];
+    return { texte, clavier: [...(tous.length > 1 ? parLignes(boutonsEspaces(tous, [choisi], 'lot:esp'), 2) : []), ...clavier] };
+  };
   /** Le compteur reste en bas de la conversation. Rien n'est lu avant « Terminé ». */
   const compter = async (chat: number) => {
     const lot = lotDe(chat);
-    if (!lot) return;
-    const n = pagesDuLot(chat).length, auto = lot.mode === 'auto';
-    if (auto && !n) return;
-    const suite = auto ? t('Une autre page ? Envoyez-la. Sinon, touchez « Terminé ».') : t('Envoyez la suite, puis touchez « Terminé ».');
-    const m = await dire(chat, n ? `${gras(t('{n} fichier reçu|{n} fichiers reçus', { n }))}\n${suite}` : t('Envoyez vos pages, en plusieurs fois si besoin. Je les lis quand vous touchez « Terminé ».'),
-      { discret: true, clavier: auto ? [[bouton(t('Ajouter une page'), 'lot:plus'), bouton(t('Terminé'), 'lot:fin')], [bouton(t('Tout annuler'), 'lot:non')]] : [...(n ? [[bouton(t('Terminé'), 'lot:fin')], [bouton(t('Retirer le dernier'), 'lot:moins'), bouton(t('Tout annuler'), 'lot:non')]] : [[bouton(t('Annuler'), 'lot:non')]])] });
+    if (!lot || (lot.mode === 'auto' && !pagesDuLot(chat).length)) return;
+    const { texte, clavier } = compteur(chat, lot), m = await dire(chat, texte, { discret: true, clavier });
     // Le lot a pu partir pendant l'envoi de ce message : il n'a plus rien à proposer.
     const garde = b.faire('UPDATE telegram_lot SET statut = ? WHERE chat_id = ? AND envoi_id = ?', m, chat, lot.envoi_id).changes;
     await effacer(chat, [...(lot.statut ? [lot.statut] : []), ...(garde ? [] : [m])]);
@@ -162,12 +180,12 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
   const demander = async (chat: number) => {
     try { await compter(chat); } catch (e) { if (e instanceof GrammyError) throw e; if (!arrete && !minuteries.has(chat)) armer(chat, 30, demander); }
   };
-  /** Après un court silence, demande s'il y a une autre page. Des PDF seuls sont complets : ils sont lus aussitôt. */
+  /** Après un court silence, demande s'il y a une autre page. Des PDF seuls sont complets : ils sont lus aussitôt, sauf s'il faut choisir un espace. */
   const programmer = (chat: number) => {
     stopper(chat);
     const lot = lotDe(chat);
     if (!lot || arrete) return;
-    const complet = lot.mode === 'auto' && pagesDuLot(chat).every((p) => p.chemin.endsWith('.pdf'));
+    const complet = lot.mode === 'auto' && espaces(b).length === 1 && pagesDuLot(chat).every((p) => p.chemin.endsWith('.pdf'));
     armer(chat, complet ? config.TELEGRAM_WAIT_SECONDS : Math.min(1, config.TELEGRAM_WAIT_SECONDS), complet ? lancer : demander);
   };
 
@@ -187,7 +205,7 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
       for (const p of pages) try { await reception.ajouter(p.nom, await stockage.lire(p.chemin)); } catch (e) { if (!(e instanceof Refus)) throw e; refuses.push(enClair(e)); }
       for (const r of refuses) await dire(chat, h(r));
       if (refuses.length === pages.length) { await terminerLot(chat, pages); return; }
-      const r = reception.terminer(lot.envoi_id, null);
+      const r = reception.terminer(lot.envoi_id, null, espaceDe(chat));
       if (r.envoi) {
         const deja = r.doublons.length ? ` ${t('{n} fichier déjà connu, ignoré.|{n} fichiers déjà connus, ignorés.', { n: r.doublons.length })}` : '';
         const n = pages.length - refuses.length - r.doublons.length;
@@ -366,12 +384,12 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     const rafraichir = async (n = id, note = '') => {
       const f = fiche(n), suivant = ops.document(n).etat === 'classe' && resteAVerifier(n);
       if (message) retenir(chat, message, 'document', n);
-      await remplacer(ctx, f.texte + note, [...(ops.document(n).etat === 'classe' && estPdf ? clavierDocument(n, { pdf: false }) : f.clavier), ...(suivant ? [[bouton(t('Question suivante'), `sui:${n}`)]] : [])]);
+      await remplacer(ctx, f.texte + note, [...(ops.document(n).etat === 'classe' && estPdf ? clavierDocument(ops.document(n), { pdf: false }) : f.clavier), ...(suivant ? [[bouton(t('Question suivante'), `sui:${n}`)]] : [])]);
     };
     const actions: Record<string, () => unknown> = {
       ouv: () => { ops.document(id); enFond(() => envoyerPdf(chat, id), chat); },
       cor: () => menuSeul(ctx, clavierCorriger(id, ops.etatEnvoi(ops.document(id).envoi).pages > 1)),
-      ret: () => menuSeul(ctx, estPdf ? clavierDocument(id, { pdf: false }) : fiche(id).clavier),
+      ret: () => menuSeul(ctx, estPdf ? clavierDocument(ops.document(id), { pdf: false }) : fiche(id).clavier),
       dom: async () => {
         if (!y) return menuSeul(ctx, [...parLignes(domaines().filter((d) => d.nom !== ops.document(id).domaine).map((d) => bouton(d.nom, `dom:${id}:${d.id}`)), 2), [bouton(t('Annuler'), `ret:${id}`)]]);
         const d = domaines().find((k) => k.id === Number(y));
@@ -379,6 +397,26 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
         ops.corriger(id, { domaine: d.nom });
         avis = t('Rangé dans {domaine}', { domaine: d.nom });
         await rafraichir();
+      },
+      esp: async () => {
+        const d = ops.document(id);
+        if (!y) return menuSeul(ctx, [...parLignes(boutonsEspaces(espaces(b).filter((e) => e.id !== d.espace_id), [], `esp:${id}`), 2), [bouton(t('Annuler'), `ret:${id}`)]]);
+        ops.corriger(id, { espace: Number(y) });
+        const n = ops.document(id);
+        avis = range(n.domaine ?? '', n.espace);
+        await rafraichir();
+      },
+      che: async () => {
+        const note = rechercheDe(chat, message ?? 0);
+        if (!note) { avis = t('Refaites cette recherche, je l’ai oubliée.'); return; }
+        const { q, choisis } = note, tous = espaces(b).map((e) => e.id);
+        const voulus = id && tous.includes(id) ? basculerEspace(espacesValides(choisis, tous), id, tous) : [];
+        // Noté avant de chercher : deux boutons touchés vite s'ajoutent.
+        noterRecherche(chat, message!, q, voulus);
+        enFond(async () => {
+          const r = await resultat(q, voulus);
+          if (rechercheDe(chat, message!)?.choisis.join() === voulus.join()) await remplacer(ctx, r.texte, r.clavier);
+        }, chat);
       },
       ecr: async () => {
         const d = ops.document(id);
@@ -420,6 +458,12 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
         if (!lot) { avis = t('Ce dossier est déjà parti.'); return; }
         if (x === 'fin') enFond(() => lancer(chat), chat);
         else if (x === 'plus') { stopper(chat); ouvrirLot(chat, 'dossier'); await compter(chat); }
+        else if (x === 'esp') {
+          if (!espaces(b).some((e) => e.id === Number(y))) throw new Refus(404, 'Cet espace n’existe plus.');
+          b.faire('UPDATE telegram_compte SET espace_id = ? WHERE chat_id = ?', Number(y), chat);
+          const { texte, clavier } = compteur(chat, lot);
+          await remplacer(ctx, texte, clavier);
+        }
         else if (x === 'moins') { const p = pagesDuLot(chat).at(-1); if (p) { b.faire('DELETE FROM telegram_page WHERE chat_id = ? AND message_id = ?', chat, p.message_id); await stockage.supprimer(p.chemin); } await compter(chat); }
         else { stopper(chat); await fermerLot(chat); await remplacer(ctx, t('Dossier annulé, rien n’a été gardé.'), []); }
       },

@@ -49,6 +49,7 @@ En ligne de commande :
 | --- | --- |
 | `npm run cli envoyer photo1.jpg photo2.jpg` | Envoie les fichiers ensemble |
 | `npm run cli chercher machine à laver` | Cherche par mots et par sens |
+| `npm run cli -- envoyer contrat.pdf --space=Pro` | Envoie dans un espace. Marche aussi avec `chercher` |
 | `npm run cli voir 3` | Affiche le document 3 : contenu et champs lus |
 
 Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
@@ -90,6 +91,18 @@ La première compilation crée la clé de signature dans `mobile/signing-key`. *
 
 Pour publier une nouvelle version, augmenter `version` et `android.versionCode` dans `mobile/app.json`.
 
+## Espaces
+
+Un espace tient des documents à part, par exemple les personnels et les professionnels. Au départ il n'y en a qu'un, « Par défaut », et rien ne le montre.
+
+Pour en créer un deuxième : page « Espaces » de l'interface web. Dès lors :
+
+- **À l'envoi :** l'app Android, le navigateur et le bot Telegram demandent l'espace. L'app et le bot proposent le dernier choisi.
+- **À la recherche :** tous les espaces par défaut, ou seulement ceux qu'on choisit.
+- **Ensuite :** un document peut changer d'espace. Supprimer un espace déplace ses documents dans celui qu'on indique.
+
+Les domaines sont communs à tous les espaces. Les espaces servent à trier, pas à limiter l'accès : chaque téléphone et chaque compte Telegram reliés les voient tous.
+
 ## Telegram
 
 1. Dans Telegram, écrire à [@BotFather](https://t.me/BotFather), envoyer `/newbot` et choisir un nom.
@@ -99,7 +112,7 @@ Pour publier une nouvelle version, augmenter `version` et `android.versionCode` 
 | Dans la conversation | Effet |
 | --- | --- |
 | Envoyer une photo ou un album | Demande s'il y a une autre page. Quand vous touchez « Terminé », range le document et répond avec sa fiche |
-| Envoyer un PDF | Le range aussitôt |
+| Envoyer un PDF | Le range aussitôt, ou demande l'espace s'il y en a plusieurs |
 | Écrire quelques mots | Cherche et propose d'ouvrir le PDF |
 | Répondre à un message du bot | Corrige ce document, par exemple « range-le dans Logement » |
 | `/ajouter` | Envoie un long dossier en plusieurs fois |

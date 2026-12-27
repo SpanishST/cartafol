@@ -1,12 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { appeler, lire, type Candidat, type Domaine } from './api.ts';
 import { Alerte, Champ, Dialogue, messageDe, useAvis, usePage, Vignette } from './common.tsx';
 import { t } from './i18n.tsx';
 
+/** Avec des espaces choisis, « 1,3 », le nombre de documents ne compte que les leurs. */
+export const useDomaines = (espaces = '') => useQuery({ queryKey: espaces ? ['domaines', espaces] : ['domaines'], queryFn: lire<Domaine[]>(`/api/domaines${espaces ? `?espaces=${espaces}` : ''}`), placeholderData: keepPreviousData });
+
 export const Domaines = () => {
   usePage(t('Domaines'));
-  const { data, error } = useQuery({ queryKey: ['domaines'], queryFn: lire<Domaine[]>('/api/domaines') }), [modifie, setModifie] = useState<Domaine | null>(null);
+  const { data, error } = useDomaines(), [modifie, setModifie] = useState<Domaine | null>(null);
   return <><h1>{t('Domaines')}</h1><p className="chapeau">{t('L’IA range chaque document dans un de ces domaines. Elle se sert de la description pour choisir.')}</p>
     {error && <Alerte>{messageDe(error)}</Alerte>}
     <div className="deux"><div className="tableau large"><table className="doms"><thead><tr><th scope="col">{t('Domaine')}</th><th scope="col">{t('Ce qu’on y range')}</th><th scope="col" className="droite">{t('Documents')}</th><th scope="col"><span className="cache">{t('Action')}</span></th></tr></thead>

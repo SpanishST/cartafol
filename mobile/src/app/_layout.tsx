@@ -10,6 +10,7 @@ import { Erreur, rangerGardes } from '../native/api.ts';
 import { useLangue } from '../native/language.ts';
 import { surveiller } from '../native/uploads.ts';
 import { useLiaison } from '../native/link.ts';
+import { FournisseurEspace } from '../space.tsx';
 import { C, FournisseurAvis } from '../ui.tsx';
 
 // Hors ligne, on lit la copie gardée sur le téléphone : ne jamais suspendre les demandes.
@@ -23,7 +24,7 @@ export default function Racine() {
   useEffect(() => { client.clear(); }, [l?.jeton]);
   // Le serveur écrit ses questions et ses erreurs dans la langue de la demande.
   useEffect(() => { void client.invalidateQueries(); }, [langue]);
-  return <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider><QueryClientProvider client={client}><FournisseurAvis>
+  return <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider><QueryClientProvider client={client}><FournisseurAvis><FournisseurEspace>
     <StatusBar style="dark" />
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.fond } }}>
       <Stack.Protected guard={!!l}>
@@ -31,5 +32,5 @@ export default function Racine() {
       </Stack.Protected>
       <Stack.Screen name="link" />
     </Stack>
-  </FournisseurAvis></QueryClientProvider></SafeAreaProvider></GestureHandlerRootView>;
+  </FournisseurEspace></FournisseurAvis></QueryClientProvider></SafeAreaProvider></GestureHandlerRootView>;
 }

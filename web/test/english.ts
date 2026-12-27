@@ -90,6 +90,14 @@ try {
     await p.getByRole('button', { name: /^Create/ }).waitFor(); await inspecter('categories');
     await bouton('Edit Housing').click(); await inspecter('category-edit'); await p.getByRole('dialog').getByRole('button', { name: 'Delete' }).click(); await inspecter('category-delete'); await p.keyboard.press('Escape');
   });
+  await etape('espaces', async () => {
+    await lien('Spaces').click(); await p.getByLabel('Name').fill('Work'); await bouton('Create the space').click(); await p.locator('.doms').getByText('Work').waitFor(); await inspecter('spaces');
+    await bouton('Edit Work').click(); await inspecter('space-edit'); await p.getByRole('dialog').getByRole('button', { name: 'Delete' }).click(); await inspecter('space-delete'); await p.keyboard.press('Escape');
+    await p.goto(`${adresse}/?espaces=2`); await p.getByText('No documents here yet.').waitFor(); await inspecter('space-empty');
+    await p.goto(`${adresse}/search?q=zzzz&espaces=2`); await p.getByText('search everywhere').waitFor(); await inspecter('space-search');
+    await lien('Documents').click(); await p.locator('.docs tbody a').first().waitFor(); await inspecter('space-list'); await p.locator('.docs tbody a').first().click(); await p.getByLabel('Space', { exact: true }).waitFor(); await inspecter('space-document');
+    await s.api('DELETE', '/api/espaces/2?remplacement=1');
+  });
   await etape('moteur, langue des fiches', async () => {
     await lien('AI engine').click(); await p.getByLabel('Key', { exact: true }).fill('sk-essai-1234'); await bouton('Save and test').click();
     await p.getByText('The sample invoice was read correctly').waitFor(); await inspecter('engine');

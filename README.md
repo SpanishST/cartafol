@@ -49,6 +49,7 @@ From the command line:
 | --- | --- |
 | `npm run cli send photo1.jpg photo2.jpg` | Sends the files together |
 | `npm run cli search washing machine` | Searches by words and by meaning |
+| `npm run cli -- send contract.pdf --space=Work` | Sends to a space. Also works with `search` |
 | `npm run cli show 3` | Shows document 3: its text and the fields read |
 
 Without a key, uploads are kept and read as soon as you enter one.
@@ -90,6 +91,18 @@ The first build creates the signing key in `mobile/signing-key`. **Back up this 
 
 To publish a new version, raise `version` and `android.versionCode` in `mobile/app.json`.
 
+## Spaces
+
+A space keeps some documents apart, for example personal and work ones. Everything starts in a single space, “Default”, and nothing mentions it.
+
+Create a second one on the “Spaces” page of the web interface. From then on:
+
+- **When sending:** the Android app, the browser and the Telegram bot ask which space to use. The app and the bot suggest the last one you chose.
+- **When searching:** all spaces by default, or only the ones you pick.
+- **Afterwards:** a document can move to another space. Deleting a space moves its documents to the one you choose.
+
+Categories are shared by all spaces. Spaces are for sorting, not for access control: every linked phone and Telegram account sees all of them.
+
 ## Telegram
 
 1. In Telegram, write to [@BotFather](https://t.me/BotFather), send `/newbot` and choose a name.
@@ -99,7 +112,7 @@ To publish a new version, raise `version` and `android.versionCode` in `mobile/a
 | In the chat | Effect |
 | --- | --- |
 | Send a photo or an album | Asks whether there is another page. When you tap “Done”, files the document and replies with its record |
-| Send a PDF | Files it straight away |
+| Send a PDF | Files it straight away, or asks for the space if there are several |
 | Write a few words | Searches and offers to open the PDF |
 | Reply to a message from the bot | Corrects that document, for example “move it to Housing” |
 | `/add` | Sends a long file in several goes |

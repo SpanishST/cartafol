@@ -77,12 +77,12 @@ export const retirerPage = async (l: Lot, i: number) => {
 };
 export const envoyer = async (l: Lot) => { await file.garder({ ...l, etat: 'attente', erreur: null, pages: l.pages.map((p, i) => ({ ...p, nom: `page ${String(i + 1).padStart(3, '0')}${/\.\w+$/.exec(p.nom)?.[0] ?? '.jpg'}` })) }); lancer(); };
 /** Chaque PDF part seul et tout de suite : il n'y a rien à préparer. */
-export const envoyerPdf = async (fichiers: { uri: string; nom: string }[]): Promise<string[]> => {
+export const envoyerPdf = async (fichiers: { uri: string; nom: string }[], espace: number | null): Promise<string[]> => {
   await pret;
   const ids: string[] = [];
   for (const f of fichiers) {
     const id = identifiant();
-    await file.garder({ id, cree_le: new Date().toISOString(), pages: await recopier(id, [f.uri], 0, [f.nom]), coupes: null, etat: 'attente', erreur: null, doublons: [], suivi: true });
+    await file.garder({ id, cree_le: new Date().toISOString(), pages: await recopier(id, [f.uri], 0, [f.nom]), coupes: null, espace, etat: 'attente', erreur: null, doublons: [], suivi: true });
     ids.push(id);
   }
   lancer();

@@ -15,22 +15,22 @@ export const chercherParSens = async (b: Base, moteur: Moteur, texte: string, li
 
 /** Au-delà, deux documents n'ont en général rien à voir. À ajuster à l'usage. */
 const DISTANCE_PROCHE = 0.45;
-/** Documents dont le titre et la description ressemblent à ceux de `id`. */
+/** Documents du même espace dont le titre et la description ressemblent à ceux de `id`. */
 export const proches = (b: Base, id: number, limite = 3): number[] => {
   // Le premier passage d'un document porte son titre et sa description.
   const v = b.un<{ v: Uint8Array }>('SELECT v FROM sens WHERE id = (SELECT min(id) FROM passage WHERE document_id = ?)', id)?.v;
   if (!v) return []; // pas encore indexé
-  return b.tous<{ d: number }>('SELECT p.document_id d FROM (SELECT id, distance FROM sens WHERE v MATCH ?1 AND k = ?2 AND id IN (SELECT min(id) FROM passage WHERE document_id <> ?3 GROUP BY document_id)) s JOIN passage p ON p.id = s.id WHERE s.distance < ?4 ORDER BY s.distance', v, limite, id, DISTANCE_PROCHE).map((x) => x.d);
+  return b.tous<{ d: number }>('SELECT p.document_id d FROM (SELECT id, distance FROM sens WHERE v MATCH ?1 AND k = ?2 AND id IN (SELECT min(p.id) FROM passage p JOIN document d ON d.id = p.document_id WHERE d.id <> ?3 AND d.espace_id = (SELECT espace_id FROM document WHERE id = ?3) GROUP BY d.id)) s JOIN passage p ON p.id = s.id WHERE s.distance < ?4 ORDER BY s.distance', v, limite, id, DISTANCE_PROCHE).map((x) => x.d);
 };
 
-/** Mots exacts et sens, fusionnés. Si le moteur ne répond pas vite, la recherche par mots suffit. */
-export const chercher = async (b: Base, moteur: Moteur, q: string, { domaine = null as number | null, limite = 10, delaiMs = 4000 } = {}): Promise<{ sens: boolean; resultats: Trouve[] }> => {
-  const filtre = 'SELECT p.id FROM passage p JOIN document d ON d.id = p.document_id WHERE d.etat <> \'en_cours\' AND (?1 IS NULL OR d.domaine_id = ?1)';
+/** Mots exacts et sens, fusionnés. Si le moteur ne répond pas vite, la recherche par mots suffit. `espaces` : numéros en JSON, null pour tous. */
+export const chercher = async (b: Base, moteur: Moteur, q: string, { domaine = null as number | null, espaces = null as string | null, limite = 10, delaiMs = 4000 } = {}): Promise<{ sens: boolean; resultats: Trouve[] }> => {
+  const filtre = 'SELECT p.id FROM passage p JOIN document d ON d.id = p.document_id WHERE d.etat <> \'en_cours\' AND (?1 IS NULL OR d.domaine_id = ?1) AND (?3 IS NULL OR d.espace_id IN (SELECT value FROM json_each(?3)))';
   const fts = requeteFts(q);
-  const parMots = fts ? b.tous<{ id: number }>(`SELECT rowid id FROM mots WHERE mots MATCH ?2 AND rowid IN (${filtre}) ORDER BY bm25(mots) LIMIT 50`, domaine, fts).map((l) => l.id) : [];
+  const parMots = fts ? b.tous<{ id: number }>(`SELECT rowid id FROM mots WHERE mots MATCH ?2 AND rowid IN (${filtre}) ORDER BY bm25(mots) LIMIT 50`, domaine, fts, espaces).map((l) => l.id) : [];
 
   const vecteur = await Promise.race([moteur.vectoriser([question(q)]).then((r) => r.vecteurs[0] ?? null, () => null), attendre(delaiMs, null, { ref: false })]);
-  const parSens = vecteur ? b.tous<{ id: number }>(`SELECT id FROM sens WHERE v MATCH ?2 AND k = 50 AND id IN (${filtre}) ORDER BY distance`, domaine, octets(vecteur)).map((l) => l.id) : [];
+  const parSens = vecteur ? b.tous<{ id: number }>(`SELECT id FROM sens WHERE v MATCH ?2 AND k = 50 AND id IN (${filtre}) ORDER BY distance`, domaine, octets(vecteur), espaces).map((l) => l.id) : [];
 
   // Un seul résultat par document, avec son meilleur passage.
   const resultats = new Map<number, Trouve>();

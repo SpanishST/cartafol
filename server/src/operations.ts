@@ -4,7 +4,7 @@ import { reconnaitre } from '@cartafol/core/images.ts';
 import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
 import { ErreurTraduisible, type Parametres } from '@cartafol/core/shared/i18n.ts';
 import type { Base } from './database.ts';
-import { domaineParNom, maintenant, planifier, recouper as recouperEnBase, reindexer, supprimerDocument, supprimerEnvoi, trouverEmetteur } from './documents.ts';
+import { domaineParNom, espaceOuDefaut, maintenant, planifier, recouper as recouperEnBase, reindexer, supprimerDocument, supprimerEnvoi, trouverEmetteur } from './documents.ts';
 import { enClair, type Cle } from './i18n.ts';
 import { valeurLisible } from './questions.ts';
 import type { Stockage } from './storage.ts';
@@ -13,14 +13,15 @@ import type { File } from './tasks.ts';
 /** Demande impossible, avec un message à montrer. Le code est un code HTTP. */
 export class Refus extends ErreurTraduisible { statusCode: number; constructor(code: number, cle: Cle, p: Parametres = {}) { super({ m: cle, p }); this.statusCode = code; } }
 
-export type Ligne = { id: number; titre: string; description: string; type: string; domaine: string | null; emetteur: string | null; date: string | null; dates_possibles: string; etat: 'en_cours' | 'classe' | 'a_verifier'; raisons: string; pages: number; ajoute_le: string; envoi: string; premiere_page: number; montant: string | null; montant_citation: string | null };
-export const DOCUMENT = `SELECT d.id, d.titre, d.description, d.type, o.nom domaine, e.nom emetteur, d.date, d.dates_possibles, d.etat, d.raisons, d.cree_le ajoute_le, d.envoi_id envoi,
+export type Ligne = { id: number; titre: string; description: string; type: string; domaine: string | null; espace: string | null; espace_id: number; emetteur: string | null; date: string | null; dates_possibles: string; etat: 'en_cours' | 'classe' | 'a_verifier'; raisons: string; pages: number; ajoute_le: string; envoi: string; premiere_page: number; montant: string | null; montant_citation: string | null };
+/** Le nom de l'espace n'est donné que s'il y en a plusieurs : sinon il n'y a rien à montrer. */
+export const DOCUMENT = `SELECT d.id, d.titre, d.description, d.type, o.nom domaine, d.espace_id, CASE WHEN (SELECT count(*) FROM espace) > 1 THEN (SELECT nom FROM espace WHERE id = d.espace_id) END espace, e.nom emetteur, d.date, d.dates_possibles, d.etat, d.raisons, d.cree_le ajoute_le, d.envoi_id envoi,
   (SELECT count(*) FROM page WHERE document_id = d.id) pages, (SELECT id FROM page WHERE document_id = d.id ORDER BY rang LIMIT 1) premiere_page, m.valeur montant, m.citation montant_citation FROM document d
   LEFT JOIN champ m ON m.id = (SELECT id FROM champ WHERE document_id = d.id AND nature = 'montant' AND probleme IS NULL ORDER BY cle LIKE '%total%' OR cle LIKE '%payer%' OR cle LIKE '%net%' OR cle LIKE '%due%' DESC, id LIMIT 1) LEFT JOIN domaine o ON o.id = d.domaine_id LEFT JOIN emetteur e ON e.id = d.emetteur_id`;
 /** Le montant devient lisible, par exemple « 84,20 € ». */
 export const presenter = ({ montant_citation, ...l }: Ligne) => ({ ...l, montant: l.montant === null ? null : valeurLisible({ nature: 'montant', valeur: l.montant, citation: montant_citation }), raisons: JSON.parse(l.raisons) as string[], dates_possibles: JSON.parse(l.dates_possibles) as string[] });
 export type ChampLu = { id: number; cle: string; nature: string; valeur: string; page: number | null; citation: string | null; probleme: string | null };
-export type Modification = { titre?: string | undefined; description?: string | undefined; type?: string | undefined; domaine?: string | undefined; emetteur?: string | undefined; date?: string | null | undefined; champs?: { id: number; valeur: string }[] | undefined; verifie?: true | undefined };
+export type Modification = { titre?: string | undefined; description?: string | undefined; type?: string | undefined; domaine?: string | undefined; espace?: number | undefined; emetteur?: string | undefined; date?: string | null | undefined; champs?: { id: number; valeur: string }[] | undefined; verifie?: true | undefined };
 
 /** Tout ce que l'API et Telegram savent faire sur les envois et les documents. */
 export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
@@ -48,6 +49,10 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
   const pret = (id: number) => { const d = document(id); if (d.etat === 'en_cours') throw new Refus(409, 'Document en cours de lecture, réessayez dans un instant.'); return d; };
   const idDomaine = (nom: string | undefined) => { if (nom === undefined) return null; const d = domaineParNom(b, nom); if (!d) throw new Refus(404, 'Domaine inconnu : {nom}.', { nom }); return d.id; };
 
+  /** Numéros d'espaces en JSON pour un filtre SQL, ou null pour tous. */
+  const filtreEspaces = (ids: number[] | undefined) => { if (!ids?.length) return null; for (const id of ids) espaceExiste(id); return JSON.stringify(ids); };
+  const espaceExiste = (id: number) => { if (!b.un('SELECT 1 FROM espace WHERE id = ?', id)) throw new Refus(404, 'Cet espace n’existe plus.'); };
+
   /** Reçoit des fichiers un par un, puis crée l'envoi. Toujours finir par `nettoyer`. */
   const recevoir = () => {
     const recus: { nom: string; sha256: string; chemin: string }[] = [];
@@ -64,8 +69,8 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
         tenus.set(chemin, (tenus.get(chemin) ?? 0) + 1);
         await stockage.ecrire(chemin, contenu);
       },
-      /** `coupes` : null pour laisser l'IA séparer, sinon les pages qui commencent un document. */
-      terminer(id: string, coupes: number[] | null): { envoi: string | null; nouveau: boolean; doublons: typeof doublons } {
+      /** `coupes` : null pour laisser l'IA séparer, sinon les pages qui commencent un document. Sans espace, ou s'il n'existe plus : celui par défaut. */
+      terminer(id: string, coupes: number[] | null, espace?: number | null): { envoi: string | null; nouveau: boolean; doublons: typeof doublons } {
         // Même envoi reçu deux fois après une coupure : on répond comme la première fois.
         if (b.un('SELECT 1 FROM envoi WHERE id = ?', id)) return { envoi: id, nouveau: false, doublons: [] };
         // Le même fichier a pu arriver par un autre envoi depuis `ajouter`.
@@ -75,7 +80,7 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
           return { envoi: null, nouveau: false, doublons };
         }
         b.transaction(() => {
-          b.faire('INSERT INTO envoi (id, recu_le, coupes) VALUES (?, ?, ?)', id, maintenant(), coupes && JSON.stringify(coupes));
+          b.faire('INSERT INTO envoi (id, recu_le, coupes, espace_id) VALUES (?, ?, ?, ?)', id, maintenant(), coupes && JSON.stringify(coupes), espaceOuDefaut(b, espace));
           neufs.forEach((r, i) => b.faire('INSERT INTO fichier (envoi_id, ordre, sha256, nom, chemin) VALUES (?, ?, ?, ?, ?)', id, i + 1, r.sha256, r.nom, r.chemin));
           planifier(b, 'extraction', id);
         });
@@ -93,12 +98,14 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
   /** Applique une modification et rend les numéros des corrections notées, pour pouvoir annuler. */
   const corriger = (id: number, p: Modification): number[] => {
     const avant = pret(id), domaine = idDomaine(p.domaine), notees: number[] = [];
+    if (p.espace !== undefined) espaceExiste(p.espace);
     b.transaction(() => {
       let raisons = p.verifie ? [] : avant.raisons;
       const sans = (...r: string[]) => { raisons = raisons.filter((x) => !r.includes(x)); };
       const noter = (champ: string, a: string | null, n: string | null, c: ChampLu | null = null) => { if (a !== n) notees.push(Number(b.faire('INSERT INTO correction (document_id, emetteur_id, champ, avant, apres, faite_le, champ_id, probleme, raisons) SELECT id, emetteur_id, ?, ?, ?, ?, ?, ?, ? FROM document WHERE id = ?', champ, a, n, maintenant(), c?.id ?? null, c?.probleme ?? null, JSON.stringify(avant.raisons), id).lastInsertRowid)); };
       for (const k of ['titre', 'description', 'type'] as const) { const v = p[k]; if (v !== undefined) { noter(k, avant[k], v); b.faire(`UPDATE document SET ${k} = ? WHERE id = ?`, v, id); } }
       if (domaine !== null) { noter('domaine', avant.domaine, b.un<{ nom: string }>('SELECT nom FROM domaine WHERE id = ?', domaine)!.nom); b.faire('UPDATE document SET domaine_id = ?, domaine_manuel = 1 WHERE id = ?', domaine, id); }
+      if (p.espace !== undefined) { noter('espace', String(avant.espace_id), String(p.espace)); b.faire('UPDATE document SET espace_id = ? WHERE id = ?', p.espace, id); }
       if (p.date !== undefined) { noter('date', avant.date, p.date); b.faire('UPDATE document SET date = ? WHERE id = ?', p.date, id); sans(DATE_IMPOSSIBLE, DATE_PEU_LISIBLE); }
       if (p.emetteur !== undefined) { noter('emetteur', avant.emetteur, p.emetteur.trim() || null); b.faire('UPDATE document SET emetteur_id = ? WHERE id = ?', trouverEmetteur(b, p.emetteur), id); sans(EMETTEUR_INCONNU); }
       for (const { id: n, valeur } of p.champs ?? []) {
@@ -128,6 +135,7 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
     b.transaction(() => {
       if (c.champ_id !== null) b.faire('UPDATE champ SET valeur = ?, probleme = ? WHERE id = ?', c.avant, c.probleme, c.champ_id);
       else if (c.champ === 'domaine') b.faire('UPDATE document SET domaine_id = coalesce((SELECT id FROM domaine WHERE nom = ?), domaine_id) WHERE id = ?', c.avant, id);
+      else if (c.champ === 'espace') b.faire('UPDATE document SET espace_id = coalesce((SELECT id FROM espace WHERE id = ?), espace_id) WHERE id = ?', Number(c.avant), id);
       else if (c.champ === 'emetteur') b.faire('UPDATE document SET emetteur_id = ? WHERE id = ?', trouverEmetteur(b, c.avant ?? ''), id);
       else if (['titre', 'description', 'type', 'date'].includes(c.champ)) b.faire(`UPDATE document SET ${c.champ} = ? WHERE id = ?`, c.avant, id);
       const raisons = c.raisons ?? '[]';
@@ -140,7 +148,7 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
   };
 
   return {
-    etatEnvoi, document, idDomaine, recevoir, corriger, annuler,
+    etatEnvoi, document, idDomaine, filtreEspaces, recevoir, corriger, annuler,
     /** Envois à suivre : en lecture, ou en échec. Les plus récents d'abord. */
     envoisActifs() {
       return b.tous<{ id: string }>(`SELECT id FROM envoi e WHERE erreur IS NOT NULL OR NOT EXISTS (SELECT 1 FROM document WHERE envoi_id = e.id) OR EXISTS (SELECT 1 FROM document WHERE envoi_id = e.id AND etat = 'en_cours') ORDER BY recu_le DESC LIMIT 50`)

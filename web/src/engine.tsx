@@ -48,7 +48,7 @@ const Cle = ({ r }: { r: Reglages }) => {
 /** Une seule langue pour toute la maison : les fiches sont partagées, contrairement à la langue de l'interface. */
 const LangueFiches = ({ r }: { r: Reglages }) => {
   const client = useQueryClient(), enregistrer = useEnregistrer(), avis = useAvis();
-  const choisir = async (langue: Langue) => { try { await enregistrer({ langue }); for (const k of ['domaines', 'documents', 'document']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Langue des fiches enregistrée.') }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
+  const choisir = async (langue: Langue) => { try { await enregistrer({ langue }); for (const k of ['domaines', 'espaces', 'documents', 'document']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Langue des fiches enregistrée.') }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
   return <section aria-labelledby="t-langue"><h2 id="t-langue">{t('Langue des fiches')}</h2><p className="discret">{t('L’IA écrit les titres et les descriptions dans cette langue, pour tout le monde. Vaut pour les prochains documents. Les domaines de départ que vous n’avez pas modifiés sont traduits aussi.')}</p>
     <div className="grille seule"><Champ label={t('Titres et descriptions en')}>{(p) => <select {...p} value={r.langue} onChange={(e) => void choisir(e.target.value as Langue)}>{Object.entries(LANGUES).map(([l, { nom }]) => <option key={l} value={l} lang={l}>{nom}</option>)}</select>}</Champ></div></section>;
 };

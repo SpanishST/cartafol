@@ -13,22 +13,27 @@ export const gras = (x: string) => `<b>${h(x)}</b>`;
 export const enPages = (n: number) => t('{n} page|{n} pages', { n });
 export const enDocuments = (n: number) => t('{n} document|{n} documents', { n });
 
+/** L'espace n'est nommé que s'il y en a plusieurs. */
+export const range = (domaine: string, espace: string | null) => (espace === null ? t('Rangé dans {domaine}', { domaine }) : t('Rangé dans {domaine}, espace {espace}', { domaine, espace }));
+
 export const carte = (d: Doc): string => [
   gras(couper(d.titre, 120)),
   h([couper(d.emetteur ?? '', 80), d.date ? jour(d.date) : '', enPages(d.pages)].filter(Boolean).join(', ')),
   ...d.champs.filter((c) => !c.probleme && (c.nature === 'montant' || (c.nature === 'date' && c.valeur !== d.date))).slice(0, 3).map((c) => h(t('{champ} : {valeur}', { champ: majuscule(couper(c.cle, 40)), valeur: valeurLisible(c) }))),
-  t('Rangé dans {domaine}', { domaine: gras(d.domaine ?? '') }),
+  range(gras(d.domaine ?? ''), d.espace === null ? null : gras(d.espace)),
 ].join('\n');
 
-export const clavierDocument = (id: number, { pdf = true } = {}): Clavier => [
+export const clavierDocument = ({ id, espace }: Pick<Doc, 'id' | 'espace'>, { pdf = true } = {}): Clavier => [
   [...(pdf ? [bouton(t('Voir le PDF'), `ouv:${id}`)] : []), bouton(t('Corriger'), `cor:${id}`)],
-  [bouton(t('Changer de domaine'), `dom:${id}`)],
+  [bouton(t('Changer de domaine'), `dom:${id}`), ...(espace === null ? [] : [bouton(t('Changer d’espace'), `esp:${id}`)])],
 ];
 export const clavierCorriger = (id: number, separable: boolean): Clavier => [
   [bouton(t('Écrire la correction'), `ecr:${id}`)],
   ...(separable ? [[bouton(t('Pages mal séparées'), `sep:${id}`)]] : []),
   [bouton(t('Supprimer'), `sup:${id}`), bouton(t('Retour'), `ret:${id}`)],
 ];
+/** Un bouton par espace, ceux qui sont choisis portent une coche. */
+export const boutonsEspaces = (espaces: { id: number; nom: string }[], choisis: number[], prefixe: string) => espaces.map((e) => bouton(`${choisis.includes(e.id) ? '✓ ' : ''}${e.nom}`, `${prefixe}:${e.id}`));
 export const parLignes = (b: Bouton[], n: number): Clavier => Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.slice(i * n, i * n + n));
 
 /** Le premier doute d'un document, avec un bouton par réponse. */

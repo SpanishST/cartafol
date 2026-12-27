@@ -45,6 +45,11 @@ export const lireOuGarde = async <T>(nom: string, chemin: string): Promise<T & {
     return { ...(JSON.parse(f.textSync()) as T), horsLigne: true };
   }
 };
+/** La copie seule, tout de suite. */
+export const lireCopie = <T>(nom: string): T | null => { try { return JSON.parse(new File(dossier(), `${nom}.json`).textSync()) as T; } catch { return null; } };
+/** Le dernier espace choisi pour un envoi, proposé la fois suivante. Oublié avec le reste quand le téléphone change de serveur. */
+export const dernierEspace = () => lireCopie<number>('dernier-espace');
+export const retenirEspace = (id: number) => { new File(dossier(), 'dernier-espace.json').writeSync(JSON.stringify(id)); };
 export const garder = (d: Fiche) => { new File(dossier(), `document-${d.id}.json`).writeSync(JSON.stringify(d)); };
 export const oublierDocument = (id: number) => { const f = new File(dossier(), `document-${id}.json`); if (f.exists) f.delete(); };
 export const rangerGardes = () => {

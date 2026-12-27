@@ -74,7 +74,7 @@ export const routesAppareils = (app: FastifyInstance, { appareils, sessions, ops
   };
   app.post('/api/envois/:id/terminer', async (req, rep) => chacunSonTour((req.params as { id: string }).id, async () => {
     const { id } = valider(z.object({ id: z.uuid() }), req.params);
-    const p = valider(z.strictObject({ noms: z.array(z.string().trim().min(1).max(200)).min(1).max(PAGES_MAX), coupes: Coupes.default(null) }), req.body);
+    const p = valider(z.strictObject({ noms: z.array(z.string().trim().min(1).max(200)).min(1).max(PAGES_MAX), coupes: Coupes.default(null), espace: z.int().positive().optional() }), req.body);
     const deja = connu(id);
     if (deja) return { ...deja, doublons: [] };
     const presentes = new Set((await fs.readdir(stockage.absolu(dossier(id))).catch(() => [])).filter((f) => /^\d+$/.test(f)).map(Number));
@@ -84,7 +84,7 @@ export const routesAppareils = (app: FastifyInstance, { appareils, sessions, ops
     let r: ReturnType<typeof reception.terminer>;
     try {
       for (const [i, nom] of p.noms.entries()) await reception.ajouter(nom, await stockage.lire(`${dossier(id)}/${i + 1}`));
-      r = reception.terminer(id, p.coupes);
+      r = reception.terminer(id, p.coupes, p.espace);
     } finally { await reception.nettoyer(); }
     await fs.rm(stockage.absolu(dossier(id)), { recursive: true, force: true });
     if (r.nouveau) rep.code(202);

@@ -3,8 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link, useLocation, useSearch } from 'wouter';
-import { appeler, Erreur, lire, type Champ as ChampLu, type Domaine, type Envoi, type Fiche as Doc, type Modification, type Question, type Resume } from './api.ts';
-import { Alerte, Dialogue, Icone, messageDe, useAvis, usePage, Vignette } from './common.tsx';
+import { appeler, Erreur, lire, type Champ as ChampLu, type Envoi, type Fiche as Doc, type Modification, type Question, type Resume } from './api.ts';
+import { Alerte, Dialogue, Icone, messageDe, useAvis, useEspaces, usePage, Vignette } from './common.tsx';
+import { useDomaines } from './domains.tsx';
 import { reperer, surligner } from './highlight.ts';
 import { t } from './i18n.tsx';
 import { jour, lireMontant, majuscule, montant, typo } from '../../core/src/shared/text.ts';
@@ -14,7 +15,7 @@ type Corriger = (m: Modification, texte?: string) => Promise<boolean>;
 export const Fiche = ({ id }: { id: number }) => {
   const p = new URLSearchParams(useSearch()), verifier = p.has('verifier'), client = useQueryClient(), avis = useAvis(), [, aller] = useLocation();
   const { data: d, error } = useQuery({ queryKey: ['document', id], queryFn: lire<Doc>(`/api/documents/${id}`), refetchInterval: (q) => (q.state.data?.etat === 'en_cours' ? 1500 : false) });
-  const domaines = useQuery({ queryKey: ['domaines'], queryFn: lire<Domaine[]>('/api/domaines') });
+  const domaines = useDomaines(), espaces = useEspaces();
   const reste = useQuery({ queryKey: ['documents', 'a_verifier'], queryFn: lire<{ documents: Resume[] }>('/api/documents?etat=a_verifier&limite=200') });
   const [page, setPage] = useState(Math.max(1, Number(p.get('page')) || 1)), [vue, setVue] = useState<'page' | 'contenu'>('page'), [cible, setCible] = useState<string | null>(null);
   const [fenetre, setFenetre] = useState<'supprimer' | 'separer' | null>(null);
@@ -22,7 +23,7 @@ export const Fiche = ({ id }: { id: number }) => {
   if (error) return <div className="vide"><h1>{error instanceof Erreur && error.code === 404 ? t('Ce document n’existe plus') : t('Document indisponible')}</h1><p>{typo(messageDe(error))}</p><Link href="/" className="bouton contour">{t('Voir les documents')}</Link></div>;
   if (!d) return null;
 
-  const rafraichir = (n: Doc) => { client.setQueryData(['document', id], n); for (const k of ['documents', 'domaines', 'etat', 'recherche', 'proches']) void client.invalidateQueries({ queryKey: [k], refetchType: 'all' }); };
+  const rafraichir = (n: Doc) => { client.setQueryData(['document', id], n); for (const k of ['documents', 'domaines', 'espaces', 'etat', 'recherche', 'proches']) void client.invalidateQueries({ queryKey: [k], refetchType: 'all' }); };
   const corriger: Corriger = async (m, texte = t('Corrigé.')) => {
     try {
       const n = await appeler<Doc>('PATCH', `/api/documents/${id}`, m), derniere = n.corrections?.at(-1);
@@ -40,7 +41,7 @@ export const Fiche = ({ id }: { id: number }) => {
       <section aria-label={t('Informations lues')} className="infos">
         {d.etat === 'en_cours' ? <><h1>{t('Classement en cours…')}</h1><p className="discret">{t('Cette page se met à jour toute seule.')}</p></> : <>
           <Titre titre={d.titre} corriger={corriger} />
-          <div className="rangement"><label htmlFor="domaine">{t('Rangé dans')}</label><select id="domaine" value={d.domaine ?? ''} onChange={(e) => void corriger({ domaine: e.target.value }, t('Rangé dans {domaine}.', { domaine: e.target.value }))}>{domaines.data?.map((x) => <option key={x.id}>{x.nom}</option>) ?? <option>{d.domaine}</option>}</select></div>
+          <div className="rangement"><label htmlFor="domaine">{t('Rangé dans')}</label><select id="domaine" value={d.domaine ?? ''} onChange={(e) => void corriger({ domaine: e.target.value }, t('Rangé dans {domaine}.', { domaine: e.target.value }))}>{domaines.data?.map((x) => <option key={x.id}>{x.nom}</option>) ?? <option>{d.domaine}</option>}</select>{d.espace !== null && <span className="paire"><label htmlFor="espace">{t('Espace')}</label><select id="espace" value={d.espace_id} onChange={(e) => void corriger({ espace: Number(e.target.value) }, t('Déplacé dans l’espace {espace}.', { espace: e.target.selectedOptions[0]!.text }))}>{espaces.data?.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>) ?? <option value={d.espace_id}>{d.espace}</option>}</select></span>}</div>
           {d.description && <p>{typo(d.description)}</p>}
           {d.question ? <Doute key={`${d.question.sorte}${d.question.champ}`} q={d.question} id={id} corriger={corriger} rafraichir={rafraichir} /> : verifier && <div className="fini" role="status"><strong><Icone nom="check" />{t('Document vérifié')}</strong>{autres.length ? <Link href={`/documents/${autres[0]!.id}?verifier`} className="bouton plein">{t('Document suivant')}</Link> : <Link href="/">{t('C’était le dernier, retour aux documents')}</Link>}</div>}
           <div className="valeurs">
@@ -55,7 +56,7 @@ export const Fiche = ({ id }: { id: number }) => {
         </>}
       </section>
     </div>
-    {fenetre === 'supprimer' && <Dialogue titre={t('Supprimer ce document')} fermer={() => setFenetre(null)}><p>{t('« {titre} » et sa page seront effacés pour de bon.|« {titre} » et ses {n} pages seront effacés pour de bon.', { titre: d.titre, n: d.pages })}</p><div className="rangee"><button type="button" className="bouton danger" onClick={() => void appeler('DELETE', `/api/documents/${id}`).then(() => { for (const k of ['documents', 'domaines', 'etat', 'recherche', 'proches']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Document supprimé.') }); aller('/'); }).catch((e) => avis({ texte: messageDe(e), erreur: true }))}>{t('Supprimer')}</button><button type="button" className="bouton nu" onClick={() => setFenetre(null)}>{t('Annuler')}</button></div></Dialogue>}
+    {fenetre === 'supprimer' && <Dialogue titre={t('Supprimer ce document')} fermer={() => setFenetre(null)}><p>{t('« {titre} » et sa page seront effacés pour de bon.|« {titre} » et ses {n} pages seront effacés pour de bon.', { titre: d.titre, n: d.pages })}</p><div className="rangee"><button type="button" className="bouton danger" onClick={() => void appeler('DELETE', `/api/documents/${id}`).then(() => { for (const k of ['documents', 'domaines', 'espaces', 'etat', 'recherche', 'proches']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Document supprimé.') }); aller('/'); }).catch((e) => avis({ texte: messageDe(e), erreur: true }))}>{t('Supprimer')}</button><button type="button" className="bouton nu" onClick={() => setFenetre(null)}>{t('Annuler')}</button></div></Dialogue>}
     {fenetre === 'separer' && <Separer envoi={d.envoi} fermer={() => setFenetre(null)} />}</>;
 };
 

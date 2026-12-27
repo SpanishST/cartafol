@@ -46,6 +46,10 @@ export const emetteursProbables = (b: Base, pages: string[]) => {
 
 export const domaineParNom = (b: Base, nom: string) => b.un<{ id: number; protege: number }>('SELECT id, protege FROM domaine WHERE nom = ?', nom);
 
+/** L'espace choisi, sinon celui par défaut. Un espace supprimé entre-temps ne doit pas faire perdre un envoi. */
+export const espaceOuDefaut = (b: Base, id: number | null | undefined) => b.un<{ id: number }>('SELECT id FROM espace WHERE id = ? OR protege = 1 ORDER BY protege LIMIT 1', id ?? null)!.id;
+export const espaces = (b: Base) => b.tous<{ id: number; nom: string; protege: number }>('SELECT id, nom, protege FROM espace ORDER BY protege DESC, id');
+
 /** Le domaine de ce qui n'entre nulle part ailleurs. Son nom dépend de la langue, pas sa protection. */
 const domaineParDefaut = (b: Base) => b.un<{ id: number }>('SELECT id FROM domaine WHERE protege = 1')!.id;
 
@@ -65,15 +69,15 @@ export const classementImpossible = (b: Base, id: number, raison: string) => {
   reindexer(b, id);
 };
 
-/** Crée les documents à partir des pages lues qui n'en ont pas encore. */
-export const assembler = (b: Base, envoi: string) => {
-  const e = b.un<{ coupes: string | null }>('SELECT coupes FROM envoi WHERE id = ?', envoi);
+/** Crée les documents à partir des pages lues qui n'en ont pas encore. `espaces` : l'espace des pages qui en avaient déjà un. */
+export const assembler = (b: Base, envoi: string, espaces = new Map<number, number>()) => {
+  const e = b.un<{ coupes: string | null; espace_id: number }>('SELECT coupes, espace_id FROM envoi WHERE id = ?', envoi);
   if (!e) return;
   const coupes = e.coupes === null ? null : new Set(JSON.parse(e.coupes) as number[]);
   let document = 0, rang = 0;
   for (const p of b.tous<{ id: number; numero: number; debut: number }>('SELECT id, numero, debut FROM page WHERE envoi_id = ? AND document_id IS NULL ORDER BY numero', envoi)) {
     if (!document || (coupes ? coupes.has(p.numero) : p.debut)) {
-      document = Number(b.faire('INSERT INTO document (envoi_id, cree_le) VALUES (?, ?)', envoi, maintenant()).lastInsertRowid);
+      document = Number(b.faire('INSERT INTO document (envoi_id, cree_le, espace_id) VALUES (?, ?, ?)', envoi, maintenant(), espaces.get(p.id) ?? e.espace_id).lastInsertRowid);
       rang = 0;
       planifier(b, 'classement', document);
     }
@@ -91,10 +95,12 @@ const oublier = (b: Base, id: number) => {
 export const recouper = (b: Base, envoi: string, coupes: number[]) => {
   const numeros = b.tous<{ numero: number }>('SELECT numero FROM page WHERE envoi_id = ? ORDER BY numero', envoi).map((p) => p.numero);
   const anciens = b.tous<{ id: number }>('SELECT id FROM document WHERE envoi_id = ?', envoi);
+  // Un document déplacé reste dans son nouvel espace.
+  const espaces = new Map(b.tous<{ id: number; espace_id: number }>('SELECT p.id, d.espace_id FROM page p JOIN document d ON d.id = p.document_id WHERE p.envoi_id = ?', envoi).map((p) => [p.id, p.espace_id]));
   b.faire('UPDATE page SET document_id = NULL, rang = NULL WHERE envoi_id = ?', envoi);
   for (const d of anciens) oublier(b, d.id);
   b.faire('UPDATE envoi SET coupes = ? WHERE id = ?', JSON.stringify(coupes.map((c) => numeros[c - 1])), envoi);
-  assembler(b, envoi);
+  assembler(b, envoi, espaces);
 };
 
 /** Supprime le document et rend les chemins des fichiers devenus inutiles. */

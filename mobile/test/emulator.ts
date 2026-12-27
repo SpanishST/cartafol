@@ -64,6 +64,7 @@ try {
   sh('rm -rf /sdcard/Pictures/cartafol; mkdir -p /sdcard/Pictures/cartafol');
   for (const n of [1, 2, 3, 4, 5, 6]) { const f = path.join(tmp, `papier-${n}.jpg`); fs.writeFileSync(f, papiers[n]!); adb('push', f, '/sdcard/Pictures/cartafol/'); sh(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/cartafol/papier-${n}.jpg`); await attendre(1100); }
   const pdf = path.join(tmp, 'garantie.pdf'); fs.writeFileSync(pdf, await pdfDepuisImages([papiers[6]!])); adb('push', pdf, '/sdcard/Download/garantie.pdf');
+  const contrat = path.join(tmp, 'contrat.pdf'); fs.writeFileSync(contrat, await pdfDepuisImages([papiers[7]!])); adb('push', contrat, '/sdcard/Download/contrat.pdf');
   if (apk) adb('install', '-r', apk);
   sh(`pm clear ${APP}`); sh(`cmd locale set-app-locales ${APP} --user 0 --locales fr-FR`); sh(`pm grant ${APP} android.permission.CAMERA`); reseau(true); adb('logcat', '-c');
   await s.api('POST', '/api/compte', { motdepasse: 'tiroir a papiers' });
@@ -85,11 +86,12 @@ try {
     await voir(/Aucun document pour l’instant/); await photo('accueil-vide');
     assert.equal((await s.api('GET', '/api/appareils')).corps.appareils.length, 1);
   });
-  const choisirPhotos = async (n: number) => {
+  /** Les `n` plus anciennes photos, ou la plus récente. */
+  const choisirPhotos = async (n: number | 'recente') => {
     await toucher('Photos');
     const l = await (async () => { for (let i = 0; i < 40; i++) { const v = ecran().filter((x) => /^(Photo taken|Photo prise)/.test(x.label)); if (v.length >= 6) return v; await attendre(300); } throw new Error('galerie introuvable'); })();
     // La plus récente d'abord dans la galerie : on touche dans l'ordre des pages.
-    for (const x of l.slice(-n).reverse()) { sh(`input tap ${x.x} ${x.y}`); await attendre(300); }
+    for (const x of (n === 'recente' ? l.slice(0, 1) : l.slice(-n).reverse())) { sh(`input tap ${x.x} ${x.y}`); await attendre(300); }
     await toucher(/^(Add|Ajouter|Done|OK)/);
   };
   await etape('hors ligne : préparer et envoyer', async () => {
@@ -157,6 +159,38 @@ try {
     assert.ok(!ecran().some((n) => /n’est pas sur ce téléphone/.test(n.texte)));
     reseau(true); await retour(); await retour();
   });
+  await etape('plusieurs espaces : choisir, chercher, déplacer', async () => {
+    assert.ok(!ecran().some((n) => /espace/i.test(n.texte)));
+    const pro = (await s.api('POST', '/api/espaces', { nom: 'Pro' })).corps.find((e: any) => e.nom === 'Pro').id;
+    const dans = async (e: number) => (await s.api('GET', `/api/documents?espaces=${e}`)).corps;
+    sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await voir('Derniers documents', 30_000);
+    await choisirPhotos('recente'); await voir('1 page prête'); await voir('Par défaut'); await toucher('Pro'); await photo('espace-lot');
+    // Le choix tient hors ligne et après une fermeture.
+    reseau(false); await toucher(/^Envoyer la page/); await voir(/injoignable/); sh(`am force-stop ${APP}`); reseau(true);
+    sh(`am start -W -n ${APP}/.MainActivity`);
+    await jusqua(async () => (await dans(pro)).total === 1, 60_000);
+    await s.repos();
+    // Un PDF part sans écran de préparation : l'app demande d'abord l'espace, et renoncer n'envoie rien.
+    const choisirPdf = async () => {
+      sh('input swipe 540 900 540 1600 200'); await toucher('PDF');
+      for (let i = 0; ; i++) {
+        await toucher(/^(Show roots|Afficher les racines)/, 20_000); await attendre(1200); await toucher(/^(Downloads|Téléchargements)$/);
+        try { await toucher('contrat.pdf', 6000); break; } catch (e) { if (i === 2) throw e; }
+      }
+      await voir('Dans quel espace ?', 20_000);
+    };
+    await choisirPdf(); await photo('espace-pdf'); await toucher('Annuler'); await absent('Dans quel espace ?');
+    assert.equal((await dans(pro)).total, 1);
+    await choisirPdf(); await toucher('Pro'); await voir(/trouvé dans/, 30_000); await photo('espace-envoye');
+    assert.equal((await dans(pro)).total, 2);
+    await toucher('Voir mes documents');
+    await toucher('Que cherchez-vous ?'); await clavierFerme(); await voir('Tous les espaces');
+    await toucher('Pro'); await voir('2 documents'); await photo('espace-recherche');
+    await toucher('Par défaut'); await voir(`${(await dans(1)).total} documents`); await toucher('Pro'); await voir('2 documents');
+    const d = (await dans(pro)).documents[0]; await toucher(d.titre); await toucher('Corriger'); await descendre('Espace'); await descendre('Par défaut'); await photo('espace-corriger'); await toucher('Par défaut'); await toucher('Enregistrer');
+    await jusqua(async () => (await dans(pro)).total === 1);
+    await retour(); await retour(); await voir('Derniers documents');
+  });
   const doute = (await documents()).documents.find((d) => d.etat === 'a_verifier');
   if (doute) await etape('répondre à un doute', async () => { sh('input swipe 540 800 540 1700 200'); await toucher(/à vérifier$/, 30_000); await voir('Corriger'); await photo('doute'); });
   await etape('téléphone retiré depuis le serveur', async () => {
@@ -171,7 +205,7 @@ try {
     await toucher('English'); await voir('Settings'); await photo('en-settings'); await retour();
     // L'accueil était déjà ouvert derrière : il doit changer aussi, sans perdre sa place.
     await voir('Latest documents'); await sansFrancais('accueil'); await photo('en-home');
-    await toucher('Photos'); await retour(); await toucher('What are you looking for?'); await clavierFerme(); await voir(/^\d+ documents?$/); await sansFrancais('recherche'); await photo('en-search'); await retour();
+    await toucher('Photos'); await retour(); await toucher('What are you looking for?'); await clavierFerme(); await voir('All spaces'); await voir(/^\d+ documents?$/); await sansFrancais('recherche'); await photo('en-search'); await retour();
     await descendre(elec.titre); await toucher(elec.titre); await voir('Read'); await voir('18 March 2026'); await sansFrancais('document'); await photo('en-document');
     await toucher('Correct'); await voir('Filed in'); await voir('2026-03-18'); await sansFrancais('corriger'); await photo('en-edit'); await retour(); await retour();
     if (doute) { sh('input swipe 540 800 540 1700 200'); await toucher(/to review$/, 30_000); await voir('Correct'); await sansFrancais('doute'); await photo('en-doubt'); await retour(); }

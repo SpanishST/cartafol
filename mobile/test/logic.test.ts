@@ -5,6 +5,7 @@ import { brancherLangue } from '../../core/src/shared/i18n.ts';
 import { enClair } from '../src/logic/i18n.ts';
 import { lireContenu } from '../src/logic/content.ts';
 import { creerFile, type Lot, type Reponse, type Reseau } from '../src/logic/queue.ts';
+import { espaceChoisi } from '../src/logic/spaces.ts';
 import { lireAdresse, lireCode } from '../src/logic/link.ts';
 import { comparer, lireDate, remplir } from '../src/logic/form.ts';
 
@@ -84,6 +85,19 @@ test('file : les vieux envois reçus sont oubliés, tout doublon est signalé', 
   m.avant = async (q) => (q.startsWith('terminer') ? { code: 200, corps: { id: null, doublons: [{ nom: 'page 1.jpg', envoi: 'x' }] } } : undefined);
   await f.pousser();
   assert.deepEqual([f.lots()[0]!.suivi, f.lots()[0]!.doublons], [false, ['page 1.jpg']]);
+});
+
+test('espaces : le dernier choix s’il existe encore, et il part avec l’envoi', async () => {
+  const e = (id: number, protege = 0) => ({ id, nom: String(id), protege, documents: 0 });
+  assert.equal(espaceChoisi([e(1, 1)], 1), null);
+  assert.equal(espaceChoisi([], 3), null);
+  assert.equal(espaceChoisi([e(1, 1), e(2)], undefined, 2), 2);
+  assert.equal(espaceChoisi([e(1, 1), e(2)], 9, null), 1);
+  const recus: object[] = [], disque = new Map<string, Lot>();
+  const f = creerFile({ lister: async () => [lot('a', 1, { espace: 2 }), lot('b', 1)], ecrire: async (l) => { disque.set(l.id, l); }, effacerPages: async () => {}, supprimer: async () => {} },
+    () => ({ page: async () => ({ code: 204, corps: null }), terminer: async (id, corps) => { recus.push([id, corps.espace]); return { code: 202, corps: { id, doublons: [] } }; } }));
+  await f.charger(); await f.pousser();
+  assert.deepEqual(recus, [['a', 2], ['b', undefined]]);
 });
 
 test('liaison : adresses et codes', () => {

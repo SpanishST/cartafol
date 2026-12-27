@@ -21,6 +21,7 @@ export default function FicheDocument() {
   if (!d) return <Ecran>{null}</Ecran>;
   if (d.etat === 'en_cours') return <Ecran><Titre>{t('Classement en cours…')}</Titre><Texte discret style={{ marginTop: 10 }}>{t('Cette page se met à jour toute seule.')}</Texte></Ecran>;
   const partager = async () => { setOccupe(true); try { await Sharing.shareAsync(await telechargerPdf(d), { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: d.titre }); } catch (e) { avis({ texte: messageDe(e) }); } setOccupe(false); };
+  const lieu = [d.domaine, d.espace].filter(Boolean).join(', ');
   const suivant = reste.data?.documents.find((x) => x.id !== id), autres = reste.data?.documents.filter((x) => x.id !== id).length ?? 0;
   return <Ecran droite={<Texte taille={15} discret>{p.verifier && d.etat === 'a_verifier' && autres ? t('Encore {n} à vérifier', { n: autres + 1 }) : t('{n} page|{n} pages', { n: d.pages })}</Texte>}
     pied={<View style={{ flexDirection: 'row', gap: 12 }}><Bouton genre="contour" titre={t('Corriger')} inactif={!!d.horsLigne} onPress={() => r.push(`/edit/${id}`)} style={{ flex: 1 }} /><Bouton icone="share" titre={t('Partager')} occupe={occupe} inactif={!!d.horsLigne} onPress={() => void partager()} style={{ flex: 1 }} /></View>}>
@@ -29,7 +30,7 @@ export default function FicheDocument() {
       <View style={{ position: 'absolute', right: 16, bottom: 14, minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 22, backgroundColor: C.encre }}><Texte gras taille={15} couleur="#FFFFFF">{t('Lire')}</Texte></View></Pressable>
     {d.horsLigne && <Info>{t('Hors ligne. Voici la copie gardée sur ce téléphone.')}</Info>}
     <Titre taille={26} style={{ marginTop: 18 }}>{typo(d.titre)}</Titre>
-    <Texte discret style={{ marginTop: 6 }}>{d.emetteur ? t('{emetteur}, rangé dans {domaine}', { emetteur: d.emetteur, domaine: d.domaine ?? '' }) : t('Rangé dans {domaine}', { domaine: d.domaine ?? '' })}</Texte>
+    <Texte discret style={{ marginTop: 6 }}>{d.emetteur ? t('{emetteur}, rangé dans {domaine}', { emetteur: d.emetteur, domaine: lieu }) : t('Rangé dans {domaine}', { domaine: lieu })}</Texte>
     {!!d.description && <Texte style={{ marginTop: 12 }}>{typo(d.description)}</Texte>}
     {d.question && !d.horsLigne ? <Doute key={`${d.question.sorte}${d.question.champ}`} q={d.question} id={id} corriger={corriger} poser={poser} /> : p.verifier && d.etat === 'classe' && <View style={{ marginTop: 18, padding: 18, gap: 12, borderRadius: 16, backgroundColor: '#DDF1E6' }}><Texte gras>{t('Document vérifié')}</Texte>{suivant ? <Bouton petit titre={t('Document suivant')} onPress={() => r.replace(`/document/${suivant.id}?verifier=1`)} /> : <Texte>{t('C’était le dernier.')}</Texte>}</View>}
     <View style={{ marginTop: 18, borderBottomWidth: 1, borderColor: C.trait }}>

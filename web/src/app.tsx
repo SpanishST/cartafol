@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Redirect, Route, Switch, useLocation, useSearch } from 'wouter';
-import { appeler, lire, surExpiration, type Domaine, type Envoi, type Resume, type Session } from './api.ts';
-import { Alerte, Champ, FournisseurAjout, FournisseurAvis, Icone, messageDe, usePage, type NomIcone } from './common.tsx';
+import { appeler, lire, surExpiration, type Envoi, type Resume, type Session } from './api.ts';
+import { Alerte, Champ, espacesDe, FournisseurAjout, FournisseurAvis, Icone, messageDe, usePage, type NomIcone } from './common.tsx';
 import { Documents, Recherche } from './documents.tsx';
-import { Domaines } from './domains.tsx';
+import { Domaines, useDomaines } from './domains.tsx';
 import { Fiche } from './document.tsx';
+import { Espaces } from './spaces.tsx';
 import { ChoixLangue, riche, t } from './i18n.tsx';
 import { Moteur } from './engine.tsx';
 import { Compte, Telegram } from './telegram.tsx';
@@ -24,6 +25,7 @@ export const App = () => {
     <Route path="/review"><Verifier /></Route>
     <Route path="/documents/:id">{({ id }) => <Fiche key={id} id={Number(id)} />}</Route>
     <Route path="/domains"><Domaines /></Route>
+    <Route path="/spaces"><Espaces /></Route>
     <Route path="/engine"><Moteur /></Route>
     <Route path="/telegram"><Telegram /></Route>
     <Route path="/phones"><Telephones /></Route>
@@ -58,14 +60,14 @@ const Lien = ({ vers, icone, actif, children, compte }: { vers: string; icone: N
 
 const Cadre = ({ children }: { children: ReactNode }) => {
   const [lieu] = useLocation(), recherche = useSearch(), client = useQueryClient(), [ouvert, setOuvert] = useState(false), corps = useRef<HTMLElement>(null), premier = useRef(true);
-  const domaines = useQuery({ queryKey: ['domaines'], queryFn: lire<Domaine[]>('/api/domaines') });
+  const espaces = lieu === '/' || lieu === '/search' ? espacesDe(recherche).join() : '', domaines = useDomaines(espaces);
   const etat = useQuery({ queryKey: ['etat'], queryFn: lire<{ a_verifier: number }>('/api/etat') });
   // Un seul endroit surveille les lectures en cours et rafraîchit le reste quand elles avancent.
   const envois = useQuery({ queryKey: ['envois'], queryFn: lire<Envoi[]>('/api/envois'), refetchInterval: (q) => (q.state.data?.some((e) => e.etat === 'en_cours') ? 1500 : 15_000) });
   const signature = envois.data?.map((e) => `${e.id}${e.etat}${e.documents.map((d) => d.etat)}`).join();
   const avant = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (avant.current !== undefined && avant.current !== signature) for (const k of ['documents', 'domaines', 'etat', 'recherche']) void client.invalidateQueries({ queryKey: [k] });
+    if (avant.current !== undefined && avant.current !== signature) for (const k of ['documents', 'domaines', 'espaces', 'etat', 'recherche']) void client.invalidateQueries({ queryKey: [k] });
     avant.current = signature;
   }, [signature, client]);
   useEffect(() => { if (premier.current) { premier.current = false; return; } scrollTo(0, 0); corps.current?.focus({ preventScroll: true }); }, [lieu]);
@@ -77,12 +79,13 @@ const Cadre = ({ children }: { children: ReactNode }) => {
       <Link href="/" className="marque"><img src="/icon.svg" alt="" />Cartafol</Link>
       <Lien vers="/" icone="files" actif={lieu === '/' && !choisi}>{t('Documents')}</Lien>
       <Lien vers="/review" icone="flag" actif={verifie} compte={etat.data?.a_verifier ?? 0}>{t('À vérifier')}</Lien>
+      <Lien vers="/spaces" icone="spaces" actif={lieu === '/spaces'}>{t('Espaces')}</Lien>
       <Lien vers="/engine" icone="chip" actif={lieu === '/engine'}>{t('Moteur IA')}</Lien>
       <Lien vers="/phones" icone="phone" actif={lieu === '/phones'}>{t('Téléphones')}</Lien>
       <Lien vers="/telegram" icone="chat" actif={lieu === '/telegram'}>Telegram</Lien>
       <Lien vers="/account" icone="user" actif={lieu === '/account'}>{t('Compte')}</Lien>
       <div className="rangee entre domaines"><h2>{t('Domaines')}</h2><Link href="/domains" aria-label={t('Gérer les domaines')} aria-current={lieu === '/domains' ? 'page' : undefined}>{t('Gérer')}</Link></div>
-      {domaines.data?.filter((d) => d.documents || d.nom === choisi).map((d) => <Link key={d.id} href={`/?domaine=${encodeURIComponent(d.nom)}`} className="domaine" aria-current={choisi === d.nom ? 'page' : undefined}><span>{d.nom}</span><span className="discret">{d.documents}</span></Link>)}
+      {domaines.data?.filter((d) => d.documents || d.nom === choisi).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ domaine: d.nom, ...(espaces ? { espaces } : {}) })}`} className="domaine" aria-current={choisi === d.nom ? 'page' : undefined}><span>{d.nom}</span><span className="discret">{d.documents}</span></Link>)}
       {domaines.data?.every((d) => !d.documents) && <p className="discret">{t('Ils apparaîtront ici avec leurs premiers documents.')}</p>}
     </nav>
     <main id="contenu" ref={corps} tabIndex={-1}>{children}</main>

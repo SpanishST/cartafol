@@ -7,10 +7,10 @@ import { choisirPour, type Resume } from '@cartafol/core/sorting.ts';
 import { messageDErreur } from '@cartafol/core/shared/i18n.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { Numero, valider } from './api.ts';
+import { Espaces, Numero, valider } from './api.ts';
 import type { Base } from './database.ts';
-import { renommerDomaine, traduireDomaines } from './default-domains.ts';
-import { domaineParNom } from './documents.ts';
+import { renommerDomaine, traduireDepart } from './default-domains.ts';
+import { domaineParNom, espaces } from './documents.ts';
 import { enClair, t } from './i18n.ts';
 import { dessiner } from './link.ts';
 import { Refus, type Operations } from './operations.ts';
@@ -27,10 +27,11 @@ const JETON_BOT = /^\d+:[\w-]{30,}$/;
 export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglages, telegram, changerTelegram, accorderIndex }: Services) => {
   // --- Domaines
   const Domaine = z.strictObject({ nom: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
-  const domaines = () => b.tous("SELECT o.id, o.nom, o.description, o.protege, (SELECT count(*) FROM document WHERE domaine_id = o.id AND etat <> 'en_cours') documents FROM domaine o ORDER BY o.ordre, o.id");
+  /** Le nombre de documents ne compte que ces espaces. */
+  const domaines = (dans: string | null = null) => b.tous("SELECT o.id, o.nom, o.description, o.protege, (SELECT count(*) FROM document WHERE domaine_id = o.id AND etat <> 'en_cours' AND (?1 IS NULL OR espace_id IN (SELECT value FROM json_each(?1)))) documents FROM domaine o ORDER BY o.ordre, o.id", dans);
   const unique = (nom: string, sauf = 0) => { const d = domaineParNom(b, nom); if (d && d.id !== sauf) throw new Refus(409, 'Le domaine « {nom} » existe déjà.', { nom }); };
   const existe = (id: number) => { const d = b.un<{ protege: number; nom: string; description: string }>('SELECT protege, nom, description FROM domaine WHERE id = ?', id); if (!d) throw new Refus(404, 'Domaine inconnu.'); return d; };
-  app.get('/api/domaines', async () => domaines());
+  app.get('/api/domaines', async (req) => domaines(ops.filtreEspaces(valider(z.object({ espaces: Espaces }), req.query).espaces)));
   app.post('/api/domaines', async (req, rep) => {
     const { documents, ...d } = valider(Domaine.extend({ documents: z.array(z.int()).default([]) }), req.body);
     unique(d.nom);
@@ -64,6 +65,23 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
     return domaines();
   });
 
+  // --- Espaces : des documents tenus à part, par exemple personnels et professionnels. Les domaines sont communs.
+  const Espace = z.strictObject({ nom: z.string().trim().min(1).max(40) });
+  const listeEspaces = () => { const n = new Map(b.tous<{ id: number; n: number }>("SELECT espace_id id, count(*) n FROM document WHERE etat <> 'en_cours' GROUP BY espace_id").map((x) => [x.id, x.n])); return espaces(b).map((e) => ({ ...e, documents: n.get(e.id) ?? 0 })); };
+  const espaceLibre = (nom: string, sauf = 0) => { const e = b.un<{ id: number }>('SELECT id FROM espace WHERE nom = ?', nom); if (e && e.id !== sauf) throw new Refus(409, 'L’espace « {nom} » existe déjà.', { nom }); };
+  const espace = (id: number) => { const e = espaces(b).find((x) => x.id === id); if (!e) throw new Refus(404, 'Cet espace n’existe plus.'); return e; };
+  app.get('/api/espaces', async () => listeEspaces());
+  app.post('/api/espaces', async (req, rep) => { const { nom } = valider(Espace, req.body); espaceLibre(nom); b.faire('INSERT INTO espace (nom) VALUES (?)', nom); rep.code(201); return listeEspaces(); });
+  app.patch('/api/espaces/:id', async (req) => { const { id } = espace(valider(Numero, req.params).id), { nom } = valider(Espace, req.body); espaceLibre(nom, id); b.faire('UPDATE espace SET nom = ? WHERE id = ?', nom, id); return listeEspaces(); });
+  /** Ses documents passent dans `remplacement`, ainsi que les envois en cours et les conversations Telegram qui le visaient. */
+  app.delete('/api/espaces/:id', async (req) => {
+    const { id, protege } = espace(valider(Numero, req.params).id), cible = espace(valider(z.object({ remplacement: z.coerce.number().int() }), req.query).remplacement).id;
+    if (protege) throw new Refus(409, 'L’espace par défaut ne peut pas être supprimé.');
+    if (cible === id) throw new Refus(400, 'Choisissez un autre espace de remplacement.');
+    b.transaction(() => { for (const table of ['document', 'envoi', 'telegram_compte']) b.faire(`UPDATE ${table} SET espace_id = ? WHERE espace_id = ?`, cible, id); b.faire('DELETE FROM espace WHERE id = ?', id); });
+    return listeEspaces();
+  });
+
   // --- Moteur IA
   const voir = () => {
     const c = reglages.lire(), i = b.un<{ total: number; faits: number }>('SELECT count(*) total, coalesce(sum(indexe), 0) faits FROM passage')!;
@@ -80,7 +98,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
     // Ne jamais envoyer une clé enregistrée à une nouvelle adresse sans qu'elle soit ressaisie.
     if (p.url !== undefined && p.url !== reglages.lire().OPENROUTER_URL && !p.cle && reglages.lire().OPENROUTER_API_KEY) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
     reglages.modifier({ CARTAFOL_LANGUAGE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODEL: p.modele, TEXT_MODEL: p.modele_texte, REASONING: p.raisonnement, SEARCH_MODEL: p.modele_recherche, MONTHLY_BUDGET: p.plafond });
-    if (p.langue) traduireDomaines(b, p.langue);
+    if (p.langue) traduireDepart(b, p.langue);
     accorderIndex();
     file.reprendre();
     return voir();

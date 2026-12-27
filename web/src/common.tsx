@@ -1,7 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { envoyer } from './api.ts';
+import { envoyer, lire, type Espace } from './api.ts';
 import { t } from './i18n.tsx';
+import { basculerEspace, espacesValides } from '../../core/src/shared/spaces.ts';
 import { typo } from '../../core/src/shared/text.ts';
 
 const TRACES = {
@@ -17,6 +18,7 @@ const TRACES = {
   upload: <path d="M12 16V5M7.500 9L12 4.500 16.500 9M5 19.500h14" />,
   user: <><circle cx="12" cy="8.500" r="4" /><path d="M4.500 20c1-3.800 4-5.500 7.500-5.500s6.500 1.700 7.500 5.500" /></>,
   phone: <><rect x="7" y="3" width="10" height="18" rx="2.500" /><path d="M11 18h2" /></>,
+  spaces: <><rect x="3.500" y="5" width="7.500" height="14" rx="1.500" /><rect x="13" y="5" width="7.500" height="14" rx="1.500" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
 export type NomIcone = keyof typeof TRACES;
@@ -56,14 +58,34 @@ export const FournisseurAvis = ({ children }: { children: ReactNode }) => {
   </ContexteAvis.Provider>;
 };
 
+// --- Espaces : rien ne les montre tant qu'il n'y en a qu'un
+const ESPACES = { queryKey: ['espaces'], queryFn: lire<Espace[]>('/api/espaces') };
+export const useEspaces = () => useQuery(ESPACES);
+/** Lit « espaces=1,3 » dans une adresse. */
+export const espacesDe = (recherche: string): number[] => (new URLSearchParams(recherche).get('espaces') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+export const FiltreEspaces = ({ choisis, changer }: { choisis: number[]; changer: (n: number[]) => void }) => {
+  const { data } = useEspaces(), tous = data?.map((e) => e.id) ?? [], valides = espacesValides(choisis, tous);
+  // Un espace supprimé peut rester dans une adresse gardée en favori.
+  const perdus = !!data && valides.length !== choisis.length;
+  useEffect(() => { if (perdus) changer(valides); });
+  if (!data || data.length < 2) return null;
+  return <div role="group" aria-label={t('Filtrer par espace')} className="filtres espaces"><button type="button" aria-pressed={!valides.length} onClick={() => changer([])}>{t('Tous les espaces')}</button>{data.map((e) => <button key={e.id} type="button" aria-pressed={valides.includes(e.id)} onClick={() => changer(basculerEspace(valides, e.id, tous))}>{e.nom}</button>)}</div>;
+};
+
 // --- Ajout de fichiers, par bouton ou par glisser-déposer
 const ContexteAjout = createContext<{ ajouter: (f: File[]) => void; occupe: boolean }>({ ajouter: () => {}, occupe: false });
 export const FournisseurAjout = ({ children }: { children: ReactNode }) => {
   const [occupe, setOccupe] = useState(false), [survol, setSurvol] = useState(false), avis = useAvis(), client = useQueryClient();
+  const [aRanger, setARanger] = useState<File[]>([]), espaces = useEspaces();
   const ajouter = async (fichiers: File[]) => {
     if (!fichiers.length) return;
+    const tous = await client.ensureQueryData(ESPACES).catch(() => []);
+    if (tous.length > 1) setARanger((avant) => [...avant, ...fichiers]); else await expedier(fichiers, null);
+  };
+  const expedier = async (fichiers: File[], espace: number | null) => {
+    setARanger([]);
     setOccupe(true);
-    const b = await envoyer(fichiers);
+    const b = await envoyer(fichiers, espace);
     setOccupe(false);
     void client.invalidateQueries({ queryKey: ['envois'] });
     const phrases = [b.recus ? t('{n} fichier reçu, lecture en cours.|{n} fichiers reçus, lecture en cours.', { n: b.recus }) : '', b.doublons.length ? t('Déjà enregistré : {noms}.', { noms: b.doublons.join(', ') }) : '', ...b.erreurs];
@@ -79,7 +101,9 @@ export const FournisseurAjout = ({ children }: { children: ReactNode }) => {
     addEventListener('dragenter', entrer); addEventListener('dragleave', sortir); addEventListener('dragover', passer); addEventListener('drop', lacher);
     return () => { removeEventListener('dragenter', entrer); removeEventListener('dragleave', sortir); removeEventListener('dragover', passer); removeEventListener('drop', lacher); };
   }, []);
-  return <ContexteAjout.Provider value={{ ajouter: (f) => void ajouter(f), occupe }}>{children}{survol && <div className="depot" aria-hidden="true"><div><Icone nom="upload" taille={40} />{t('Déposez vos fichiers pour les ajouter')}</div></div>}</ContexteAjout.Provider>;
+  return <ContexteAjout.Provider value={{ ajouter: (f) => void ajouter(f), occupe }}>{children}
+    {aRanger.length > 0 && <Dialogue titre={t('Dans quel espace ?')} fermer={() => setARanger([])}><p>{aRanger.length > 1 ? t('{n} fichiers à ranger.', { n: aRanger.length }) : aRanger[0]!.name}</p><div className="choix">{espaces.data?.map((e) => <button key={e.id} type="button" className="bouton contour" onClick={() => void expedier(aRanger, e.id)}>{e.nom}</button>)}</div></Dialogue>}
+    {survol && <div className="depot" aria-hidden="true"><div><Icone nom="upload" taille={40} />{t('Déposez vos fichiers pour les ajouter')}</div></div>}</ContexteAjout.Provider>;
 };
 export const BoutonAjout = ({ className = 'contour' }: { className?: string }) => {
   const { ajouter, occupe } = useContext(ContexteAjout), ref = useRef<HTMLInputElement>(null);

@@ -193,6 +193,63 @@ try {
     await p.locator('.docs').getByText('Révision de la voiture').waitFor();
   });
 
+  await etape('espaces : créer, ranger un envoi, filtrer, déplacer, supprimer', async () => {
+    const menu = p.getByRole('navigation', { name: 'Navigation principale' }), filtre = p.getByRole('group', { name: 'Filtrer par espace' });
+    await p.goto(adresse);
+    assert.equal(await filtre.count(), 0);
+    await menu.getByRole('link', { name: 'Espaces' }).click();
+    await p.getByLabel('Nom').fill('Pro');
+    await bouton('Créer l’espace').click();
+    await avis('Espace « Pro » créé.');
+    await bouton('Modifier Par défaut').click();
+    await p.getByRole('dialog').getByLabel('Nom').fill('Perso');
+    await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+    await avis('Espace « Perso » enregistré.');
+    await inspecter('espaces');
+    await menu.getByRole('link', { name: 'Documents' }).click();
+    // Rien ne part avant le choix : fermer la question abandonne l'envoi.
+    const saisir = p.locator('input[type=file]').first(), pdf = { name: 'contrat.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdfDepuisImages([papiers[7]!])) };
+    await saisir.setInputFiles([pdf]);
+    await p.getByRole('heading', { name: 'Dans quel espace ?' }).waitFor();
+    await inspecter('espace-choix');
+    await bouton('Fermer').click();
+    assert.equal((await s.api('GET', '/api/envois')).corps.length, 0);
+    await saisir.setInputFiles([pdf]);
+    await p.getByRole('dialog').getByRole('button', { name: 'Pro' }).click();
+    await avis('1 fichier reçu');
+    await s.repos();
+    await filtre.getByRole('button', { name: 'Pro' }).click();
+    await p.waitForURL(/espaces=2/);
+    await jusqua(async () => (await p.locator('.docs tbody tr').count()) === 1);
+    await inspecter('espace-filtre');
+    // Le filtre suit dans la recherche, où il se change aussi.
+    await p.getByRole('searchbox').fill('garantie machine à laver');
+    await p.getByRole('searchbox').press('Enter');
+    await p.waitForURL(/search.*espaces=2/);
+    await jusqua(async () => (await p.locator('.resultats li').getByText('Garantie du lave-linge').count()) === 0);
+    await filtre.getByRole('button', { name: 'Perso' }).click();
+    await p.locator('.resultats li').first().getByText('Garantie du lave-linge').waitFor();
+    assert.equal(await filtre.getByRole('button', { name: 'Pro' }).getAttribute('aria-pressed'), 'false');
+    await filtre.getByRole('button', { name: 'Tous les espaces' }).click();
+    await inspecter('espace-recherche');
+    await p.locator('.resultats a').first().click();
+    await p.getByLabel('Espace').selectOption('Pro');
+    await avis('Déplacé dans l’espace Pro.');
+    await inspecter('espace-fiche');
+    await bouton('Annuler').click();
+    await jusqua(async () => (await p.getByLabel('Espace').inputValue()) === '1');
+    await menu.getByRole('link', { name: 'Espaces' }).click();
+    await bouton('Modifier Pro').click();
+    await p.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
+    await bouton('Supprimer l’espace').click();
+    await avis('Espace « Pro » supprimé.');
+    await s.api('DELETE', `/api/documents/${(await s.api('GET', '/api/envois/' + s.base.un<{ id: string }>('SELECT id FROM envoi ORDER BY recu_le DESC LIMIT 1')!.id)).corps.documents[0].id}`);
+    // Une adresse gardée avec un espace disparu montre tout.
+    await p.goto(`${adresse}/?espaces=2`);
+    await p.locator('.docs tbody tr').nth(5).waitFor();
+    await menu.getByRole('link', { name: /Achats/ }).click();
+  });
+
   await etape('séparer puis supprimer', async () => {
     await p.locator('.docs').getByRole('link', { name: 'Garantie du lave-linge' }).click();
     await bouton('Pages mal séparées').click();

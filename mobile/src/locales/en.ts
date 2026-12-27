@@ -1,5 +1,10 @@
 /** Textes de l'app. La clé est le texte français. */
 export const MOBILE_EN = {
+  // --- Espaces
+  'Espace': 'Space',
+  'Dans quel espace ?': 'Which space?',
+  'Tous les espaces': 'All spaces',
+
   // --- Commun
   'Retour': 'Back',
   'Fermer': 'Close',

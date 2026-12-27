@@ -9,7 +9,7 @@ import { creerApi } from './api.ts';
 import { creerAppareils } from './devices.ts';
 import { ouvrirBase, type Base } from './database.ts';
 import type { Config } from './config.ts';
-import { traduireDomaines } from './default-domains.ts';
+import { traduireDepart } from './default-domains.ts';
 import { maintenant } from './documents.ts';
 import { enClair, enLangue, langueSysteme, t, type Cle } from './i18n.ts';
 import { creerOperations } from './operations.ts';
@@ -46,7 +46,7 @@ export const creerServeur = async (config: Config, o: { moteur?: Moteur; journal
   /** Le journal suit la langue des fiches, pas celle de la personne qui a déclenché l'événement. */
   const ecrire = (f: (...a: string[]) => void) => (x: object, m: Cle) => enLangue(reglages.lire().CARTAFOL_LANGUAGE ?? langueSysteme(), () => f(t(m), JSON.stringify(x, (k, v) => (k === 'raison' && typeof v === 'string' ? enClair(v) : v))));
   const journal: Journal = typeof o.journal === 'object' ? o.journal : o.journal ? { info: ecrire(console.log), warn: ecrire(console.warn) } : { info() {}, warn() {} };
-  if (config.CARTAFOL_LANGUAGE) traduireDomaines(b, reglages.lire().CARTAFOL_LANGUAGE!);
+  if (config.CARTAFOL_LANGUAGE) traduireDepart(b, reglages.lire().CARTAFOL_LANGUAGE!);
   if (reglages.illisibles().length) journal.warn({ reglages: reglages.illisibles() }, 'secrets illisibles, la clé a changé : ressaisissez-les dans l’interface');
   const accorderIndex = (forcer = false) => { const c = reglages.lire(); b.accorder({ id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, forcer); };
   accorderIndex();
