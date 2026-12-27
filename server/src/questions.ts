@@ -1,4 +1,5 @@
 import { DATE_IMPOSSIBLE, DATE_PEU_LISIBLE, EMETTEUR_INCONNU, ILLISIBLE } from '@cartafol/core/harness.ts';
+import { CODES, LANGUES } from '@cartafol/core/shared/i18n.ts';
 import { jour, majuscule, montant, raison as doute } from '@cartafol/core/shared/text.ts';
 import { CLASSEMENT_IMPOSSIBLE } from './documents.ts';
 import { t } from './i18n.ts';
@@ -19,6 +20,12 @@ export const montantsDans = (citation: string): string[] => {
   return [...new Set(lus)].filter((v) => /^\d{1,9}\.\d\d$/.test(v)).slice(0, 3);
 };
 
+/** Une année, ou un nom de mois dans une des langues connues : la ligne parle sans doute de la date. */
+const PARLE_DE_DATE = (() => {
+  const mois = CODES.flatMap((l) => (['short', 'long'] as const).flatMap((month) => Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 15)).toLocaleDateString(LANGUES[l].locale, { month, timeZone: 'UTC' }).replace(/\.$/, ''))));
+  return new RegExp(`\\d{4}|(?<!\\p{L})(?:${[...new Set(mois)].map((m) => RegExp.escape(m)).join('|')})(?!\\p{L})`, 'iu');
+})();
+
 /** `sorte` dit quoi modifier avec la réponse : la date, l'émetteur, le champ numéro `champ`, ou relancer le classement. */
 export type Question = { sorte: 'classement' | 'date' | 'emetteur' | 'champ' | 'libre'; question: string; detail: string; champ: number | null; choix: { libelle: string; valeur: string }[] };
 
@@ -30,7 +37,7 @@ export const prochaineQuestion = (d: Doc): Question | null => {
 
   if (raison.startsWith(CLASSEMENT_IMPOSSIBLE)) return q('classement', t('Je n’ai pas réussi à classer ce document.'), t('Son contenu est gardé et se retrouve par la recherche.'));
   if (raison === DATE_PEU_LISIBLE || raison === DATE_IMPOSSIBLE) {
-    const [illisible] = d.contenu.flatMap((p) => p.contenu.split('\n')).filter((l) => ILLISIBLE.test(l) && /\d{4}|janv|févr|mars|avril|mai|juin|juil|août|sept|oct|nov|déc|jan|feb|apr|may|jun|jul|aug|dec/i.test(l));
+    const [illisible] = d.contenu.flatMap((p) => p.contenu.split('\n')).filter((l) => ILLISIBLE.test(l) && PARLE_DE_DATE.test(l));
     return q('date', t('De quel jour date ce document ?'), illisible ? t('Il est écrit « {citation} »', { citation: couper(illisible.trim(), 150) }) : '', d.dates_possibles.map((x) => ({ libelle: jour(x), valeur: x })));
   }
   if (raison === EMETTEUR_INCONNU) return q('emetteur', t('Qui a envoyé ce document ?'));

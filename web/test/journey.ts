@@ -46,7 +46,8 @@ try {
     await question.waitFor();
     // Fermer ou recharger la page ne fait pas sauter la question.
     await p.reload(); await question.waitFor();
-    assert.ok(await p.getByRole('radio', { name: /^Français/ }).isChecked());
+    assert.equal(await p.getByLabel('Langue').inputValue(), 'fr');
+    await p.getByText('Logement, Santé,').waitFor();
     await inspecter('langue-depart');
     await bouton('Commencer').click();
     await p.getByText('Il manque la clé du modèle').waitFor();

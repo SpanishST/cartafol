@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { appeler, lire, type Essai, type Reglages } from './api.ts';
 import { Alerte, Champ, Icone, messageDe, useAvis, usePage } from './common.tsx';
-import { LANGUES, locale, type Langue } from '../../core/src/shared/i18n.ts';
+import { locale, type Langue } from '../../core/src/shared/i18n.ts';
 import { dollars, lireMontant } from '../../core/src/shared/text.ts';
-import { t } from './i18n.tsx';
+import { ListeLangues, t } from './i18n.tsx';
 
 export const Moteur = () => {
   usePage(t('Moteur IA'));
@@ -50,7 +50,7 @@ const LangueFiches = ({ r }: { r: Reglages }) => {
   const client = useQueryClient(), enregistrer = useEnregistrer(), avis = useAvis();
   const choisir = async (langue: Langue) => { try { await enregistrer({ langue }); for (const k of ['domaines', 'espaces', 'documents', 'document']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Langue des fiches enregistrée.') }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
   return <section aria-labelledby="t-langue"><h2 id="t-langue">{t('Langue des fiches')}</h2><p className="discret">{t('L’IA écrit les titres et les descriptions dans cette langue, pour tout le monde. Vaut pour les prochains documents. Les domaines de départ que vous n’avez pas modifiés sont traduits aussi.')}</p>
-    <div className="grille seule"><Champ label={t('Titres et descriptions en')}>{(p) => <select {...p} value={r.langue} onChange={(e) => void choisir(e.target.value as Langue)}>{Object.entries(LANGUES).map(([l, { nom }]) => <option key={l} value={l} lang={l}>{nom}</option>)}</select>}</Champ></div></section>;
+    <div className="grille seule"><Champ label={t('Titres et descriptions en')}>{(p) => <ListeLangues {...p} valeur={r.langue} choisir={(l) => void choisir(l)} />}</Champ></div></section>;
 };
 
 const Recherche = ({ r }: { r: Reglages }) => {

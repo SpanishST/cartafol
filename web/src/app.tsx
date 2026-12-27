@@ -7,8 +7,8 @@ import { Documents, Recherche } from './documents.tsx';
 import { Domaines, useDomaines } from './domains.tsx';
 import { Fiche } from './document.tsx';
 import { Espaces } from './spaces.tsx';
-import { ChoixLangue, langue, riche, t } from './i18n.tsx';
-import { LANGUES, type Langue } from '../../core/src/shared/i18n.ts';
+import { ChoixLangue, langue, lireLangue, ListeLangues, riche, t } from './i18n.tsx';
+import type { Langue } from '../../core/src/shared/i18n.ts';
 import { Moteur } from './engine.tsx';
 import { Compte, Telegram } from './telegram.tsx';
 import { Telephones } from './phones.tsx';
@@ -57,14 +57,9 @@ const Connexion = ({ nouveau }: { nouveau: boolean }) => {
   </form><div className="langue"><ChoixLangue label={t('Langue')} /></div></main>;
 };
 
-/** Ce que chaque langue donne, montré avant de choisir. */
-const EXEMPLES: Record<Langue, { domaines: string; titre: string }> = {
-  fr: { domaines: 'Logement, Santé, Banque…', titre: '«\u00a0Facture d’électricité de mars\u00a0»' },
-  en: { domaines: 'Housing, Health, Bank…', titre: '“March electricity bill”' },
-};
 /** Juste après le premier mot de passe. Revient tant que rien n'est choisi, même après un rechargement. */
 const LangueDepart = () => {
-  const client = useQueryClient(), [choix, setChoix] = useState<Langue>(langue), [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState(false);
+  const client = useQueryClient(), [choix, setChoix] = useState<Langue>(langue), exemple = useQuery({ queryKey: ['langue', choix], queryFn: () => lireLangue(choix), staleTime: Infinity, placeholderData: (avant) => avant }).data, [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState(false);
   usePage(t('Langue des fiches'));
   const valider = async (e: FormEvent) => {
     e.preventDefault(); setOccupe(true); setErreur(null);
@@ -72,10 +67,10 @@ const LangueDepart = () => {
   };
   return <main className="seul"><form onSubmit={valider} className="carte pile">
     <div className="marque"><img src="/icon.svg" alt="" />Cartafol</div>
-    <h1 id="t-depart">{t('Dans quelle langue ranger vos documents ?')}</h1>
+    <h1>{t('Dans quelle langue ranger vos documents ?')}</h1>
     <p className="discret">{t('Les domaines, l’espace de départ, et les titres écrits par l’IA seront dans cette langue, pour tout le monde. Le contenu de vos documents n’est pas traduit.')}</p>
-    <fieldset className="pile langues" aria-labelledby="t-depart">{(Object.keys(LANGUES) as Langue[]).map((l) => <label key={l}><input type="radio" name="langue" autoFocus={l === langue} checked={choix === l} onChange={() => setChoix(l)} />
-      <span className="pile serre" lang={l}><strong>{LANGUES[l].nom}</strong><span className="discret">{EXEMPLES[l].domaines}</span><span className="discret">{EXEMPLES[l].titre}</span></span></label>)}</fieldset>
+    <Champ label={t('Langue')}>{(p) => <ListeLangues {...p} autoFocus valeur={choix} choisir={setChoix} />}</Champ>
+    <div className="exemple" aria-live="polite">{exemple && <><span className="discret">{t('Par exemple')}</span><strong lang={choix}>{exemple.redaction.titre}</strong><span lang={choix}>{exemple.depart.domaines.slice(0, 5).map(([nom]) => nom).join(', ')}…</span></>}</div>
     {erreur && <Alerte>{erreur}</Alerte>}
     <button className="bouton plein" disabled={occupe}>{t('Commencer')}</button>
     <p className="discret">{t('Ce choix se change plus tard, page « Moteur IA ». Les titres déjà écrits resteront tels quels.')}</p>

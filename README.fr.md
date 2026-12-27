@@ -61,7 +61,15 @@ Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
 - **Interface :** chaque navigateur, téléphone et compte Telegram a sa langue. C'est celle de l'appareil, jusqu'à ce qu'on en choisisse une autre : page « Compte » sur le web, « Réglages » dans l'app, `/langue` dans Telegram.
 - **Fiches :** l'IA écrit les titres et les descriptions dans une seule langue, commune à tous. Cartafol la demande juste après le premier mot de passe. Elle se change ensuite page « Moteur IA », ou avec `CARTAFOL_LANGUAGE` dans `.env`, et la question n'est alors pas posée. Les domaines et l'espace de départ suivent, sauf ceux qui ont été modifiés.
 
-Pour ajouter une langue, la déclarer dans `core/src/shared/i18n.ts`, puis suivre les erreurs de `npm run types` : un dictionnaire ou un texte manquant ne compile pas. Les clés sont les textes français.
+### Ajouter une langue
+
+Chaque langue tient dans un seul fichier de `core/src/shared/locales` : textes, pluriels, formats des nombres et des dates, domaines de départ, et ce qu'il faut à l'IA pour l'écrire. Pour l'espagnol :
+
+1. Copier `en.ts` en `es.ts`, le traduire, et remplacer `Anglais` par `Fichier` (deux fois). Les clés sont les textes français : ne pas y toucher.
+2. Ajouter `es` à `LANGUES` dans `core/src/shared/i18n.ts`, et à `core/src/shared/translations.ts`.
+3. Lancer `npm run types` et `npm test` : ils contrôlent les trous, les balises, les pluriels et les domaines.
+
+La langue apparaît alors dans l'interface web, l'app, Telegram et les consignes de l'IA. Une traduction partielle marche : ce qui manque s'affiche en anglais. `npm run languages` montre l'avancement de chaque langue, et `npm run languages -- es` ce qui manque. Les régions comme `pt-BR` sont acceptées. Les langues écrites de droite à gauche ne le sont pas encore : il faudrait d'abord adapter les écrans.
 
 ## App Android
 

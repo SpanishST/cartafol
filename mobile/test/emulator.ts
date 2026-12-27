@@ -10,8 +10,7 @@ import path from 'node:path';
 import { setTimeout as attendre } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { pdfDepuisImages } from '../../core/src/pdf.ts';
-import { PARTAGE_EN } from '../../core/src/shared/locales/en.ts';
-import { MOBILE_EN } from '../src/locales/en.ts';
+import en from '../../core/src/shared/locales/en.ts';
 import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.ts';
 import { dessiner, fauxModele } from '../../web/test/papers.ts';
 
@@ -48,7 +47,7 @@ const ouvrirLien = (l: string) => sh(`am start -W -a android.intent.action.VIEW 
 /** Aucun texte de l'app en français. Les documents d'exemple le sont, leurs mots sont donc écartés. */
 const sansFrancais = async (nom: string) => {
   const propres = (await s.api('GET', '/api/documents?limite=50')).corps.documents.flatMap((d: any) => [d.titre, d.emetteur, d.domaine]).filter(Boolean) as string[];
-  const cles = new Set(Object.entries({ ...PARTAGE_EN, ...MOBILE_EN }).filter(([fr, en]) => fr !== en).map(([fr]) => fr.split('##')[0]!));
+  const cles = new Set(Object.entries(en.textes).filter(([fr, en]) => fr !== en).map(([fr]) => fr.split('##')[0]!));
   assert.deepEqual(ecran().flatMap((n) => [n.texte, n.label]).filter((x) => cles.has(x) && !propres.includes(x)), [], nom);
 };
 const etape = async (nom: string, f: () => Promise<unknown>) => { const t = Date.now(); try { await f(); console.log(`✔ ${nom} (${((Date.now() - t) / 1000).toFixed(1)} s)`); } catch (e) { console.log(`✖ ${nom}`); await photo('echec'); throw e; } };
@@ -202,7 +201,7 @@ try {
   });
   await etape('passer en anglais, écran par écran', async () => {
     ouvrirLien(await code()); await toucher('Relier ce téléphone'); await toucher('Réglages'); await photo('reglages');
-    await toucher('English'); await voir('Settings'); await photo('en-settings'); await retour();
+    await toucher('Français'); await voir('Annuler'); await photo('langues'); await toucher('English'); await voir('Settings'); await photo('en-settings'); await retour();
     // L'accueil était déjà ouvert derrière : il doit changer aussi, sans perdre sa place.
     await voir('Latest documents'); await sansFrancais('accueil'); await photo('en-home');
     await toucher('Photos'); await retour(); await toucher('What are you looking for?'); await clavierFerme(); await voir('All spaces'); await voir(/^\d+ documents?$/); await sansFrancais('recherche'); await photo('en-search'); await retour();
@@ -211,7 +210,7 @@ try {
     if (doute) { sh('input swipe 540 800 540 1700 200'); await toucher(/to review$/, 30_000); await voir('Correct'); await sansFrancais('doute'); await photo('en-doubt'); await retour(); }
     // Le choix tient après un redémarrage, et l'erreur du serveur arrive en anglais.
     sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await voir('Latest documents', 30_000);
-    await toucher('Settings'); await toucher('Français'); await voir('Réglages');
+    await toucher('Settings'); await toucher('English'); await voir('Cancel'); await toucher('Français'); await voir('Réglages');
   });
   await etape('délier depuis les réglages', async () => {
     await toucher('Délier ce téléphone'); await toucher(/^DÉLIER$/i); await voir('Reliez ce téléphone à votre serveur');

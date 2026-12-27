@@ -18,6 +18,7 @@
     "cli": "node server/src/cli.ts",
     "bench": "npm run --silent bench -w bench --",
     "test": "node --disable-warning=ExperimentalWarning --test \"*/test/*.test.ts\"",
+    "languages": "node core/src/languages.ts",
     "types": "tsc --noEmit && tsc --noEmit -p web",
     "test:web": "npm run --silent build && node --disable-warning=ExperimentalWarning web/test/journey.ts && node --disable-warning=ExperimentalWarning web/test/english.ts"
   },

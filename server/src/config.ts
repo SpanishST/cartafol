@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { CODES } from '@cartafol/core/shared/i18n.ts';
 import { z } from 'zod';
 import { expliquer, t } from './i18n.ts';
 
@@ -7,8 +8,8 @@ export const racine = path.resolve(import.meta.dirname, '../..');
 const Env = z.object({
   CARTAFOL_DATA: z.string().default(path.join(racine, 'data')),
   CARTAFOL_TOKEN: z.string().min(16, 'au moins 16 caractères').optional(),
-  /** Langue des titres et descriptions écrits par l'IA. Sans réponse ici, c'est celle de la personne qui choisit le mot de passe. */
-  CARTAFOL_LANGUAGE: z.enum(['fr', 'en']).optional(),
+  /** Langue des titres et descriptions écrits par l'IA. Sans réponse ici, Cartafol la demande après le premier mot de passe. */
+  CARTAFOL_LANGUAGE: z.enum(CODES).optional(),
   CARTAFOL_HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().min(0).default(8080),
   OPENROUTER_URL: z.url().default('https://openrouter.ai/api/v1'),

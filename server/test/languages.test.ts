@@ -3,14 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { MoteurIndisponible } from '@cartafol/core/engine.ts';
-import { CORE_EN } from '@cartafol/core/locales/en.ts';
-import { choisirLangue, morceler, traduire } from '@cartafol/core/shared/i18n.ts';
-import { PARTAGE_EN } from '@cartafol/core/shared/locales/en.ts';
+import { choisirLangue, CODES, LANGUES, morceler, traduire, type Fichiers } from '@cartafol/core/shared/i18n.ts';
+import en from '@cartafol/core/shared/locales/en.ts';
 import { dollars, jour, lireMontant, montant, raison } from '@cartafol/core/shared/text.ts';
-import { MOBILE_EN } from '../../mobile/src/locales/en.ts';
-import { WEB_EN } from '../../web/src/locales/en.ts';
+import { FICHIERS } from '@cartafol/core/shared/translations.ts';
 import { enLangue } from '../src/i18n.ts';
-import { SERVER_EN } from '../src/locales/en.ts';
 import { fauxTelegram } from './fake-telegram.ts';
 import { demarrer, DIM, dossierTemporaire, fauxMoteur, jusqua, photos } from './helpers.ts';
 
@@ -27,25 +24,50 @@ const nouveau = async (env: Record<string, string> = {}, relier?: (l: string) =>
 const racine = path.resolve(import.meta.dirname, '../..');
 const sources = (d: string): string => fs.readdirSync(path.join(racine, d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !e.parentPath.includes('locales')).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'utf8')).join('\n').replaceAll('\\n', '\n');
 
-test('dictionnaires : mêmes paramètres, mêmes balises, et aucun texte oublié là', () => {
-  const lots: [string, Record<string, string>, string][] = [['core', CORE_EN, sources('core/src')], ['partagé', PARTAGE_EN, sources('core/src/shared') + sources('web/src') + sources('mobile/src')], ['serveur', SERVER_EN, sources('server/src') + sources('core/src')], ['web', WEB_EN, sources('web/src')], ['mobile', MOBILE_EN, sources('mobile/src')]];
-  for (const [nom, dico, code] of lots) for (const [fr, en] of Object.entries(dico)) {
-    const noms = (t: string) => [...new Set(t.match(/\{\w+\}|<\/?\w>/g))].sort().join();
-    // « Votre page|Vos {n} pages » : le nombre peut manquer au singulier.
-    assert.equal(noms(en), noms(fr), `${nom} : ${fr}`);
-    assert.equal(en.split('|').length, fr.split('|').length, `${nom} : ${fr}`);
-    assert.ok(code.includes(`'${fr}'`), `${nom}, texte inutilisé : ${fr}`);
+/** Combien de formes une langue distingue : « page|pages » en a deux. */
+const formes = (l: keyof typeof FICHIERS) => new Set(Array.from({ length: 1001 }, (_, n) => FICHIERS[l].pluriel(n))).size;
+
+test('textes de chaque langue : mêmes trous, mêmes balises, bon nombre de formes, aucun texte oublié là', () => {
+  const code = ['core/src', 'server/src', 'web/src', 'mobile/src'].map(sources).join('\n');
+  for (const cle of Object.keys(en.textes)) assert.ok(code.includes(`'${cle}'`), `texte inutilisé : ${cle}`);
+  const noms = (t: string) => [...new Set(t.match(/\{\w+\}|<\/?\w>/g))].sort().join(), commandes = (t: string) => (t.match(/(?<![\w<:/])\/[a-z]+/g) ?? []).join();
+  for (const l of CODES) for (const [fr, texte] of Object.entries(FICHIERS[l].textes)) {
+    assert.ok(texte.trim(), `${l}, vide : ${fr}`);
+    assert.equal(noms(texte), noms(fr), `${l} : ${fr}`);
+    assert.equal(texte.split('|').length, /\S\|\S/.test(fr) ? formes(l) : texte.split('|').length, `${l}, nombre de formes : ${fr}`);
+    assert.equal(commandes(texte), commandes(en.textes[fr as keyof typeof en.textes]), `${l}, commandes du bot : ${fr}`);
   }
+});
+
+test('règles de chaque langue : pluriels, contenu de départ', () => {
+  for (const l of CODES) {
+    const { pluriel, depart, redaction } = FICHIERS[l], cldr = new Intl.PluralRules(LANGUES[l].locale), vus = new Map<string, number>();
+    for (let n = 0; n <= 200; n++) { const c = cldr.select(n); assert.equal(pluriel(n), vus.get(c) ?? pluriel(n), `${l}, pluriel de ${n}`); vus.set(c, pluriel(n)); }
+    assert.equal(new Set(vus.values()).size, vus.size, `${l} : une forme par catégorie (${[...vus.keys()]})`);
+    assert.deepEqual([...new Set(vus.values())].sort(), [...vus.keys()].map((_, i) => i), `${l} : formes numérotées depuis 0`);
+    assert.equal(new Set(depart.domaines.map(([nom]) => nom.toLowerCase())).size, 9, l);
+    assert.match(redaction.illisible, /^\[.+\]$/);
+  }
+});
+
+test('une langue à trois formes, encore incomplète : l’anglais prend le relais', () => {
+  const polonais = { ...en, pluriel: (n: number) => (n === 1 ? 0 : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 1 : 2), textes: { '{n} page|{n} pages': '{n} strona|{n} strony|{n} stron' } };
+  // Le polonais prend ici la place de l'anglais, puis l'anglais sert de secours à une langue vide.
+  const pl = { fr: FICHIERS.fr, en: polonais } as Fichiers;
+  assert.deepEqual([1, 3, 5, 12, 22].map((n) => traduire('en', '{n} page|{n} pages', { n }, false, pl)), ['1 strona', '3 strony', '5 stron', '12 stron', '22 strony']);
+  assert.equal(traduire('xx' as 'en', '{n} page|{n} pages', { n: '0' }, false, { ...FICHIERS, xx: { ...polonais, textes: {} } } as Fichiers), '0 pages');
+  assert.equal(traduire('en', 'texte inconnu', {}, false, pl), 'texte inconnu');
+  const codes = ['fr', 'en', 'pt-BR', 'pt', 'zh-Hans'];
+  assert.deepEqual(['pt-br', 'pt-PT', 'pt_BR.UTF-8', 'zh-CN,en', 'fr-CA', 'nl,pt;q=0.5', 'nl'].map((x) => choisirLangue(x, codes)), ['pt-BR', 'pt', 'pt-BR', 'zh-Hans', 'fr', 'pt', 'en']);
 });
 
 test('choix de la langue, pluriels, nombres, dates', () => {
   assert.deepEqual(['fr-CA,en;q=0.8', 'de-DE,fr;q=0.7', 'de', '*', '', undefined, 'fr_FR.UTF-8', 'EN'].map((x) => choisirLangue(x)), ['fr', 'fr', 'en', null, null, null, 'fr', 'en']);
-  const dicos = { en: { '{n} page|{n} pages': '{n} page|{n} pages' } };
-  assert.deepEqual([0, 1, 2].map((n) => traduire(dicos, 'fr', '{n} page|{n} pages', { n })), ['0 page', '1 page', '2 pages']);
-  assert.deepEqual([0, 1, 2].map((n) => traduire(dicos, 'en', '{n} page|{n} pages', { n })), ['0 pages', '1 page', '2 pages']);
-  assert.equal(traduire({ en: {} }, 'fr', 'Annuler##correction'), 'Annuler');
+  assert.deepEqual([0, 1, 2].map((n) => traduire('fr', '{n} page|{n} pages', { n })), ['0 page', '1 page', '2 pages']);
+  assert.deepEqual([0, 1, 2].map((n) => traduire('en', '{n} page|{n} pages', { n })), ['0 pages', '1 page', '2 pages']);
+  assert.equal(traduire('fr', 'Annuler##correction'), 'Annuler');
   assert.deepEqual(morceler('avant <a>lien</a> puis <b>gras</b>'), [{ t: 'avant ' }, { balise: 'a', t: 'lien' }, { t: ' puis ' }, { balise: 'b', t: 'gras' }]);
-  assert.deepEqual(enLangue('fr', () => [jour('2026-03-01'), montant('1284.5', '€'), dollars(0.0021), lireMontant('1 284,50 €'), lireMontant('1,284'), raison('prix : date impossible')]), ['1er mars 2026', '1\u202f284,50\u00a0€', '0,0021\u00a0$', '1284.50', null, 'Prix à confirmer']);
+  assert.deepEqual(enLangue('fr', () => [jour('2026-03-01'), montant('1284.5', '€'), dollars(0.0021), lireMontant('1 284,50 €'), lireMontant('1,284'), lireMontant('1.284'), lireMontant('1.284,50'), raison('prix : date impossible')]), ['1er mars 2026', '1\u202f284,50\u00a0€', '0,0021\u00a0$', '1284.50', null, '1284', '1284.50', 'Prix à confirmer']);
   assert.deepEqual(enLangue('en', () => [jour('2026-03-01'), montant('1284.5', '€'), dollars(0.0021), lireMontant('€1,284.50'), lireMontant('1,284'), lireMontant('84,20'), raison('price : date impossible')]), ['1 March 2026', '€1,284.50', '$0.0021', '1284.50', '1284', '84.20', 'Price to confirm']);
 });
 

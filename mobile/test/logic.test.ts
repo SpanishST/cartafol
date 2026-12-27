@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Fiche } from '../../core/src/shared/contract.ts';
 import { brancherLangue } from '../../core/src/shared/i18n.ts';
+import { FICHIERS } from '../../core/src/shared/translations.ts';
 import { enClair } from '../src/logic/i18n.ts';
 import { lireContenu } from '../src/logic/content.ts';
 import { creerFile, type Lot, type Reponse, type Reseau } from '../src/logic/queue.ts';
@@ -136,7 +137,7 @@ test('en anglais : dates sans ambiguïté, montants, erreurs gardées', async ()
   const garde = f.lots()[0]!.erreur;
   assert.equal(enClair(garde), 'Serveur injoignable. L’envoi reprendra tout seul.');
   try {
-    brancherLangue(() => 'en');
+    brancherLangue(() => 'en', FICHIERS);
     assert.equal(enClair(garde), 'Server unreachable. Sending will resume by itself.');
     assert.equal(enClair('écrit par la version 1.0.0'), 'écrit par la version 1.0.0');
     assert.deepEqual(['2026-03-18', '18/03/2026', '03/04/2026'].map(lireDate), ['2026-03-18', null, null]);
@@ -145,5 +146,5 @@ test('en anglais : dates sans ambiguïté, montants, erreurs gardées', async ()
     assert.deepEqual(comparer(d, r), { modification: null, erreurs: {} });
     assert.deepEqual(comparer(d, { ...r, champs: { 7: '1,284.5' } }).modification, { champs: [{ id: 7, valeur: '1284.5' }] });
     assert.deepEqual(comparer(d, { ...r, date: '18/03/2026' }).erreurs, { date: 'Write the date like 2026-03-18.' });
-  } finally { brancherLangue(() => 'fr'); }
+  } finally { brancherLangue(() => 'fr', FICHIERS); }
 });

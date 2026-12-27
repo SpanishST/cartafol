@@ -1,5 +1,4 @@
-import type { Message, Parametres } from './shared/i18n.ts';
-import type { CORE_EN } from './locales/en.ts';
+import type { Cle, Message, Parametres } from './shared/i18n.ts';
 
 /** Un message de ce dossier, dont la traduction est vérifiée par les types. */
-export const msg = (m: keyof typeof CORE_EN, p?: Parametres): Message => ({ m, ...(p ? { p } : {}) });
+export const msg = (m: Cle, p?: Parametres): Message => ({ m, ...(p ? { p } : {}) });

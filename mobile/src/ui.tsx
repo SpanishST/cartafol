@@ -1,10 +1,10 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
-import { LANGUES, morceler, type Langue } from '../../core/src/shared/i18n.ts';
+import { LANGUES, MENU_LANGUES, morceler } from '../../core/src/shared/i18n.ts';
 import { typo } from '../../core/src/shared/text.ts';
 import { t } from './logic/i18n.ts';
 import { changerLangue, useLangue } from './native/language.ts';
@@ -63,7 +63,19 @@ export const Saisie = ({ label, erreur, aide, style, ...p }: { label: string; er
   <TextInput accessibilityLabel={label} placeholderTextColor={C.gris} {...p} style={[s.saisie, erreur ? { borderColor: C.rouge } : null, style]} />
   {erreur ? <Texte taille={14} couleur={C.rouge} accessibilityLiveRegion="polite">{typo(erreur)}</Texte> : aide ? <Texte taille={14} discret>{typo(aide)}</Texte> : null}</View>;
 export const Pastille = ({ titre, actif, onPress }: { titre: string; actif: boolean; onPress: () => void }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: actif }} onPress={onPress} style={[s.pastille, actif && { backgroundColor: C.encre, borderColor: C.encre }]}><Text style={{ fontFamily: P.moyen, fontSize: 15, color: actif ? '#FFFFFF' : C.encre }}>{titre}</Text></Pressable>;
-export const ChoixLangue = () => { const l = useLangue(); return <View style={{ flexDirection: 'row', gap: 8 }}>{Object.entries(LANGUES).map(([k, { nom }]) => <Pastille key={k} titre={nom} actif={k === l} onPress={() => changerLangue(k as Langue)} />)}</View>; };
+/** Une question posée par-dessus l'écran. Toucher à côté revient à renoncer. */
+export const Question = ({ ouverte, titre, fermer, children }: { ouverte: boolean; titre: string; fermer: () => void; children: ReactNode }) => <Modal visible={ouverte} transparent animationType="fade" statusBarTranslucent onRequestClose={fermer}>
+  <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(15,21,19,0.55)' }}><Pressable accessible={false} importantForAccessibility="no" onPress={fermer} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
+    <View accessibilityViewIsModal style={{ maxHeight: '80%', padding: 22, gap: 16, borderRadius: 20, backgroundColor: C.fond }}><Titre taille={22}>{titre}</Titre>
+      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10 }}>{children}</ScrollView>
+      <Bouton genre="nu" petit titre={t('Annuler')} onPress={fermer} /></View></View>
+</Modal>;
+/** Un bouton qui ouvre la liste : elle peut devenir longue. */
+export const ChoixLangue = () => {
+  const l = useLangue(), [ouverte, setOuverte] = useState(false);
+  return <><Bouton genre="contour" petit titre={LANGUES[l].nom} onPress={() => setOuverte(true)} style={{ alignSelf: 'flex-start' }} />
+    <Question ouverte={ouverte} titre={t('Langue')} fermer={() => setOuverte(false)}>{MENU_LANGUES.map(({ code, nom }) => <Bouton key={code} genre={code === l ? 'plein' : 'contour'} titre={nom} onPress={() => { setOuverte(false); changerLangue(code); }} />)}</Question></>;
+};
 /** Place des éléments dans une phrase traduite : <e>…</e> passe par `elements.e`. */
 export const riche = (texte: string, elements: Record<string, (contenu: string) => ReactNode>) => morceler(texte).map((x, i) => <Fragment key={i}>{x.balise ? elements[x.balise]!(x.t) : x.t}</Fragment>);
 export const Info = ({ children, ton = 'info' }: { children: string; ton?: 'info' | 'erreur' }) => <View style={{ padding: 14, borderRadius: 12, marginVertical: 12, backgroundColor: ton === 'erreur' ? '#FBE9E7' : C.accentDoux }}><Texte taille={15} couleur={ton === 'erreur' ? '#7A1B12' : C.encre} accessibilityLiveRegion="polite">{typo(children)}</Texte></View>;

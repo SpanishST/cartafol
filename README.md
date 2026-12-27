@@ -61,7 +61,15 @@ Without a key, uploads are kept and read as soon as you enter one.
 - **Interface:** each browser, phone and Telegram account has its own language. It follows the device until you choose another one: “Account” page on the web, “Settings” in the app, `/language` in Telegram.
 - **Records:** titles and descriptions are written by the AI in a single language, shared by everyone. Cartafol asks for it right after the first password. Change it later on the “AI engine” page, or with `CARTAFOL_LANGUAGE` in `.env`, in which case the question is not asked. The starting categories and space follow, unless you have edited them.
 
-To add a language, declare it in `core/src/shared/i18n.ts`, then follow the errors reported by `npm run types`: a missing dictionary or text does not compile. The keys are the French texts.
+### Add a language
+
+Each language is a single file in `core/src/shared/locales`: texts, plurals, number and date formats, starting categories, and what the AI needs to write in it. For Spanish:
+
+1. Copy `en.ts` to `es.ts`, translate it, and replace `Anglais` with `Fichier` (twice). The keys are the French texts: leave them as they are.
+2. Add `es` to `LANGUES` in `core/src/shared/i18n.ts`, and to `core/src/shared/translations.ts`.
+3. Run `npm run types` and `npm test`: they check placeholders, tags, plural forms and categories.
+
+The language then appears in the web interface, the app, Telegram and the AI prompts. A partial translation works: missing texts are shown in English. `npm run languages` shows the progress of each language, and `npm run languages -- es` lists what is missing. Regions such as `pt-BR` are supported. Right-to-left languages are not: the screens would need work first.
 
 ## Android app
 

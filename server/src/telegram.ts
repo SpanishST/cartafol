@@ -4,7 +4,7 @@ import { comprendreCorrection } from '@cartafol/core/correction.ts';
 import { ILLISIBLE, type Domaine } from '@cartafol/core/harness.ts';
 import { reconnaitre } from '@cartafol/core/images.ts';
 import { MoteurIndisponible, type Moteur } from '@cartafol/core/engine.ts';
-import { choisirLangue, estLangue, langue, LANGUES } from '@cartafol/core/shared/i18n.ts';
+import { choisirLangue, estLangue, langue, MENU_LANGUES } from '@cartafol/core/shared/i18n.ts';
 import { basculerEspace, espacesValides } from '@cartafol/core/shared/spaces.ts';
 import { jour } from '@cartafol/core/shared/text.ts';
 import { Bot, GrammyError, HttpError, InputFile, type Context } from 'grammy';
@@ -20,7 +20,7 @@ import { bouton, boutonsEspaces, carte, clavierCorriger, clavierDocument, couper
 
 const RECU_MAX = 20 * 1024 * 1024, ENVOI_MAX = 50 * 1024 * 1024;
 const LIEN_MS = 60 * 60_000;
-/** Le menu du bot. Les commandes des deux langues marchent toujours, quelle que soit celle affichée. */
+/** Le menu du bot. Telegram n'accepte que des lettres sans accent : en français les commandes françaises, partout ailleurs les anglaises. Les deux marchent toujours. */
 const commandes = () => ([['chercher', 'search', 'Retrouver un document'], ['ajouter', 'add', 'Envoyer un long dossier'], ['derniers', 'recent', 'Voir les derniers classés'], ['verifier', 'review', 'Répondre aux questions'], ['langue', 'language', 'Changer de langue'], ['aide', 'help', 'Comprendre le bot']] as const)
   .map(([fr, en, description]) => ({ command: langue() === 'fr' ? fr : en, description: t(description) }));
 const aide = () => t('Envoyez-moi une photo, un album ou un PDF, je le range.\nPour retrouver un document, écrivez ce que vous cherchez.\nPour corriger, répondez à mon message, par exemple « range-le dans Logement ».\n\n/ajouter : envoyer un long dossier en plusieurs fois\n/derniers : revoir les derniers documents\n/verifier : répondre aux questions en attente\n/langue : changer de langue\n\nPour un texte en petits caractères, envoyez la photo comme fichier : elle garde toute sa netteté.');
@@ -349,7 +349,7 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
 
   // --- Commandes et texte
   bot.command(['start', 'aide', 'help'], (ctx) => dire(ctx.chat.id, h(aide())));
-  bot.command(['langue', 'language'], (ctx) => dire(ctx.chat.id, h(t('Dans quelle langue dois-je vous répondre ?')), { clavier: [Object.entries(LANGUES).map(([l, { nom }]) => bouton(nom, `lan:${l}`))] }));
+  bot.command(['langue', 'language'], (ctx) => dire(ctx.chat.id, h(t('Dans quelle langue dois-je vous répondre ?')), { clavier: Array.from({ length: Math.ceil(MENU_LANGUES.length / 3) }, (_, i) => MENU_LANGUES.slice(i * 3, i * 3 + 3).map((l) => bouton(l.nom, `lan:${l.code}`))) }));
   bot.command(['ajouter', 'add'], async (ctx) => { stopper(ctx.chat.id); ouvrirLot(ctx.chat.id, 'dossier'); await compter(ctx.chat.id); });
   bot.command(['chercher', 'search'], async (ctx) => { const q = ctx.match.trim(); if (q) enFond(() => rechercher(ctx.chat.id, q), ctx.chat.id); else await dire(ctx.chat.id, t('Écrivez simplement ce que vous cherchez, par exemple « garantie du lave-linge ».')); });
   bot.command(['derniers', 'recent'], (ctx) => derniers(ctx.chat.id));

@@ -4,7 +4,7 @@ import { classer, extraire } from '@cartafol/core/harness.ts';
 import { MoteurIndisponible, ReponseInvalide, type Moteur } from '@cartafol/core/engine.ts';
 import { question } from '@cartafol/core/search.ts';
 import { choisirPour, type Resume } from '@cartafol/core/sorting.ts';
-import { messageDErreur } from '@cartafol/core/shared/i18n.ts';
+import { CODES, messageDErreur } from '@cartafol/core/shared/i18n.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Espaces, Numero, valider } from './api.ts';
@@ -91,7 +91,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
   app.patch('/api/reglages', async (req) => {
     const modele = z.string().trim().min(1, 'indiquez un modèle').max(200);
     const p = valider(z.strictObject({
-      langue: z.enum(['fr', 'en']).optional(),
+      langue: z.enum(CODES).optional(),
       url: z.url({ protocol: /^https?$/, error: 'adresse invalide' }).transform((u) => u.replace(/\/+$/, '')).optional(), cle: z.string().trim().min(1).max(500).optional(), modele: modele.optional(), modele_texte: z.string().trim().max(200).optional(),
       raisonnement: z.enum(['none', 'low', 'medium', 'high']).optional(), modele_recherche: modele.optional(), plafond: z.number().nonnegative().max(10_000).optional(),
     }), req.body);

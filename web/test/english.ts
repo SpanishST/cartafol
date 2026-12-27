@@ -1,12 +1,10 @@
 /** Tous les écrans du web en anglais : aucun texte français oublié, rien ne déborde, pas de défaut d'accessibilité. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { PARTAGE_EN } from '@cartafol/core/shared/locales/en.ts';
+import en from '@cartafol/core/shared/locales/en.ts';
 import { chromium } from 'playwright-core';
-import { SERVER_EN } from '../../server/src/locales/en.ts';
 import { fauxTelegram, JETON } from '../../server/test/fake-telegram.ts';
 import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.ts';
-import { WEB_EN } from '../src/locales/en.ts';
 import { creerInspecteur } from './inspect.ts';
 import { dessiner, fauxModele } from './papers.ts';
 
@@ -21,7 +19,7 @@ p.setDefaultTimeout(8000);
 p.on('pageerror', (e) => defauts.push(String(e)));
 
 /** Chaque texte français connu, avec ses trous. Les documents d'exemple sont en français : seuls les textes de Cartafol comptent. */
-const francais = Object.entries({ ...SERVER_EN, ...PARTAGE_EN, ...WEB_EN }).filter(([fr, en]) => fr !== en).flatMap(([fr]) => fr.split('##')[0]!.split('|')).filter((x) => /\p{L}{3}/u.test(x.replace(/\{\w+\}/g, '')))
+const francais = Object.entries(en.textes).filter(([fr, en]) => fr !== en).flatMap(([fr]) => fr.split('##')[0]!.split('|')).filter((x) => /\p{L}{3}/u.test(x.replace(/\{\w+\}/g, '')))
   .map((x) => new RegExp(`^${x.replace(/<\/?\w>/g, '').replace(/[.*+?^$()[\]\\|]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`));
 const mesurer = creerInspecteur(p, defauts, captures);
 const oublies = async () => {
@@ -45,9 +43,10 @@ try {
     await p.getByLabel('Password', { exact: true }).fill('drawer of papers'); await p.getByLabel('The same again, to check').fill('drawer of papers');
     await bouton('Continue').click();
     await p.getByRole('heading', { name: 'Which language should your documents be filed in?' }).waitFor();
-    assert.ok(await p.getByRole('radio', { name: /^English/ }).isChecked(), 'la langue du navigateur est proposée');
+    assert.equal(await p.getByLabel('Language').inputValue(), 'en', 'la langue du navigateur est proposée');
+    await p.getByText('Housing, Health,').waitFor();
     await inspecter('records-language');
-    await p.getByRole('radio', { name: /^Français/ }).check(); await p.getByRole('radio', { name: /^English/ }).check();
+    await p.getByLabel('Language').selectOption('fr'); await p.getByText('Logement, Santé,').waitFor(); await p.getByLabel('Language').selectOption('en'); await p.getByText('Housing, Health,').waitFor();
     await bouton('Get started').click();
     await p.getByText('The key for the model').waitFor();
     await inspecter('empty');
