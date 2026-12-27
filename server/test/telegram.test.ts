@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { MoteurIndisponible } from '@cartafol/core/engine.ts';
+import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
 import { lireConfig } from '../src/config.ts';
 import { creerServeur } from '../src/server.ts';
 import { fauxTelegram, JETON } from './fake-telegram.ts';
@@ -98,6 +99,32 @@ test('un album devient un document, se retrouve, s’ouvre et se corrige', { con
   await jusqua(() => /^Supprimé/.test(pdf.texte));
   t.moi.toucher('Voir le PDF', carte);
   await jusqua(() => t.tg.appels.some((a) => a.methode === 'answerCallbackQuery' && /inconnu/.test(a.corps.text)));
+});
+
+test('une photo : une autre page, ou terminé ; un PDF part seul', { concurrency: true }, async () => {
+  const t = await nouveau({ TELEGRAM_WAIT_SECONDS: '60' }), [p1, p2, p4] = await photos(1, 2, 4);
+  await t.relier();
+  t.moi.photo(p1!);
+  const q = await t.moi.lire(/1 fichier reçu[^]*Une autre page[^]*60 secondes/);
+  assert.deepEqual(q.boutons.map((k) => k.text), ['Ajouter une page', 'Terminé']);
+  t.moi.photo(p2!); // sans toucher de bouton
+  await t.moi.lire(/2 fichiers reçus/);
+  t.moi.toucher('Terminé');
+  assert.match((await t.moi.lire(/Facture d’électricité/)).texte, /2 pages/);
+  await jusqua(() => !t.moi.visibles().some((m) => /fichiers? reçus?|Je lis/.test(m.texte)));
+
+  t.moi.photo(p4!);
+  await t.moi.lire(/1 fichier reçu/, q.id);
+  t.moi.toucher('Ajouter une page');
+  const d = await t.moi.lire(/1 fichier reçu[^]*Envoyez la suite/);
+  assert.ok(d.boutons.some((k) => k.text === 'Tout annuler'));
+  t.moi.toucher('Tout annuler', d);
+  await t.moi.lire(/rien n’a été gardé/);
+  assert.equal(restes(t.dossier), 0);
+
+  t.moi.fichier(Buffer.from(await pdfDepuisImages([p4!])), 'garantie.PDF');
+  await t.moi.lire(/Garantie du lave-linge/);
+  assert.equal(t.s().base.un<{ n: number }>('SELECT count(*) n FROM document')!.n, 2);
 });
 
 test('long dossier en plusieurs fois, puis pages recoupées', { concurrency: true }, async () => {

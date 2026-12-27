@@ -96,7 +96,8 @@ Pour publier une nouvelle version, augmenter `version` et `android.versionCode` 
 
 | Dans la conversation | Effet |
 | --- | --- |
-| Envoyer une photo, un album ou un PDF | Range le document et répond avec sa fiche |
+| Envoyer une photo ou un album | Demande s'il y a une autre page, puis range le document et répond avec sa fiche. Sans réponse, il s'en occupe au bout d'une minute |
+| Envoyer un PDF | Le range aussitôt |
 | Écrire quelques mots | Cherche et propose d'ouvrir le PDF |
 | Répondre à un message du bot | Corrige ce document, par exemple « range-le dans Logement » |
 | `/ajouter` | Envoie un long dossier en plusieurs fois |

@@ -21,7 +21,7 @@ const Env = z.object({
   MONTHLY_BUDGET: z.coerce.number().nonnegative().default(5),
   TELEGRAM_TOKEN: z.string().regex(/^\d+:[\w-]{30,}$/, 'recopiez le jeton donné par @BotFather, de la forme 123456:ABC…').optional(),
   TELEGRAM_URL: z.url().default('https://api.telegram.org'),
-  TELEGRAM_WAIT_SECONDS: z.coerce.number().positive().default(5),
+  TELEGRAM_WAIT_SECONDS: z.coerce.number().positive().default(60),
   TELEGRAM_DELETE_PHOTOS: z.enum(['yes', 'no']).default('no'),
 });
 
