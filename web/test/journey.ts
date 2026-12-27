@@ -38,9 +38,16 @@ try {
     await inspecter('bienvenue');
     await p.getByLabel('Mot de passe', { exact: true }).fill('tiroir à papiers');
     await p.getByLabel('Le même, pour vérifier').fill('autre chose');
-    await bouton('Commencer').click();
+    await bouton('Continuer').click();
     await p.getByText('Les deux mots de passe sont différents.').waitFor();
     await p.getByLabel('Le même, pour vérifier').fill('tiroir à papiers');
+    await bouton('Continuer').click();
+    const question = p.getByRole('heading', { name: 'Dans quelle langue ranger vos documents ?' });
+    await question.waitFor();
+    // Fermer ou recharger la page ne fait pas sauter la question.
+    await p.reload(); await question.waitFor();
+    assert.ok(await p.getByRole('radio', { name: /^Français/ }).isChecked());
+    await inspecter('langue-depart');
     await bouton('Commencer').click();
     await p.getByText('Il manque la clé du modèle').waitFor();
     await inspecter('vide');

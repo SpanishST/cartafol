@@ -7,7 +7,8 @@ import { Documents, Recherche } from './documents.tsx';
 import { Domaines, useDomaines } from './domains.tsx';
 import { Fiche } from './document.tsx';
 import { Espaces } from './spaces.tsx';
-import { ChoixLangue, riche, t } from './i18n.tsx';
+import { ChoixLangue, langue, riche, t } from './i18n.tsx';
+import { LANGUES, type Langue } from '../../core/src/shared/i18n.ts';
 import { Moteur } from './engine.tsx';
 import { Compte, Telegram } from './telegram.tsx';
 import { Telephones } from './phones.tsx';
@@ -19,6 +20,7 @@ export const App = () => {
   if (s.error && !s.data) return <main className="seul"><h1>Cartafol</h1><Alerte>{messageDe(s.error)}</Alerte><button type="button" className="bouton plein" onClick={() => void s.refetch()}>{t('Réessayer')}</button></main>;
   if (!s.data) return null;
   if (!s.data.connecte) return <Connexion nouveau={!s.data.configure} />;
+  if (!s.data.langue_choisie) return <LangueDepart />;
   return <FournisseurAvis><FournisseurAjout><Cadre><Switch>
     <Route path="/"><Documents /></Route>
     <Route path="/search"><Recherche /></Route>
@@ -50,9 +52,34 @@ const Connexion = ({ nouveau }: { nouveau: boolean }) => {
     {nouveau && <p className="discret">{t('Il protège l’accès à vos documents. Vous le retaperez rarement : la connexion est gardée 90 jours sur cet appareil.')}</p>}
     <Champ label={t('Mot de passe')} erreur={erreur}>{(p) => <input {...p} type="password" autoFocus required autoComplete={nouveau ? 'new-password' : 'current-password'} value={mdp} onChange={(e) => setMdp(e.target.value)} />}</Champ>
     {nouveau && <Champ label={t('Le même, pour vérifier')}>{(p) => <input {...p} type="password" required autoComplete="new-password" value={encore} onChange={(e) => setEncore(e.target.value)} />}</Champ>}
-    <button className="bouton plein" disabled={occupe}>{nouveau ? t('Commencer') : t('Se connecter')}</button>
+    <button className="bouton plein" disabled={occupe}>{nouveau ? t('Continuer') : t('Se connecter')}</button>
     {!nouveau && <details><summary>{t('Mot de passe oublié')}</summary><p>{riche(t('Sur le serveur, lancez <c>npm run cli oublier</c>, puis rechargez cette page.'), { c: (x) => <code>{x}</code> })}</p></details>}
   </form><div className="langue"><ChoixLangue label={t('Langue')} /></div></main>;
+};
+
+/** Ce que chaque langue donne, montré avant de choisir. */
+const EXEMPLES: Record<Langue, { domaines: string; titre: string }> = {
+  fr: { domaines: 'Logement, Santé, Banque…', titre: '«\u00a0Facture d’électricité de mars\u00a0»' },
+  en: { domaines: 'Housing, Health, Bank…', titre: '“March electricity bill”' },
+};
+/** Juste après le premier mot de passe. Revient tant que rien n'est choisi, même après un rechargement. */
+const LangueDepart = () => {
+  const client = useQueryClient(), [choix, setChoix] = useState<Langue>(langue), [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState(false);
+  usePage(t('Langue des fiches'));
+  const valider = async (e: FormEvent) => {
+    e.preventDefault(); setOccupe(true); setErreur(null);
+    try { await appeler('PATCH', '/api/reglages', { langue: choix }); client.setQueryData<Session>(['session'], { configure: true, connecte: true, langue_choisie: true }); } catch (x) { setErreur(messageDe(x)); setOccupe(false); }
+  };
+  return <main className="seul"><form onSubmit={valider} className="carte pile">
+    <div className="marque"><img src="/icon.svg" alt="" />Cartafol</div>
+    <h1 id="t-depart">{t('Dans quelle langue ranger vos documents ?')}</h1>
+    <p className="discret">{t('Les domaines, l’espace de départ, et les titres écrits par l’IA seront dans cette langue, pour tout le monde. Le contenu de vos documents n’est pas traduit.')}</p>
+    <fieldset className="pile langues" aria-labelledby="t-depart">{(Object.keys(LANGUES) as Langue[]).map((l) => <label key={l}><input type="radio" name="langue" autoFocus={l === langue} checked={choix === l} onChange={() => setChoix(l)} />
+      <span className="pile serre" lang={l}><strong>{LANGUES[l].nom}</strong><span className="discret">{EXEMPLES[l].domaines}</span><span className="discret">{EXEMPLES[l].titre}</span></span></label>)}</fieldset>
+    {erreur && <Alerte>{erreur}</Alerte>}
+    <button className="bouton plein" disabled={occupe}>{t('Commencer')}</button>
+    <p className="discret">{t('Ce choix se change plus tard, page « Moteur IA ». Les titres déjà écrits resteront tels quels.')}</p>
+  </form></main>;
 };
 
 const Lien = ({ vers, icone, actif, children, compte }: { vers: string; icone: NomIcone; actif: boolean; children: ReactNode; compte?: number }) =>

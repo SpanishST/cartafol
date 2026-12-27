@@ -13,6 +13,6 @@ export type Candidat = Pick<Resume, 'id' | 'titre' | 'emetteur' | 'domaine' | 'p
 export type Reglages = { langue: Langue; url: string; cle: string | null; modele: string; modele_texte: string; raisonnement: 'none' | 'low' | 'medium' | 'high'; modele_recherche: string; plafond: number; depense: number; index: { total: number; faits: number }; a_ressaisir: string[] };
 export type Essai = { ok: false; erreur: string } | { ok: true; titre: string; domaine: string; montant_lu: boolean; date_lue: boolean; secondes: number; cout: number; erreur_recherche: string | null };
 export type Telegram = { actif: boolean; etat: 'arrete' | 'connexion' | 'connecte' | 'injoignable' | 'refuse'; bot: string | null; comptes: { id: number; nom: string; relie_le: string }[]; effacer: boolean };
-export type Session = { configure: boolean; connecte: boolean };
+export type Session = { configure: boolean; connecte: boolean; /** Faux tant que personne n’a choisi la langue des fiches. */ langue_choisie: boolean };
 export type Appareils = { appareils: { id: number; nom: string; relie_le: string; vu_le: string }[]; adresses: string[] };
 export type Trouve = { page: number; extrait: string; document: Resume };

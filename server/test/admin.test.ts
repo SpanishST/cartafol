@@ -28,7 +28,7 @@ const navigateur = (app: Awaited<ReturnType<typeof creerServeur>>['app']) => {
 
 test('mot de passe : création, connexion, sessions', async () => {
   const s = await nouveau(), a = navigateur(s.app), autre = navigateur(s.app);
-  assert.deepEqual((await a('GET', '/api/session')).corps, { configure: false, connecte: false });
+  assert.deepEqual((await a('GET', '/api/session')).corps, { configure: false, connecte: false, langue_choisie: false });
   assert.equal((await a('GET', '/api/documents')).code, 401);
   assert.equal((await a('POST', '/api/session', { motdepasse: 'court' })).code, 400);
   const r = await a('POST', '/api/session', { motdepasse: 'tiroir à papiers' });

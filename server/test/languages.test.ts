@@ -77,9 +77,14 @@ test('une erreur gardée en base se traduit à la lecture', async () => {
   s.moteur.avant = () => {};
 });
 
-test('la première personne donne sa langue aux domaines et aux fiches', async () => {
+test('la langue des domaines et des fiches se choisit après le premier mot de passe', async () => {
   const s = await nouveau(), noms = async () => (await s.api('GET', '/api/domaines')).corps.map((d: any) => d.nom);
-  assert.equal((await s.app.inject({ method: 'POST', url: '/api/session', headers: { 'accept-language': 'en-GB' }, payload: { motdepasse: 'drawer of papers' } })).statusCode, 200);
+  // Le mot de passe seul ne décide de rien, même depuis un navigateur en anglais.
+  assert.deepEqual((await s.app.inject({ method: 'POST', url: '/api/session', headers: { 'accept-language': 'en-GB' }, payload: { motdepasse: 'drawer of papers' } })).json(), { configure: true, connecte: true, langue_choisie: false });
+  assert.equal((await noms())[0], 'Logement');
+  await s.en('PATCH', '/api/reglages', { langue: 'en' });
+  assert.equal((await s.en('GET', '/api/session')).corps.langue_choisie, true);
+  assert.equal((await s.api('GET', '/api/espaces')).corps[0].nom, 'Default');
   assert.deepEqual(await noms(), ['Housing', 'Health', 'Vehicle', 'Bank', 'Taxes', 'Work', 'Family', 'Purchases', 'Other']);
   assert.equal((await s.api('GET', '/api/reglages')).corps.langue, 'en');
   // Le faux modèle répond un domaine français : il n'existe plus, le document va dans « Other ».
@@ -104,6 +109,7 @@ test('CARTAFOL_LANGUAGE dans .env vaut dès le premier démarrage', async () => 
   const s = await nouveau({ CARTAFOL_LANGUAGE: 'en' });
   assert.equal((await s.api('GET', '/api/domaines')).corps[0].nom, 'Housing');
   assert.equal((await s.api('GET', '/api/documents/9')).corps.erreur, 'Unknown document.', 'sans en-tête, la langue du serveur');
+  assert.equal((await s.api('GET', '/api/session')).corps.langue_choisie, true, 'la question n’est pas posée');
 });
 
 test('Telegram : la langue du compte, puis celle qu’il choisit', async () => {

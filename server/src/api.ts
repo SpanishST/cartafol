@@ -4,7 +4,8 @@ import path from 'node:path';
 import multipart from '@fastify/multipart';
 import statique from '@fastify/static';
 import { dateValide } from '@cartafol/core/harness.ts';
-import { choisirLangue, langue } from '@cartafol/core/shared/i18n.ts';
+import type { Session } from '@cartafol/core/shared/contract.ts';
+import { choisirLangue } from '@cartafol/core/shared/i18n.ts';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -12,7 +13,6 @@ import { depenseDuMois, routesAdmin, type Services } from './api-admin.ts';
 import { routesAppareils } from './api-devices.ts';
 import type { Appareils } from './devices.ts';
 import { racine } from './config.ts';
-import { traduireDepart } from './default-domains.ts';
 import { enClair, enLangue, expliquer, t, type Langue } from './i18n.ts';
 import { DOCUMENT, presenter, Refus, type Ligne } from './operations.ts';
 import { prochaineQuestion } from './questions.ts';
@@ -87,16 +87,14 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   const Mdp = z.string().max(200);
   app.decorateRequest('parJeton', false);
   app.decorateRequest('appareil', null);
-  app.get('/api/session', async (req) => ({ configure: sessions.configure(), connecte: sessions.valide(jetonSession(req)) }));
+  const session = (connecte: boolean): Session => ({ configure: sessions.configure(), connecte, langue_choisie: !!reglages.lire().CARTAFOL_LANGUAGE });
+  app.get('/api/session', async (req) => session(sessions.valide(jetonSession(req))));
   app.post('/api/session', async (req, rep) => {
     const { motdepasse } = valider(z.strictObject({ motdepasse: Mdp }), req.body);
-    const premier = !sessions.configure();
-    poser(req, rep, await (premier ? sessions.creer(motdepasse) : sessions.connecter(motdepasse, req.ip)), sessions.duree);
-    // La première personne à ouvrir Cartafol donne sa langue aux domaines et aux fiches. Cela se change ensuite.
-    if (premier && !reglages.lire().CARTAFOL_LANGUAGE) { reglages.modifier({ CARTAFOL_LANGUAGE: langue() }); traduireDepart(b, langue()); }
-    return { configure: true, connecte: true };
+    poser(req, rep, await (!sessions.configure() ? sessions.creer(motdepasse) : sessions.connecter(motdepasse, req.ip)), sessions.duree);
+    return session(true);
   });
-  app.delete('/api/session', async (req, rep) => { sessions.fermer(jetonSession(req)); poser(req, rep, '', 0); return { configure: sessions.configure(), connecte: false }; });
+  app.delete('/api/session', async (req, rep) => { sessions.fermer(jetonSession(req)); poser(req, rep, '', 0); return session(false); });
   app.patch('/api/compte', async (req, rep) => {
     const p = valider(z.strictObject({ ancien: Mdp, nouveau: Mdp }), req.body);
     poser(req, rep, await sessions.changer(p.ancien, p.nouveau, req.ip), sessions.duree);

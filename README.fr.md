@@ -20,10 +20,10 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 | --- | --- | --- |
 | Idéal pour | Construire et affiner une archive | Se débarrasser de la pile de papiers |
 | Classement | Vos étiquettes, vos types, vos règles | Quelques domaines, choisis par l'IA |
-| Lecture | OCR sur votre serveur | Un modèle de vision, par OpenRouter |
+| Lecture | OCR sur votre serveur | Un modèle de vision, en ligne ou sur votre machine |
 | Votre part | Régler, puis vérifier et affiner | Prendre la photo, lever les rares doutes |
 
-Cette simplicité a un prix : vos pages sont envoyées à un modèle en ligne (voir [Confidentialité](#confidentialité)), chacune coûte un peu, et il y a bien moins de réglages. Si tout doit rester sur votre machine, ou si vous aimez organiser à votre façon, choisissez Paperless-ngx.
+Cette simplicité a un prix : par défaut, vos pages sont envoyées à un modèle en ligne, chacune coûte un peu, et il y a bien moins de réglages. Un [modèle local](#confidentialité) évite les deux premiers points, si votre machine peut le faire tourner. Si vous aimez organiser à votre façon, choisissez Paperless-ngx.
 
 ## Démarrer
 
@@ -31,7 +31,7 @@ Il faut Node.js 24 ou plus, ou [Docker](#avec-docker).
 
 1. Installer : `npm install`
 2. Lancer : `npm start`
-3. Ouvrir http://localhost:8080 et choisir un mot de passe. **Le premier qui ouvre la page le choisit** : faites-le tout de suite.
+3. Ouvrir http://localhost:8080 et choisir un mot de passe. **Le premier qui ouvre la page le choisit** : faites-le tout de suite. Choisir ensuite la langue de rangement : domaines, espace de départ, titres.
 4. Page « Moteur IA » : coller une clé [OpenRouter](https://openrouter.ai/settings/keys), puis « Enregistrer et tester ».
 5. Déposer une photo ou un PDF n'importe où sur la page.
 
@@ -57,7 +57,7 @@ Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
 ## Langues
 
 - **Interface :** chaque navigateur, téléphone et compte Telegram a sa langue. C'est celle de l'appareil, jusqu'à ce qu'on en choisisse une autre : page « Compte » sur le web, « Réglages » dans l'app, `/langue` dans Telegram.
-- **Fiches :** l'IA écrit les titres et les descriptions dans une seule langue, commune à tous. C'est celle de la personne qui a choisi le mot de passe. Elle se change page « Moteur IA », ou avec `CARTAFOL_LANGUAGE` dans `.env`. Les domaines de départ suivent, sauf ceux qui ont été modifiés.
+- **Fiches :** l'IA écrit les titres et les descriptions dans une seule langue, commune à tous. Cartafol la demande juste après le premier mot de passe. Elle se change ensuite page « Moteur IA », ou avec `CARTAFOL_LANGUAGE` dans `.env`, et la question n'est alors pas posée. Les domaines et l'espace de départ suivent, sauf ceux qui ont été modifiés.
 
 Pour ajouter une langue, la déclarer dans `core/src/shared/i18n.ts`, puis suivre les erreurs de `npm run types` : un dictionnaire ou un texte manquant ne compile pas. Les clés sont les textes français.
 
@@ -164,7 +164,12 @@ Les modèles comparés sont dans `bench/models.json`, les domaines dans `bench/d
 
 ## Confidentialité
 
-Les pages, le texte lu et les recherches sont envoyés à OpenRouter et au fournisseur du modèle. Cartafol n'accepte que les fournisseurs déclarés sans conservation des données (`zdr`) et sans collecte (`data_collection: deny`). C'est un filtre d'OpenRouter, pas une garantie technique : écarter les papiers les plus sensibles.
+Les pages, le texte lu et les recherches sont envoyés au service d'IA que vous choisissez. Deux bonnes options :
+
+- **Un modèle local :** rien n'est envoyé à un fournisseur d'IA. Qwen4 35B A3B fonctionne bien pour cette tâche. Page « Moteur IA », saisir l'adresse de votre serveur, qui doit être compatible avec l'API d'OpenAI, accepter les images et respecter un schéma JSON. S'il ne demande pas de clé, saisir un texte quelconque. La recherche par le sens demande aussi un modèle d'embeddings sur le même serveur, d'au moins 1 024 dimensions, par exemple Qwen3 Embedding 8B. Avec Docker, `localhost` désigne le conteneur : saisir l'adresse de la machine.
+- **Un service comme OpenRouter, en ZDR strict (zero data retention, aucune conservation des données) :** dans votre workspace, régler le [guardrail](https://openrouter.ai/workspaces/default/guardrails) par défaut pour imposer le ZDR à tous les groupes de modèles, et choisir « ZDR only » pour refuser aussi la conservation à des fins de sécurité. La règle vaut alors pour toutes les demandes, quelle que soit l'application.
+
+Avec OpenRouter, Cartafol le demande déjà à chaque envoi : il n'accepte que les fournisseurs déclarés sans conservation des données (`zdr`) et sans collecte (`data_collection: deny`). Ce sont des engagements des fournisseurs, pas une garantie technique : pour les papiers les plus sensibles, préférer un modèle local.
 
 Une conversation avec un bot Telegram passe par les serveurs de Telegram, sans chiffrement de bout en bout. Un réglage de la page « Telegram » efface vos photos de la conversation après classement.
 

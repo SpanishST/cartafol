@@ -37,12 +37,17 @@ const etape = async (nom: string, f: () => Promise<unknown>) => { await f(); con
 
 try {
   const papiers = await dessiner(nav), fichier = (n: number) => ({ name: `photo ${n}.jpg`, mimeType: 'image/jpeg', buffer: papiers[n]! });
-  await etape('premier mot de passe : la langue du navigateur vaut aussi pour les domaines', async () => {
+  await etape('premier mot de passe, puis langue des fiches', async () => {
     await p.goto(adresse);
     await p.getByRole('heading', { name: 'Choose a password' }).waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.lang), 'en');
     await inspecter('welcome');
     await p.getByLabel('Password', { exact: true }).fill('drawer of papers'); await p.getByLabel('The same again, to check').fill('drawer of papers');
+    await bouton('Continue').click();
+    await p.getByRole('heading', { name: 'Which language should your documents be filed in?' }).waitFor();
+    assert.ok(await p.getByRole('radio', { name: /^English/ }).isChecked(), 'la langue du navigateur est proposée');
+    await inspecter('records-language');
+    await p.getByRole('radio', { name: /^Français/ }).check(); await p.getByRole('radio', { name: /^English/ }).check();
     await bouton('Get started').click();
     await p.getByText('The key for the model').waitFor();
     await inspecter('empty');

@@ -20,10 +20,10 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 | --- | --- | --- |
 | Best for | Building and fine-tuning an archive | Getting rid of the pile of paper |
 | Filing | Your tags, types and rules | A few categories, chosen by the AI |
-| Reading | OCR on your server | A vision model, through OpenRouter |
+| Reading | OCR on your server | A vision model, online or on your machine |
 | Your part | Set it up, then check and refine | Take the photo, settle the rare doubt |
 
-The price of this simplicity: your pages are sent to an online model (see [Privacy](#privacy)), each one costs a little, and there are far fewer settings. If everything must stay on your own machine, or if you like to organise things your way, choose Paperless-ngx.
+The price of this simplicity: by default your pages are sent to an online model, each one costs a little, and there are far fewer settings. A [local model](#privacy) avoids the first two, if your machine can run it. If you like to organise things your way, choose Paperless-ngx.
 
 ## Getting started
 
@@ -31,7 +31,7 @@ You need Node.js 24 or later, or [Docker](#docker).
 
 1. Install: `npm install`
 2. Start: `npm start`
-3. Open http://localhost:8080 and choose a password. **Whoever opens the page first chooses it**, so do it right away.
+3. Open http://localhost:8080 and choose a password. **Whoever opens the page first chooses it**, so do it right away. Then pick the filing language: categories, starting space, titles.
 4. On the “AI engine” page, paste an [OpenRouter](https://openrouter.ai/settings/keys) key, then “Save and test”.
 5. Drop a photo or a PDF anywhere on the page.
 
@@ -57,7 +57,7 @@ Without a key, uploads are kept and read as soon as you enter one.
 ## Languages
 
 - **Interface:** each browser, phone and Telegram account has its own language. It follows the device until you choose another one: “Account” page on the web, “Settings” in the app, `/language` in Telegram.
-- **Records:** titles and descriptions are written by the AI in a single language, shared by everyone. It is the language of whoever chose the password. Change it on the “AI engine” page, or with `CARTAFOL_LANGUAGE` in `.env`. The starting categories follow, unless you have edited them.
+- **Records:** titles and descriptions are written by the AI in a single language, shared by everyone. Cartafol asks for it right after the first password. Change it later on the “AI engine” page, or with `CARTAFOL_LANGUAGE` in `.env`, in which case the question is not asked. The starting categories and space follow, unless you have edited them.
 
 To add a language, declare it in `core/src/shared/i18n.ts`, then follow the errors reported by `npm run types`: a missing dictionary or text does not compile. The keys are the French texts.
 
@@ -164,7 +164,12 @@ The models compared are in `bench/models.json`, the categories in `bench/domains
 
 ## Privacy
 
-Pages, the text read and searches are sent to OpenRouter and to the model’s provider. Cartafol only accepts providers that declare they retain no data (`zdr`) and collect none (`data_collection: deny`). This is an OpenRouter filter, not a technical guarantee: keep your most sensitive papers out.
+Pages, the text read and searches are sent to the AI service you choose. Two good options:
+
+- **A local model:** nothing is sent to an AI provider. Qwen4 35B A3B works well for this task. On the “AI engine” page, enter the address of your server, which must be compatible with the OpenAI API, accept images and follow a JSON schema. Enter any text as the key if it needs none. Searching by meaning also needs an embedding model on the same server, with at least 1,024 dimensions, such as Qwen3 Embedding 8B. In Docker, `localhost` is the container: use the address of the machine.
+- **A service such as OpenRouter, with strict ZDR (zero data retention):** in your workspace, set the default [guardrail](https://openrouter.ai/workspaces/default/guardrails) to enforce ZDR for all model groups and choose “ZDR only”, so that no safety retention is allowed either. The rule then applies to every request, whatever the application.
+
+With OpenRouter, Cartafol already asks for this on each request: it only accepts providers that declare they retain no data (`zdr`) and collect none (`data_collection: deny`). These are commitments from the providers, not a technical guarantee: for your most sensitive papers, use a local model.
 
 A chat with a Telegram bot goes through Telegram’s servers, without end-to-end encryption. A setting on the “Telegram” page deletes your photos from the chat once they are filed.
 
