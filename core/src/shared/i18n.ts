@@ -9,6 +9,10 @@ import fr from './locales/fr.ts';
 export const LANGUES = {
   fr: { nom: 'Français', locale: 'fr-FR' },
   en: { nom: 'English', locale: 'en-GB' },
+  es: { nom: 'Español', locale: 'es-ES' },
+  gl: { nom: 'Galego', locale: 'gl-ES' },
+  it: { nom: 'Italiano', locale: 'it-IT' },
+  de: { nom: 'Deutsch', locale: 'de-DE' },
 } as const;
 export type Langue = keyof typeof LANGUES;
 export const CODES = Object.keys(LANGUES) as [Langue, ...Langue[]];

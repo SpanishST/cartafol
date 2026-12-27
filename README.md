@@ -10,7 +10,7 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 - **Forget:** without a network, the app keeps the pages and sends them later. Cartafol only asks you something when it has a doubt, such as a date that is hard to read.
 - **Find:** search with your own words. “Broken washing machine” can bring up the warranty, even if the paper never says “broken”.
 
-“Cartafol” means “folder” in Galician. Everything is available in English and French.
+“Cartafol” means “folder” in Galician. Everything is available in English, French, Spanish, Galician, Italian and German.
 
 <a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Buy me a coffee"></a>
 
@@ -63,13 +63,13 @@ Without a key, uploads are kept and read as soon as you enter one.
 
 ### Add a language
 
-Each language is a single file in `core/src/shared/locales`: texts, plurals, number and date formats, starting categories, and what the AI needs to write in it. For Spanish:
+Each language is a single file in `core/src/shared/locales`: texts, plurals, number and date formats, starting categories, and what the AI needs to write in it. For Portuguese:
 
-1. Copy `en.ts` to `es.ts`, translate it, and replace `Anglais` with `Fichier` (twice). The keys are the French texts: leave them as they are.
-2. Add `es` to `LANGUES` in `core/src/shared/i18n.ts`, and to `core/src/shared/translations.ts`.
+1. Copy `en.ts` to `pt.ts`, translate it, and replace `Anglais` with `Fichier` (twice). The keys are the French texts: leave them as they are.
+2. Add `pt` to `LANGUES` in `core/src/shared/i18n.ts`, and to `core/src/shared/translations.ts`.
 3. Run `npm run types` and `npm test`: they check placeholders, tags, plural forms and categories.
 
-The language then appears in the web interface, the app, Telegram and the AI prompts. A partial translation works: missing texts are shown in English. `npm run languages` shows the progress of each language, and `npm run languages -- es` lists what is missing. Regions such as `pt-BR` are supported. Right-to-left languages are not: the screens would need work first.
+The language then appears in the web interface, the app, Telegram and the AI prompts. A partial translation works: missing texts are shown in English. `npm run languages` shows the progress of each language, and `npm run languages -- pt` lists what is missing. Regions such as `pt-BR` are supported. Right-to-left languages are not: the screens would need work first.
 
 ## Android app
 
@@ -201,7 +201,7 @@ Identifiers and comments in the code are in French.
 
 ## Tests
 
-`npm test`, `npm run types`, and `npm run test:web` for journeys in a real browser in both languages (Edge, or `TEST_BROWSER=chrome`). They all use a fake model, without any key or real document.
+`npm test`, `npm run types`, and `npm run test:web` for journeys in a real browser in every language (Edge, or `TEST_BROWSER=chrome`). They all use a fake model, without any key or real document.
 
 For the app: `npm run types` in `mobile`, then, with an Android emulator running, `node build.mjs --emulator` and `node test/emulator.ts cartafol-1.1.0-emulator.apk`.
 

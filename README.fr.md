@@ -10,7 +10,7 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 - **Oublier :** sans réseau, l'app garde les pages et les envoie plus tard. Cartafol ne pose une question qu'en cas de doute, par exemple pour une date difficile à lire.
 - **Retrouver :** la recherche se fait avec vos mots. « Machine à laver en panne » peut faire ressortir la garantie, même si le mot « panne » n'y figure pas.
 
-« Cartafol » veut dire « dossier » en galicien. Tout existe en français et en anglais.
+« Cartafol » veut dire « dossier » en galicien. Tout existe en français, anglais, espagnol, galicien, italien et allemand.
 
 <a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Offrez-moi un café"></a>
 
@@ -63,13 +63,13 @@ Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
 
 ### Ajouter une langue
 
-Chaque langue tient dans un seul fichier de `core/src/shared/locales` : textes, pluriels, formats des nombres et des dates, domaines de départ, et ce qu'il faut à l'IA pour l'écrire. Pour l'espagnol :
+Chaque langue tient dans un seul fichier de `core/src/shared/locales` : textes, pluriels, formats des nombres et des dates, domaines de départ, et ce qu'il faut à l'IA pour l'écrire. Pour le portugais :
 
-1. Copier `en.ts` en `es.ts`, le traduire, et remplacer `Anglais` par `Fichier` (deux fois). Les clés sont les textes français : ne pas y toucher.
-2. Ajouter `es` à `LANGUES` dans `core/src/shared/i18n.ts`, et à `core/src/shared/translations.ts`.
+1. Copier `en.ts` en `pt.ts`, le traduire, et remplacer `Anglais` par `Fichier` (deux fois). Les clés sont les textes français : ne pas y toucher.
+2. Ajouter `pt` à `LANGUES` dans `core/src/shared/i18n.ts`, et à `core/src/shared/translations.ts`.
 3. Lancer `npm run types` et `npm test` : ils contrôlent les trous, les balises, les pluriels et les domaines.
 
-La langue apparaît alors dans l'interface web, l'app, Telegram et les consignes de l'IA. Une traduction partielle marche : ce qui manque s'affiche en anglais. `npm run languages` montre l'avancement de chaque langue, et `npm run languages -- es` ce qui manque. Les régions comme `pt-BR` sont acceptées. Les langues écrites de droite à gauche ne le sont pas encore : il faudrait d'abord adapter les écrans.
+La langue apparaît alors dans l'interface web, l'app, Telegram et les consignes de l'IA. Une traduction partielle marche : ce qui manque s'affiche en anglais. `npm run languages` montre l'avancement de chaque langue, et `npm run languages -- pt` ce qui manque. Les régions comme `pt-BR` sont acceptées. Les langues écrites de droite à gauche ne le sont pas encore : il faudrait d'abord adapter les écrans.
 
 ## App Android
 
@@ -199,7 +199,7 @@ L'app Android garde les cent derniers documents ouverts sur le téléphone. Elle
 
 ## Tests
 
-`npm test`, `npm run types`, et `npm run test:web` pour les parcours dans un vrai navigateur, en français et en anglais (Edge, ou `TEST_BROWSER=chrome`). Tous utilisent un faux modèle, sans clé ni document réel.
+`npm test`, `npm run types`, et `npm run test:web` pour les parcours dans un vrai navigateur, dans toutes les langues (Edge, ou `TEST_BROWSER=chrome`). Tous utilisent un faux modèle, sans clé ni document réel.
 
 Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android démarré, `node build.mjs --emulator` et `node test/emulator.ts cartafol-1.1.0-emulator.apk`.
 

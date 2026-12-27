@@ -62,7 +62,7 @@ test('une langue à trois formes, encore incomplète : l’anglais prend le rela
 });
 
 test('choix de la langue, pluriels, nombres, dates', () => {
-  assert.deepEqual(['fr-CA,en;q=0.8', 'de-DE,fr;q=0.7', 'de', '*', '', undefined, 'fr_FR.UTF-8', 'EN'].map((x) => choisirLangue(x)), ['fr', 'fr', 'en', null, null, null, 'fr', 'en']);
+  assert.deepEqual(['fr-CA,en;q=0.8', 'xx-XX,fr;q=0.7', 'xx', '*', '', undefined, 'fr_FR.UTF-8', 'EN'].map((x) => choisirLangue(x)), ['fr', 'fr', 'en', null, null, null, 'fr', 'en']);
   assert.deepEqual([0, 1, 2].map((n) => traduire('fr', '{n} page|{n} pages', { n })), ['0 page', '1 page', '2 pages']);
   assert.deepEqual([0, 1, 2].map((n) => traduire('en', '{n} page|{n} pages', { n })), ['0 pages', '1 page', '2 pages']);
   assert.equal(traduire('fr', 'Annuler##correction'), 'Annuler');
