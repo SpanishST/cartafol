@@ -1,0 +1,15 @@
+{
+  "name": "@cartafol/bench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "node --use-system-ca --disable-warning=ExperimentalWarning --env-file-if-exists=../.env src/cli.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@cartafol/core": "*",
+    "sqlite-vec": "0.1.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": { "sharp": "^0.35.6" }
+}

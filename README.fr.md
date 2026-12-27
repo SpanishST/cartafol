@@ -1,0 +1,154 @@
+<img src="web/public/icon.svg" width="96" alt="">
+
+# Cartafol
+
+Gestion de documents personnels par IA, à héberger chez soi. « Cartafol » veut dire « dossier » en galicien. [Read in English](README.md)
+
+Le serveur lit, classe, indexe et cherche. On l'utilise dans le navigateur, avec l'app Android, dans Telegram ou par l’API, en français ou en anglais.
+
+## Démarrer
+
+Il faut Node.js 24 ou plus, ou [Docker](#avec-docker).
+
+1. Installer : `npm install`
+2. Lancer : `npm start`
+3. Ouvrir http://localhost:8080 et choisir un mot de passe. **Le premier qui ouvre la page le choisit** : faites-le tout de suite.
+4. Page « Moteur IA » : coller une clé [OpenRouter](https://openrouter.ai/settings/keys), puis « Enregistrer et tester ».
+5. Déposer une photo ou un PDF n'importe où sur la page.
+
+Les images ajoutées ensemble sont lues dans l'ordre de leurs noms, et l'IA sépare les documents. Chaque PDF est lu à part.
+
+Mot de passe oublié : `npm run cli oublier`, serveur lancé, puis recharger la page.
+
+Les réglages peuvent aussi venir d'un fichier `.env`, voir `.env.example`. Ce qui est enregistré dans l'interface l'emporte. Les clés y sont chiffrées avec `data/secret-key` : sauvegardez tout le dossier `data`.
+
+En ligne de commande :
+
+| Commande | Effet |
+| --- | --- |
+| `npm run cli envoyer photo1.jpg photo2.jpg` | Envoie les fichiers ensemble |
+| `npm run cli chercher machine à laver` | Cherche par mots et par sens |
+| `npm run cli voir 3` | Affiche le document 3 : contenu et champs lus |
+
+Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
+
+## Langues
+
+- **Interface :** chaque navigateur, téléphone et compte Telegram a sa langue. C'est celle de l'appareil, jusqu'à ce qu'on en choisisse une autre : page « Compte » sur le web, « Réglages » dans l'app, `/langue` dans Telegram.
+- **Fiches :** l'IA écrit les titres et les descriptions dans une seule langue, commune à tous. C'est celle de la personne qui a choisi le mot de passe. Elle se change page « Moteur IA », ou avec `LANGUE` dans `.env`. Les domaines de départ suivent, sauf ceux qui ont été modifiés.
+
+Pour ajouter une langue, la déclarer dans `core/src/shared/i18n.ts`, puis suivre les erreurs de `npm run types` : un dictionnaire ou un texte manquant ne compile pas. Les clés sont les textes français.
+
+## App Android
+
+1. Compiler l’APK (voir plus bas), le copier sur le téléphone et l’ouvrir. Android demande d'autoriser l'installation depuis cette source.
+2. Dans Cartafol, page « Téléphones », vérifier l'adresse du serveur puis afficher le code.
+3. Viser le code avec l'app. Il sert une seule fois, pendant dix minutes.
+
+Sans code : saisir dans l'app l'adresse du serveur et le mot de passe.
+
+L'app scanne une page ou une pile, envoie, cherche, affiche et corrige. Sans réseau, les pages restent sur le téléphone et partent quand le serveur répond de nouveau. App ouverte, l'envoi reprend aussitôt. App fermée, Android choisit le moment : au mieux un essai par quart d'heure, parfois beaucoup moins selon la marque du téléphone. Les documents déjà ouverts restent lisibles hors ligne.
+
+Le scanner utilise les services Google Play. Au premier scan, Google télécharge son module : il faut Internet cette fois-là. Sans ces services, l'app prend une photo simple.
+
+Un téléphone relié voit tous les documents mais ne change pas les réglages du serveur. S'il est perdu, le retirer dans la page « Téléphones » : l'app efface ses copies dès qu'elle joint le serveur.
+
+### Compiler l'APK
+
+Il faut le JDK 17 et le SDK Android, avec `JAVA_HOME` et `ANDROID_HOME` définis.
+
+```sh
+cd mobile
+npm install
+node build.mjs
+```
+
+Sous Windows, si `ninja` signale un chemin de plus de 260 caractères, remplacer `ninja.exe` dans `cmake/3.22.1/bin` du SDK par la version 1.12 ou plus.
+
+La première compilation crée la clé de signature dans `mobile/signing-key`. **Sauvegardez ce dossier** : sans cette clé, Android refuse les mises à jour, et il faut désinstaller l'app, ce qui efface les pages pas encore envoyées.
+
+Pour publier une nouvelle version, augmenter `version` et `android.versionCode` dans `mobile/app.json`.
+
+## Telegram
+
+1. Dans Telegram, écrire à [@BotFather](https://t.me/BotFather), envoyer `/newbot` et choisir un nom.
+2. Dans Cartafol, page « Telegram », coller le jeton reçu.
+3. Afficher le code et le scanner avec le téléphone. Il sert une seule fois, pendant une heure.
+
+| Dans la conversation | Effet |
+| --- | --- |
+| Envoyer une photo, un album ou un PDF | Range le document et répond avec sa fiche |
+| Écrire quelques mots | Cherche et propose d'ouvrir le PDF |
+| Répondre à un message du bot | Corrige ce document, par exemple « range-le dans Logement » |
+| `/ajouter` | Envoie un long dossier en plusieurs fois |
+| `/derniers`, `/verifier` | Derniers documents, questions en attente |
+| `/langue`, `/aide` | Langue du bot, aide |
+
+Tous les comptes reliés voient tous les documents. La page « Telegram » les liste et permet d'en retirer un.
+
+Si le journal dit « Telegram est injoignable », vérifier la connexion du serveur à Internet et la présence d'un proxy.
+
+Le serveur interroge Telegram : aucun port à ouvrir. Telegram garde les messages 24 heures si le serveur est éteint, et limite les fichiers reçus à 20 Mo.
+
+## Avec Docker
+
+`docker compose up -d --build`, puis ouvrir http://adresse-du-serveur:8080. Aucun fichier à préparer. Tout est dans le volume `data`.
+
+Mot de passe oublié : `docker compose exec cartafol node server/src/cli.ts oublier`. Le jeton d'accès à l'API se lit avec `docker compose exec cartafol cat /data/token.txt`.
+
+Le port 8080 est en HTTP simple : ne l'exposez pas sur Internet sans HTTPS devant.
+
+## Banc d'essai
+
+Facultatif : compare plusieurs modèles sur vos documents.
+
+1. Déposer les documents dans `bench/data/documents` :
+   - un PDF ou une image par document, ou un dossier par document de plusieurs pages ;
+   - pour comparer avec Telegram, un sous-dossier `telegram` contenant les mêmes pages reçues par Telegram.
+2. Lancer, dans l'ordre :
+
+| Commande | Effet |
+| --- | --- |
+| `npm run bench -- verifier` | Contrôle les fichiers, sans rien envoyer |
+| `npm run bench -- lire` | Fait lire chaque document par chaque modèle. Relancer reprend sans repayer |
+| `npm run bench -- attendus` | Préremplit `bench/data/expected.json` avec les valeurs lues |
+| `npm run bench -- recherche` | Joue les recherches de `bench/data/searches.json` |
+| `npm run bench -- rapport` | Compare les modèles et écrit `bench/results/report.md` |
+
+Après `attendus`, comparer chaque document avec le papier, corriger, puis passer `verifie` à `true`. Seuls les documents vérifiés sont notés.
+
+`searches.json` contient une vingtaine de recherches et le document attendu, soit le nom du fichier sans extension ou celui du dossier :
+
+```json
+[{ "requete": "machine à laver en panne", "document": "garantie-lave-linge" }]
+```
+
+Formats acceptés : JPEG, PNG, WebP et PDF. Le HEIC doit être converti.
+
+Les modèles comparés sont dans `bench/models.json`, les domaines dans `bench/domains.json`.
+
+## Confidentialité
+
+Les pages, le texte lu et les recherches sont envoyés à OpenRouter et au fournisseur du modèle. Cartafol n'accepte que les fournisseurs déclarés sans conservation des données (`zdr`) et sans collecte (`data_collection: deny`). C'est un filtre d'OpenRouter, pas une garantie technique : écarter les papiers les plus sensibles.
+
+Une conversation avec un bot Telegram passe par les serveurs de Telegram, sans chiffrement de bout en bout. Un réglage de la page « Telegram » efface vos photos de la conversation après classement.
+
+L'app Android garde les cent derniers documents ouverts sur le téléphone. Elle accepte les adresses en HTTP, qui ne sont pas chiffrées : à réserver au réseau de la maison. Le scanner de Google traite les images sur le téléphone, mais envoie à Google des statistiques d'usage.
+
+`.env`, `data`, `bench/data`, `bench/results` et `mobile/signing-key` sont exclus de Git.
+
+## Organisation
+
+| Dossier | Contenu |
+| --- | --- |
+| `core` | Lecture, classement et recherche, et ce que partagent le serveur, le web et l'app |
+| `server` | API, base, file de tâches, bot Telegram, ligne de commande |
+| `web` | Interface web |
+| `mobile` | App Android (Expo), installée à part |
+| `bench` | Banc d'essai des modèles |
+
+## Tests
+
+`npm test`, `npm run types`, et `npm run test:web` pour les parcours dans un vrai navigateur, en français et en anglais (Edge, ou `NAVIGATEUR=chrome`). Tous utilisent un faux modèle, sans clé ni document réel.
+
+Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android démarré, `node build.mjs --emulator` et `node test/emulator.ts cartafol-1.1.0-emulator.apk`.

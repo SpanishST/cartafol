@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Cartafol",
+    "slug": "cartafol",
+    "version": "1.1.0",
+    "scheme": "cartafol",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "ios": { "bundleIdentifier": "fr.cartafol.app" },
+    "android": {
+      "package": "fr.cartafol.app",
+      "versionCode": 2,
+      "allowBackup": false,
+      "adaptiveIcon": { "foregroundImage": "./assets/icon-foreground.png", "monochromeImage": "./assets/icon-monochrome.png", "backgroundColor": "#2438B8" },
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]
+    },
+    "locales": {
+      "fr": { "ios": { "NSCameraUsageDescription": "Cartafol lit le code de liaison et photographie vos documents.", "NSPhotoLibraryUsageDescription": "Cartafol ajoute à vos documents les photos que vous choisissez." } }
+    },
+    "plugins": [
+      "expo-router",
+      ["expo-splash-screen", { "backgroundColor": "#EEF1F0", "image": "./assets/splash.png", "imageWidth": 96 }],
+      ["expo-font", { "fonts": [
+        "node_modules/@expo-google-fonts/bricolage-grotesque/600SemiBold/BricolageGrotesque_600SemiBold.ttf",
+        "node_modules/@expo-google-fonts/bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf",
+        "node_modules/@expo-google-fonts/instrument-sans/400Regular/InstrumentSans_400Regular.ttf",
+        "node_modules/@expo-google-fonts/instrument-sans/500Medium/InstrumentSans_500Medium.ttf",
+        "node_modules/@expo-google-fonts/instrument-sans/600SemiBold/InstrumentSans_600SemiBold.ttf"
+      ] }],
+      ["expo-camera", { "cameraPermission": "Cartafol reads the linking code and photographs your documents.", "recordAudioAndroid": false }],
+      ["expo-image-picker", { "cameraPermission": "Cartafol reads the linking code and photographs your documents.", "photosPermission": "Cartafol adds the photos you choose to your documents.", "microphonePermission": false }],
+      ["react-native-document-scanner-plugin", { "cameraPermission": "Cartafol reads the linking code and photographs your documents." }],
+      "expo-secure-store",
+      "expo-background-task",
+      "./plugins/network.cjs"
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

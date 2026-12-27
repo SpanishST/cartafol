@@ -1,0 +1,7 @@
+node_modules/
+.env
+# Papiers personnels et ce qui en est tiré : jamais dans Git
+bench/data/
+bench/results/
+data/
+dist/

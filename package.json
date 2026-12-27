@@ -1,0 +1,28 @@
+{
+  "name": "cartafol",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "core",
+    "server",
+    "web",
+    "bench"
+  ],
+  "scripts": {
+    "build": "vite build web --logLevel warn",
+    "start": "npm run --silent build && node --use-system-ca --disable-warning=ExperimentalWarning server/src/index.ts",
+    "cli": "node server/src/cli.ts",
+    "bench": "npm run --silent bench -w bench --",
+    "test": "node --disable-warning=ExperimentalWarning --test \"*/test/*.test.ts\"",
+    "types": "tsc --noEmit && tsc --noEmit -p web",
+    "test:web": "npm run --silent build && node --disable-warning=ExperimentalWarning web/test/journey.ts && node --disable-warning=ExperimentalWarning web/test/english.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.6",
+    "typescript": "^7.1.2"
+  }
+}

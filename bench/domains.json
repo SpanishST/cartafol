@@ -1,0 +1,11 @@
+[
+  { "nom": "Logement", "description": "Bail, énergie, eau, assurance habitation" },
+  { "nom": "Santé", "description": "Ordonnances, remboursements, analyses" },
+  { "nom": "Véhicule", "description": "Entretien, assurance auto, carte grise" },
+  { "nom": "Banque", "description": "Relevés, crédits, épargne" },
+  { "nom": "Impôts", "description": "Avis, déclarations, taxes" },
+  { "nom": "Travail", "description": "Contrats, bulletins de paie" },
+  { "nom": "Famille", "description": "État civil, école, garde" },
+  { "nom": "Achats", "description": "Factures d'achat, garanties, notices" },
+  { "nom": "Autre", "description": "Ce qui n'entre nulle part ailleurs" }
+]

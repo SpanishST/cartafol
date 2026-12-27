@@ -1,0 +1,142 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { classer, extraire } from '@cartafol/core/harness.ts';
+import { MoteurIndisponible, ReponseInvalide, type Moteur } from '@cartafol/core/engine.ts';
+import { question } from '@cartafol/core/search.ts';
+import { choisirPour, type Resume } from '@cartafol/core/sorting.ts';
+import { messageDErreur } from '@cartafol/core/shared/i18n.ts';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { Numero, valider } from './api.ts';
+import type { Base } from './database.ts';
+import { renommerDomaine, traduireDomaines } from './default-domains.ts';
+import { domaineParNom } from './documents.ts';
+import { enClair, t } from './i18n.ts';
+import { dessiner } from './link.ts';
+import { Refus, type Operations } from './operations.ts';
+import { chercherParSens } from './search.ts';
+import type { GestionReglages } from './settings.ts';
+import type { File } from './tasks.ts';
+import type { Telegram } from './telegram.ts';
+
+export type Services = { b: Base; moteur: Moteur; file: File; ops: Operations; reglages: GestionReglages; telegram: () => Telegram | null; changerTelegram: () => Promise<void>; accorderIndex: (forcer?: boolean) => void };
+export const depenseDuMois = (b: Base) => b.un<{ s: number }>('SELECT coalesce(sum(cout), 0) s FROM appel WHERE fait_le >= ?', new Date().toISOString().slice(0, 7))!.s;
+
+const JETON_BOT = /^\d+:[\w-]{30,}$/;
+
+export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglages, telegram, changerTelegram, accorderIndex }: Services) => {
+  // --- Domaines
+  const Domaine = z.strictObject({ nom: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
+  const domaines = () => b.tous("SELECT o.id, o.nom, o.description, o.protege, (SELECT count(*) FROM document WHERE domaine_id = o.id AND etat <> 'en_cours') documents FROM domaine o ORDER BY o.ordre, o.id");
+  const unique = (nom: string, sauf = 0) => { const d = domaineParNom(b, nom); if (d && d.id !== sauf) throw new Refus(409, 'Le domaine « {nom} » existe déjà.', { nom }); };
+  const existe = (id: number) => { const d = b.un<{ protege: number; nom: string; description: string }>('SELECT protege, nom, description FROM domaine WHERE id = ?', id); if (!d) throw new Refus(404, 'Domaine inconnu.'); return d; };
+  app.get('/api/domaines', async () => domaines());
+  app.post('/api/domaines', async (req, rep) => {
+    const { documents, ...d } = valider(Domaine.extend({ documents: z.array(z.int()).default([]) }), req.body);
+    unique(d.nom);
+    b.faire('INSERT INTO domaine (nom, description, ordre) SELECT ?, ?, coalesce(max(ordre), 0) + 1 FROM domaine WHERE protege = 0', d.nom, d.description);
+    // Un document supprimé ou relu entre-temps ne bloque pas les autres.
+    for (const id of documents) try { ops.corriger(id, { domaine: d.nom }); } catch (e) { if (!(e instanceof Refus)) throw e; }
+    rep.code(201);
+    return domaines();
+  });
+  /** Documents déjà rangés ailleurs qui iraient mieux dans le domaine décrit. Rien n'est déplacé. */
+  app.post('/api/domaines/candidats', async (req) => {
+    const d = valider(Domaine, req.body);
+    const ids = await chercherParSens(b, moteur, question(`${d.nom} : ${d.description}`), 20);
+    const resumes = ids.map((id) => { const { titre, description, emetteur, domaine } = ops.document(id); return { id, titre, description, emetteur, domaine } satisfies Resume; });
+    const choisis = await choisirPour(moteur, d, resumes);
+    return choisis.map((id) => { const { titre, emetteur, domaine, premiere_page } = ops.document(id); return { id, titre, emetteur, domaine, premiere_page }; });
+  });
+  app.patch('/api/domaines/:id', async (req) => {
+    const { id } = valider(Numero, req.params), d = valider(Domaine.partial(), req.body);
+    const avant = existe(id), { protege } = avant;
+    if (d.nom !== undefined) { if (protege && domaineParNom(b, d.nom)?.id !== id) throw new Refus(409, 'Ce domaine ne peut pas être renommé.'); unique(d.nom, id); }
+    b.transaction(() => renommerDomaine(b, id, d.nom ?? avant.nom, d.description ?? avant.description));
+    return domaines();
+  });
+  app.delete('/api/domaines/:id', async (req) => {
+    const { id } = valider(Numero, req.params), { remplacement } = valider(z.object({ remplacement: z.string() }), req.query);
+    if (existe(id).protege) throw new Refus(409, 'Ce domaine ne peut pas être supprimé.');
+    const cible = ops.idDomaine(remplacement);
+    if (cible === id) throw new Refus(400, 'Choisissez un autre domaine de remplacement.');
+    b.transaction(() => { b.faire('UPDATE document SET domaine_id = ? WHERE domaine_id = ?', cible, id); b.faire('DELETE FROM domaine WHERE id = ?', id); });
+    return domaines();
+  });
+
+  // --- Moteur IA
+  const voir = () => {
+    const c = reglages.lire(), i = b.un<{ total: number; faits: number }>('SELECT count(*) total, coalesce(sum(indexe), 0) faits FROM passage')!;
+    return { langue: c.LANGUE ?? 'fr' as const, url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, modele: c.MODELE, modele_texte: c.MODELE_TEXTE, raisonnement: c.RAISONNEMENT, modele_recherche: c.MODELE_RECHERCHE, plafond: c.BUDGET_MENSUEL, depense: depenseDuMois(b), index: i, a_ressaisir: reglages.illisibles() };
+  };
+  app.get('/api/reglages', async () => voir());
+  app.patch('/api/reglages', async (req) => {
+    const modele = z.string().trim().min(1, 'indiquez un modèle').max(200);
+    const p = valider(z.strictObject({
+      langue: z.enum(['fr', 'en']).optional(),
+      url: z.url({ protocol: /^https?$/, error: 'adresse invalide' }).transform((u) => u.replace(/\/+$/, '')).optional(), cle: z.string().trim().min(1).max(500).optional(), modele: modele.optional(), modele_texte: z.string().trim().max(200).optional(),
+      raisonnement: z.enum(['none', 'low', 'medium', 'high']).optional(), modele_recherche: modele.optional(), plafond: z.number().nonnegative().max(10_000).optional(),
+    }), req.body);
+    // Ne jamais envoyer une clé enregistrée à une nouvelle adresse sans qu'elle soit ressaisie.
+    if (p.url !== undefined && p.url !== reglages.lire().OPENROUTER_URL && !p.cle && reglages.lire().OPENROUTER_API_KEY) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
+    reglages.modifier({ LANGUE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODELE: p.modele, MODELE_TEXTE: p.modele_texte, RAISONNEMENT: p.raisonnement, MODELE_RECHERCHE: p.modele_recherche, BUDGET_MENSUEL: p.plafond });
+    if (p.langue) traduireDomaines(b, p.langue);
+    accorderIndex();
+    file.reprendre();
+    return voir();
+  });
+  app.post('/api/reglages/index', async () => { accorderIndex(true); file.reprendre(); return voir(); });
+  /** Lit la facture d'exemple avec les réglages enregistrés, sans rien garder. */
+  app.post('/api/reglages/tester', async () => {
+    const debut = performance.now(), avant = depenseDuMois(b), langueFiches = reglages.lire().LANGUE ?? 'fr';
+    try {
+      const { pages } = await extraire(moteur, [fs.readFileSync(path.join(import.meta.dirname, 'sample.jpg'))], null, langueFiches);
+      const { valeur } = await classer(moteur, pages.map((p) => p.contenu), b.tous<{ nom: string; description: string }>('SELECT nom, description FROM domaine ORDER BY ordre, id'), [], langueFiches);
+      const lecture = { ok: true as const, titre: valeur.titre, domaine: valeur.domaine, montant_lu: valeur.champs.some((c) => c.valeur === '84.20' && !c.probleme), date_lue: valeur.date === '2026-03-18', secondes: (performance.now() - debut) / 1000, cout: depenseDuMois(b) - avant };
+      const recherche = await moteur.vectoriser(['essai']).then(() => null, (e: Error) => enClair(e));
+      return { ...lecture, erreur_recherche: recherche };
+    } catch (e) {
+      if (e instanceof Error) return { ok: false as const, erreur: e instanceof ReponseInvalide ? t('Le modèle ne respecte pas le format demandé. {detail}', { detail: messageDErreur(e) }) : e instanceof MoteurIndisponible ? enClair(e) : t('Le service a refusé la demande. {detail}', { detail: messageDErreur(e) }) };
+      throw e;
+    }
+  });
+  /** Modèles capables de lire des images, pour aider à la saisie. */
+  app.get('/api/reglages/modeles', async () => {
+    try {
+      const r = await fetch(`${reglages.lire().OPENROUTER_URL}/models`, { signal: AbortSignal.timeout(8000) });
+      const { data } = await r.json() as { data: { id: string; architecture?: { input_modalities?: string[] } }[] };
+      return data.filter((m) => m.architecture?.input_modalities?.includes('image') ?? true).map((m) => m.id).sort();
+    } catch { return []; }
+  });
+
+  // --- Telegram
+  const comptes = () => b.tous<{ id: number; nom: string; relie_le: string }>('SELECT chat_id id, nom, relie_le FROM telegram_compte ORDER BY relie_le');
+  const etatTelegram = () => { const t = telegram(); return { actif: !!t, ...(t?.etat() ?? { etat: 'arrete' as const, bot: null }), comptes: comptes(), effacer: reglages.lire().TELEGRAM_EFFACER === 'oui' }; };
+  app.get('/api/telegram', async () => etatTelegram());
+  app.patch('/api/telegram', async (req) => { const { effacer } = valider(z.strictObject({ effacer: z.boolean() }), req.body); reglages.modifier({ TELEGRAM_EFFACER: effacer ? 'oui' : 'non' }); return etatTelegram(); });
+  app.put('/api/telegram/jeton', async (req) => {
+    const { jeton } = valider(z.strictObject({ jeton: z.string().trim() }), req.body), c = reglages.lire();
+    if (jeton && !JETON_BOT.test(jeton)) throw new Refus(400, 'Ce n’est pas un jeton de bot. Il ressemble à 123456:ABC-DEF…');
+    if (jeton.split(':')[0] !== (c.TELEGRAM_JETON ?? '').split(':')[0] && b.un('SELECT 1 FROM telegram_page')) throw new Refus(409, 'Des photos reçues par Telegram attendent encore « Terminé ». Finissez ou annulez ce dossier avant de changer de bot.');
+    if (jeton) {
+      const r = await fetch(`${c.TELEGRAM_URL}/bot${jeton}/getMe`, { signal: AbortSignal.timeout(10_000) }).catch(() => { throw new Refus(502, 'Telegram est injoignable depuis ce serveur.'); });
+      if (r.status === 401 || r.status === 404) throw new Refus(400, 'Telegram ne reconnaît pas ce jeton.');
+      if (!r.ok) throw new Refus(400, 'Telegram a répondu par une erreur {code}.', { code: r.status });
+    }
+    reglages.modifier({ TELEGRAM_JETON: jeton });
+    await changerTelegram();
+    return etatTelegram();
+  });
+  app.post('/api/telegram/lien', async () => {
+    const t = telegram();
+    if (!t) throw new Refus(409, 'Aucun bot n’est réglé : collez d’abord son jeton, page Telegram.');
+    const l = t.lien();
+    return { ...l, qr: await dessiner(l.lien) };
+  });
+  app.delete('/api/telegram/comptes/:id', async (req) => {
+    const { id } = valider(Numero, req.params), t = telegram();
+    if (!b.un('SELECT 1 FROM telegram_compte WHERE chat_id = ?', id)) throw new Refus(404, 'Compte inconnu.');
+    if (t) await t.delier(id); else b.faire('DELETE FROM telegram_compte WHERE chat_id = ?', id);
+    return comptes();
+  });
+};
