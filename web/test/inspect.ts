@@ -9,6 +9,7 @@ export const creerInspecteur = (x: Page, defauts: string[], captures?: string) =
   for (const [largeur, hauteur] of [[1440, 960], [390, 844]] as const) {
     await x.setViewportSize({ width: largeur, height: hauteur });
     await x.waitForTimeout(250);
+    if (!(await x.locator('.marque').filter({ visible: true }).count())) defauts.push(`${nom} ${largeur}px : logo absent`);
     const deborde = await x.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (deborde > 0) defauts.push(`${nom} ${largeur}px : déborde de ${deborde}px`);
     if (!(await x.evaluate(() => 'axe' in window))) await x.evaluate(fs.readFileSync(axe, 'utf8'));
