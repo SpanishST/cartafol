@@ -12,6 +12,8 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 
 « Cartafol » veut dire « dossier » en galicien. Tout existe en français et en anglais.
 
+<a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Offrez-moi un café"></a>
+
 ### Quelle différence avec Paperless-ngx ?
 
 [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) est une archive complète, que l'on façonne à son goût : étiquettes, correspondants, types de documents, champs personnalisés, règles automatiques. Cartafol fait le choix inverse : le moins de décisions possible.

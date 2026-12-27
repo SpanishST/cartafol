@@ -12,6 +12,8 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 
 “Cartafol” means “folder” in Galician. Everything is available in English and French.
 
+<a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Buy me a coffee"></a>
+
 ### How is it different from Paperless-ngx?
 
 [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) is a complete archive that you shape to your needs, with tags, correspondents, document types, custom fields and workflows. Cartafol makes the opposite choice: as few decisions as possible.
