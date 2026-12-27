@@ -12,7 +12,7 @@ COPY core/src/shared core/src/shared
 RUN npm run build
 
 FROM node:24-slim
-ENV NODE_ENV=production CARTAFOL_DONNEES=/data HOTE=0.0.0.0 PORT=8080
+ENV NODE_ENV=production CARTAFOL_DATA=/data CARTAFOL_HOST=0.0.0.0 PORT=8080
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY core/package.json core/

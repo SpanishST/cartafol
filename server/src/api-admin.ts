@@ -67,7 +67,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
   // --- Moteur IA
   const voir = () => {
     const c = reglages.lire(), i = b.un<{ total: number; faits: number }>('SELECT count(*) total, coalesce(sum(indexe), 0) faits FROM passage')!;
-    return { langue: c.LANGUE ?? 'fr' as const, url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, modele: c.MODELE, modele_texte: c.MODELE_TEXTE, raisonnement: c.RAISONNEMENT, modele_recherche: c.MODELE_RECHERCHE, plafond: c.BUDGET_MENSUEL, depense: depenseDuMois(b), index: i, a_ressaisir: reglages.illisibles() };
+    return { langue: c.CARTAFOL_LANGUAGE ?? 'fr' as const, url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, modele: c.MODEL, modele_texte: c.TEXT_MODEL, raisonnement: c.REASONING, modele_recherche: c.SEARCH_MODEL, plafond: c.MONTHLY_BUDGET, depense: depenseDuMois(b), index: i, a_ressaisir: reglages.illisibles() };
   };
   app.get('/api/reglages', async () => voir());
   app.patch('/api/reglages', async (req) => {
@@ -79,7 +79,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
     }), req.body);
     // Ne jamais envoyer une clé enregistrée à une nouvelle adresse sans qu'elle soit ressaisie.
     if (p.url !== undefined && p.url !== reglages.lire().OPENROUTER_URL && !p.cle && reglages.lire().OPENROUTER_API_KEY) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
-    reglages.modifier({ LANGUE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODELE: p.modele, MODELE_TEXTE: p.modele_texte, RAISONNEMENT: p.raisonnement, MODELE_RECHERCHE: p.modele_recherche, BUDGET_MENSUEL: p.plafond });
+    reglages.modifier({ CARTAFOL_LANGUAGE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODEL: p.modele, TEXT_MODEL: p.modele_texte, REASONING: p.raisonnement, SEARCH_MODEL: p.modele_recherche, MONTHLY_BUDGET: p.plafond });
     if (p.langue) traduireDomaines(b, p.langue);
     accorderIndex();
     file.reprendre();
@@ -88,7 +88,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
   app.post('/api/reglages/index', async () => { accorderIndex(true); file.reprendre(); return voir(); });
   /** Lit la facture d'exemple avec les réglages enregistrés, sans rien garder. */
   app.post('/api/reglages/tester', async () => {
-    const debut = performance.now(), avant = depenseDuMois(b), langueFiches = reglages.lire().LANGUE ?? 'fr';
+    const debut = performance.now(), avant = depenseDuMois(b), langueFiches = reglages.lire().CARTAFOL_LANGUAGE ?? 'fr';
     try {
       const { pages } = await extraire(moteur, [fs.readFileSync(path.join(import.meta.dirname, 'sample.jpg'))], null, langueFiches);
       const { valeur } = await classer(moteur, pages.map((p) => p.contenu), b.tous<{ nom: string; description: string }>('SELECT nom, description FROM domaine ORDER BY ordre, id'), [], langueFiches);
@@ -111,19 +111,19 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
 
   // --- Telegram
   const comptes = () => b.tous<{ id: number; nom: string; relie_le: string }>('SELECT chat_id id, nom, relie_le FROM telegram_compte ORDER BY relie_le');
-  const etatTelegram = () => { const t = telegram(); return { actif: !!t, ...(t?.etat() ?? { etat: 'arrete' as const, bot: null }), comptes: comptes(), effacer: reglages.lire().TELEGRAM_EFFACER === 'oui' }; };
+  const etatTelegram = () => { const t = telegram(); return { actif: !!t, ...(t?.etat() ?? { etat: 'arrete' as const, bot: null }), comptes: comptes(), effacer: reglages.lire().TELEGRAM_DELETE_PHOTOS === 'yes' }; };
   app.get('/api/telegram', async () => etatTelegram());
-  app.patch('/api/telegram', async (req) => { const { effacer } = valider(z.strictObject({ effacer: z.boolean() }), req.body); reglages.modifier({ TELEGRAM_EFFACER: effacer ? 'oui' : 'non' }); return etatTelegram(); });
+  app.patch('/api/telegram', async (req) => { const { effacer } = valider(z.strictObject({ effacer: z.boolean() }), req.body); reglages.modifier({ TELEGRAM_DELETE_PHOTOS: effacer ? 'yes' : 'no' }); return etatTelegram(); });
   app.put('/api/telegram/jeton', async (req) => {
     const { jeton } = valider(z.strictObject({ jeton: z.string().trim() }), req.body), c = reglages.lire();
     if (jeton && !JETON_BOT.test(jeton)) throw new Refus(400, 'Ce n’est pas un jeton de bot. Il ressemble à 123456:ABC-DEF…');
-    if (jeton.split(':')[0] !== (c.TELEGRAM_JETON ?? '').split(':')[0] && b.un('SELECT 1 FROM telegram_page')) throw new Refus(409, 'Des photos reçues par Telegram attendent encore « Terminé ». Finissez ou annulez ce dossier avant de changer de bot.');
+    if (jeton.split(':')[0] !== (c.TELEGRAM_TOKEN ?? '').split(':')[0] && b.un('SELECT 1 FROM telegram_page')) throw new Refus(409, 'Des photos reçues par Telegram attendent encore « Terminé ». Finissez ou annulez ce dossier avant de changer de bot.');
     if (jeton) {
       const r = await fetch(`${c.TELEGRAM_URL}/bot${jeton}/getMe`, { signal: AbortSignal.timeout(10_000) }).catch(() => { throw new Refus(502, 'Telegram est injoignable depuis ce serveur.'); });
       if (r.status === 401 || r.status === 404) throw new Refus(400, 'Telegram ne reconnaît pas ce jeton.');
       if (!r.ok) throw new Refus(400, 'Telegram a répondu par une erreur {code}.', { code: r.status });
     }
-    reglages.modifier({ TELEGRAM_JETON: jeton });
+    reglages.modifier({ TELEGRAM_TOKEN: jeton });
     await changerTelegram();
     return etatTelegram();
   });

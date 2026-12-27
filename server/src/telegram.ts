@@ -26,9 +26,9 @@ const aide = () => t('Envoyez-moi une photo, un album ou un PDF, je le range.\nP
 type Lot = { chat_id: number; envoi_id: string; mode: 'auto' | 'dossier'; statut: number | null };
 type Suivi = { envoi_id: string; chat_id: number; messages: string; compressee: number; statut: number | null; attente: string | null };
 
-export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; file: File; ops: Operations; config: Config & { TELEGRAM_JETON: string }; effacer: () => boolean; langue: () => Langue; journal: Journal }) => {
+export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; file: File; ops: Operations; config: Config & { TELEGRAM_TOKEN: string }; effacer: () => boolean; langue: () => Langue; journal: Journal }) => {
   const { b, stockage, moteur, file, ops, config, journal } = c;
-  const bot = new Bot(config.TELEGRAM_JETON, { client: { apiRoot: config.TELEGRAM_URL } });
+  const bot = new Bot(config.TELEGRAM_TOKEN, { client: { apiRoot: config.TELEGRAM_URL } });
   let arrete = false;
   const langueDe = (chat: number): Langue => { const l = b.un<{ langue: string | null }>('SELECT langue FROM telegram_compte WHERE chat_id = ?', chat)?.langue; return estLangue(l) ? l : c.langue(); };
   /** Dans la langue de cette conversation. */
@@ -155,7 +155,7 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     stopper(chat);
     const lot = lotDe(chat);
     if (!lot || arrete) return;
-    minuteries.set(chat, setTimeout(() => { minuteries.delete(chat); enFond(() => (lot.mode === 'dossier' ? compter(chat) : lancer(chat)), chat); }, (lot.mode === 'dossier' ? Math.min(1, config.TELEGRAM_ATTENTE) : config.TELEGRAM_ATTENTE) * 1000));
+    minuteries.set(chat, setTimeout(() => { minuteries.delete(chat); enFond(() => (lot.mode === 'dossier' ? compter(chat) : lancer(chat)), chat); }, (lot.mode === 'dossier' ? Math.min(1, config.TELEGRAM_WAIT_SECONDS) : config.TELEGRAM_WAIT_SECONDS) * 1000));
   };
 
   const lancements = new Set<number>();
@@ -202,7 +202,7 @@ export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; 
     for (let essai = 1; ; essai++) {
       try {
         const { file_path } = await bot.api.getFile(fichier);
-        const r = await fetch(`${config.TELEGRAM_URL}/file/bot${config.TELEGRAM_JETON}/${file_path}`, { signal: AbortSignal.timeout(60_000) });
+        const r = await fetch(`${config.TELEGRAM_URL}/file/bot${config.TELEGRAM_TOKEN}/${file_path}`, { signal: AbortSignal.timeout(60_000) });
         if (!r.ok) throw new Error(`téléchargement refusé, code ${r.status}`);
         return Buffer.from(await r.arrayBuffer());
       } catch (e) { if (essai === 3 || arrete) throw e; await attendre(1000 * essai); }

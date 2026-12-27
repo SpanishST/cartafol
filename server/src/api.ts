@@ -36,7 +36,7 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
 
   // Lire le corps d'une demande fait perdre le contexte : la langue est posée au début, puis de nouveau avant la route.
   app.decorateRequest('langue', 'fr');
-  app.addHook('onRequest', (req, _rep, suite) => { req.langue = choisirLangue(req.headers['accept-language']) ?? reglages.lire().LANGUE ?? 'fr'; enLangue(req.langue, suite); });
+  app.addHook('onRequest', (req, _rep, suite) => { req.langue = choisirLangue(req.headers['accept-language']) ?? reglages.lire().CARTAFOL_LANGUAGE ?? 'fr'; enLangue(req.langue, suite); });
   app.addHook('preValidation', (req, _rep, suite) => enLangue(req.langue, suite));
 
   const empreinte = (t: string) => createHash('sha256').update(t).digest();
@@ -91,7 +91,7 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
     const premier = !sessions.configure();
     poser(req, rep, await (premier ? sessions.creer(motdepasse) : sessions.connecter(motdepasse, req.ip)), sessions.duree);
     // La première personne à ouvrir Cartafol donne sa langue aux domaines et aux fiches. Cela se change ensuite.
-    if (premier && !reglages.lire().LANGUE) { reglages.modifier({ LANGUE: langue() }); traduireDomaines(b, langue()); }
+    if (premier && !reglages.lire().CARTAFOL_LANGUAGE) { reglages.modifier({ CARTAFOL_LANGUAGE: langue() }); traduireDomaines(b, langue()); }
     return { configure: true, connecte: true };
   });
   app.delete('/api/session', async (req, rep) => { sessions.fermer(jetonSession(req)); poser(req, rep, '', 0); return { configure: sessions.configure(), connecte: false }; });
@@ -110,7 +110,7 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
     documents: b.un<{ n: number }>('SELECT count(*) n FROM document')!.n,
     a_verifier: b.un<{ n: number }>("SELECT count(*) n FROM document WHERE etat = 'a_verifier'")!.n,
     taches: b.tous<{ erreur: string | null }>('SELECT type, cible, etat, essais, attentes, erreur FROM tache ORDER BY id LIMIT 50').map((x) => ({ ...x, erreur: x.erreur && enClair(x.erreur) })),
-    depense_du_mois: depenseDuMois(b), plafond: reglages.lire().BUDGET_MENSUEL, modele: reglages.lire().MODELE, cle_presente: !!reglages.lire().OPENROUTER_API_KEY,
+    depense_du_mois: depenseDuMois(b), plafond: reglages.lire().MONTHLY_BUDGET, modele: reglages.lire().MODEL, cle_presente: !!reglages.lire().OPENROUTER_API_KEY,
   }));
 
   app.post('/api/envois', async (req, rep) => {

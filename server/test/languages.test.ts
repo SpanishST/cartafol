@@ -100,8 +100,8 @@ test('la première personne donne sa langue aux domaines et aux fiches', async (
   assert.equal((await s.api('PATCH', `/api/domaines/${autre[8].id}`, { nom: 'Divers' })).code, 409);
 });
 
-test('LANGUE dans .env vaut dès le premier démarrage', async () => {
-  const s = await nouveau({ LANGUE: 'en' });
+test('CARTAFOL_LANGUAGE dans .env vaut dès le premier démarrage', async () => {
+  const s = await nouveau({ CARTAFOL_LANGUAGE: 'en' });
   assert.equal((await s.api('GET', '/api/domaines')).corps[0].nom, 'Housing');
   assert.equal((await s.api('GET', '/api/documents/9')).corps.erreur, 'Unknown document.', 'sans en-tête, la langue du serveur');
 });

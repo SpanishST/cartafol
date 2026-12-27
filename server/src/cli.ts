@@ -17,8 +17,8 @@ const principal = async () => {
   const config = lireConfig();
   const base = `http://127.0.0.1:${config.PORT}`;
   const jeton = () => {
-    if (config.CARTAFOL_JETON) return config.CARTAFOL_JETON;
-    try { return fs.readFileSync(path.join(config.CARTAFOL_DONNEES, 'token.txt'), 'utf8').trim(); } catch { throw new Error(t('Jeton introuvable : lancez d’abord « npm start ».')); }
+    if (config.CARTAFOL_TOKEN) return config.CARTAFOL_TOKEN;
+    try { return fs.readFileSync(path.join(config.CARTAFOL_DATA, 'token.txt'), 'utf8').trim(); } catch { throw new Error(t('Jeton introuvable : lancez d’abord « npm start ».')); }
   };
   const api = async <T>(url: string, init: RequestInit = {}): Promise<T> => {
     const r = await fetch(base + url, { ...init, headers: { Authorization: `Bearer ${jeton()}`, 'Accept-Language': langue() } }).catch(() => { throw new Error(t('Le serveur ne répond pas sur {adresse}. Lancez « npm start » dans un autre terminal.', { adresse: base })); });

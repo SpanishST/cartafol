@@ -92,7 +92,7 @@ export const fauxTelegram = async () => {
     return moi;
   };
   return {
-    env: { TELEGRAM_JETON: JETON, TELEGRAM_URL: `http://127.0.0.1:${(serveur.address() as { port: number }).port}`, TELEGRAM_ATTENTE: '0.15' },
+    env: { TELEGRAM_TOKEN: JETON, TELEGRAM_URL: `http://127.0.0.1:${(serveur.address() as { port: number }).port}`, TELEGRAM_WAIT_SECONDS: '0.15' },
     messages, appels, compte, refuser: (f: typeof refus) => { refus = f; }, enAttente: () => attente.length,
     fermer() { serveur.closeAllConnections(); serveur.close(); },
   };

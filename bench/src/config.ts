@@ -13,8 +13,8 @@ export type Modele = z.infer<typeof Modeles>['lecture'][number];
 
 /** Les variables BENCH_* permettent aux tests de travailler dans un dossier à part. */
 export const config = {
-  donnees: process.env.BENCH_DONNEES ?? path.join(ici, 'data'),
-  resultats: process.env.BENCH_RESULTATS ?? path.join(ici, 'results'),
+  donnees: process.env.BENCH_DATA ?? path.join(ici, 'data'),
+  resultats: process.env.BENCH_RESULTS ?? path.join(ici, 'results'),
   url: process.env.OPENROUTER_URL ?? 'https://openrouter.ai/api/v1',
   cle: process.env.OPENROUTER_API_KEY ?? '',
   budget: Number(process.env.BENCH_BUDGET || 2),

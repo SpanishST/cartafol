@@ -18,7 +18,7 @@ if (existsSync(magasin) !== existsSync(secret)) { console.error(`Il manque un de
 if (!existsSync(magasin)) {
   mkdirSync(coffre, { recursive: true });
   const mdp = randomBytes(24).toString('hex');
-  lancer(path.join(JAVA_HOME, 'bin', win ? 'keytool.exe' : 'keytool'), ['-genkeypair', '-storetype', 'PKCS12', '-keystore', magasin, '-alias', 'cartafol', '-keyalg', 'RSA', '-keysize', '4096', '-validity', '20000', '-dname', 'CN=Cartafol', '-storepass:env', 'CARTAFOL_MDP'], { env: { ...process.env, CARTAFOL_MDP: mdp } });
+  lancer(path.join(JAVA_HOME, 'bin', win ? 'keytool.exe' : 'keytool'), ['-genkeypair', '-storetype', 'PKCS12', '-keystore', magasin, '-alias', 'cartafol', '-keyalg', 'RSA', '-keysize', '4096', '-validity', '20000', '-dname', 'CN=Cartafol', '-storepass:env', 'CARTAFOL_PASSWORD'], { env: { ...process.env, CARTAFOL_PASSWORD: mdp } });
   writeFileSync(secret, mdp, { mode: 0o600 });
   console.log(`Clé de signature créée dans ${coffre}. Sauvegardez ce dossier.`);
 }

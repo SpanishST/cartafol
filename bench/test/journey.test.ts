@@ -44,7 +44,7 @@ const serveur = http.createServer(async (req, res) => {
 
 const bench = (commande: string, env: Record<string, string> = {}) => new Promise<{ code: number | null; sortie: string }>((ok) => {
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(import.meta.dirname, '../src/cli.ts'), commande], {
-    env: { ...process.env, OPENROUTER_URL: url, OPENROUTER_API_KEY: 'cle-de-test', BENCH_DONNEES: donnees, BENCH_RESULTATS: path.join(dossier, 'results'), BENCH_BUDGET: '2', BENCH_PAUSE_MS: '5', ...env } });
+    env: { ...process.env, OPENROUTER_URL: url, OPENROUTER_API_KEY: 'cle-de-test', BENCH_DATA: donnees, BENCH_RESULTS: path.join(dossier, 'results'), BENCH_BUDGET: '2', BENCH_PAUSE_MS: '5', ...env } });
   let sortie = '';
   p.stdout.on('data', (d) => (sortie += d)); p.stderr.on('data', (d) => (sortie += d));
   p.on('close', (code) => ok({ code, sortie }));

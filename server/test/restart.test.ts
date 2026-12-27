@@ -29,7 +29,7 @@ test('tué en plein classement, il reprend sans relire ni perdre', async () => {
   const jeton = 'jeton-de-test-assez-long';
   const lancer = async () => {
     const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(import.meta.dirname, '../src/index.ts')], {
-      env: { ...process.env, CARTAFOL_DONNEES: dossier, CARTAFOL_JETON: jeton, LANGUE: 'fr', PORT: '0', OPENROUTER_API_KEY: 'x', OPENROUTER_URL: `http://127.0.0.1:${(faux.address() as { port: number }).port}` } });
+      env: { ...process.env, CARTAFOL_DATA: dossier, CARTAFOL_TOKEN: jeton, CARTAFOL_LANGUAGE: 'fr', PORT: '0', OPENROUTER_API_KEY: 'x', OPENROUTER_URL: `http://127.0.0.1:${(faux.address() as { port: number }).port}` } });
     let sortie = '';
     p.stdout.on('data', (d) => (sortie += d)); p.stderr.on('data', (d) => (sortie += d));
     try { await jusqua(() => { if (p.exitCode !== null) throw new Error(sortie); return /écoute sur (\S+)/.test(sortie); }, 40_000); } catch (e) { p.kill('SIGKILL'); throw e; } // sinon le test ne finirait jamais

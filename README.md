@@ -2,9 +2,28 @@
 
 # Cartafol
 
-Self-hosted, AI-powered management of personal documents. “Cartafol” means “folder” in Galician. [Lire en français](README.fr.md)
+**Shoot and forget.** Take a photo of a paper, and you are done. [Lire en français](README.fr.md)
 
-The server reads, files, indexes and searches your papers. Use it in the browser, with the Android app, in Telegram, or through the API. Everything is available in English and French.
+Cartafol is a self-hosted home for your personal documents. An AI model reads each page, gives the document a title, finds the sender, dates and amounts, files it and makes it searchable. You have nothing to name, tag or fill in.
+
+- **Shoot:** one page or a whole pile, with the Android app or in a Telegram chat. The AI works out where each document starts and ends. You can also drop files in the browser.
+- **Forget:** without a network, the app keeps the pages and sends them later. Cartafol only asks you something when it has a doubt, such as a date that is hard to read.
+- **Find:** search with your own words. “Broken washing machine” can bring up the warranty, even if the paper never says “broken”.
+
+“Cartafol” means “folder” in Galician. Everything is available in English and French.
+
+### How is it different from Paperless-ngx?
+
+[Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) is a complete archive that you shape to your needs, with tags, correspondents, document types, custom fields and workflows. Cartafol makes the opposite choice: as few decisions as possible.
+
+| | Paperless-ngx | Cartafol |
+| --- | --- | --- |
+| Best for | Building and fine-tuning an archive | Getting rid of the pile of paper |
+| Filing | Your tags, types and rules | A few categories, chosen by the AI |
+| Reading | OCR on your server | A vision model, through OpenRouter |
+| Your part | Set it up, then check and refine | Take the photo, settle the rare doubt |
+
+The price of this simplicity: your pages are sent to an online model (see [Privacy](#privacy)), each one costs a little, and there are far fewer settings. If everything must stay on your own machine, or if you like to organise things your way, choose Paperless-ngx.
 
 ## Getting started
 
@@ -35,7 +54,7 @@ Without a key, uploads are kept and read as soon as you enter one.
 ## Languages
 
 - **Interface:** each browser, phone and Telegram account has its own language. It follows the device until you choose another one: “Account” page on the web, “Settings” in the app, `/language` in Telegram.
-- **Records:** titles and descriptions are written by the AI in a single language, shared by everyone. It is the language of whoever chose the password. Change it on the “AI engine” page, or with `LANGUE` in `.env`. The starting categories follow, unless you have edited them.
+- **Records:** titles and descriptions are written by the AI in a single language, shared by everyone. It is the language of whoever chose the password. Change it on the “AI engine” page, or with `CARTAFOL_LANGUAGE` in `.env`. The starting categories follow, unless you have edited them.
 
 To add a language, declare it in `core/src/shared/i18n.ts`, then follow the errors reported by `npm run types`: a missing dictionary or text does not compile. The keys are the French texts.
 
@@ -151,6 +170,10 @@ Identifiers and comments in the code are in French.
 
 ## Tests
 
-`npm test`, `npm run types`, and `npm run test:web` for journeys in a real browser in both languages (Edge, or `NAVIGATEUR=chrome`). They all use a fake model, without any key or real document.
+`npm test`, `npm run types`, and `npm run test:web` for journeys in a real browser in both languages (Edge, or `TEST_BROWSER=chrome`). They all use a fake model, without any key or real document.
 
 For the app: `npm run types` in `mobile`, then, with an Android emulator running, `node build.mjs --emulator` and `node test/emulator.ts cartafol-1.1.0-emulator.apk`.
+
+## License
+
+[MIT](LICENSE)

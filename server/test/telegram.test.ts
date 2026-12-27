@@ -167,7 +167,7 @@ test('questions : date peu lisible, montant douteux, passage illisible', { concu
 });
 
 test('coupures : album en attente, puis résultat à annoncer', { concurrency: true }, async () => {
-  const t = await nouveau({ TELEGRAM_ATTENTE: '1' });
+  const t = await nouveau({ TELEGRAM_WAIT_SECONDS: '1' });
   await t.relier();
   for (const p of await photos(1, 2)) t.moi.photo(p);
   await jusqua(() => t.s().base.un<{ n: number }>('SELECT count(*) n FROM telegram_page')!.n === 2);
@@ -216,7 +216,7 @@ test('refus et doublons : toujours une réponse claire', { concurrency: true }, 
 });
 
 test('effacement des photos, seulement si demandé et après classement', { concurrency: true }, async () => {
-  const t = await nouveau({ TELEGRAM_EFFACER: 'oui' });
+  const t = await nouveau({ TELEGRAM_DELETE_PHOTOS: 'yes' });
   await t.relier();
   const ids = (await photos(1, 2)).map((p) => t.moi.photo(p));
   await t.moi.lire(/Facture/);
@@ -226,7 +226,7 @@ test('effacement des photos, seulement si demandé et après classement', { conc
 test('Telegram injoignable : dit une fois dans le journal, sans le jeton', { concurrency: true }, async () => {
   const dossier = dossierTemporaire(), lignes: string[] = [];
   const noter = (o: object, m: string) => { lignes.push(`${m} ${JSON.stringify(o)}`); };
-  const s = await creerServeur(lireConfig({ CARTAFOL_DONNEES: dossier, TELEGRAM_JETON: JETON, TELEGRAM_URL: 'http://127.0.0.1:1' }), { moteur: fauxMoteur(), journal: { info: noter, warn: noter } });
+  const s = await creerServeur(lireConfig({ CARTAFOL_DATA: dossier, TELEGRAM_TOKEN: JETON, TELEGRAM_URL: 'http://127.0.0.1:1' }), { moteur: fauxMoteur(), journal: { info: noter, warn: noter } });
   menage.push(async () => { await s.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
   await jusqua(() => lignes.length);
   await new Promise((r) => setTimeout(r, 500));
@@ -235,7 +235,7 @@ test('Telegram injoignable : dit une fois dans le journal, sans le jeton', { con
 
 test('jeton refusé : le reste du serveur marche', { concurrency: true }, async () => {
   const dossier = dossierTemporaire(), tg = await fauxTelegram();
-  const s = await demarrer(dossier, fauxMoteur(), DIM, { ...tg.env, TELEGRAM_JETON: '999:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi' });
+  const s = await demarrer(dossier, fauxMoteur(), DIM, { ...tg.env, TELEGRAM_TOKEN: '999:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi' });
   menage.push(async () => { await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
   assert.equal((await s.api('POST', '/api/telegram/lien')).code, 503);
   assert.equal((await s.api('GET', '/api/etat')).code, 200);

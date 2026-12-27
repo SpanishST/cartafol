@@ -122,7 +122,7 @@ test('réglages : la clé saisie débloque la file, reste secrète et survit au 
     res.end(JSON.stringify(v ? { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(v) } }], usage: { cost: 0.001 } } : { data: d.input.map((x: string, index: number) => ({ index, embedding: vecteur(x) })), usage: { cost: 0 } }));
   }).listen(0, '127.0.0.1');
   await once(faux, 'listening');
-  const dossier = dossierTemporaire(), config = lireConfig({ CARTAFOL_DONNEES: dossier, DIMENSIONS: String(DIM), OPENROUTER_URL: `http://127.0.0.1:${(faux.address() as { port: number }).port}` });
+  const dossier = dossierTemporaire(), config = lireConfig({ CARTAFOL_DATA: dossier, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: `http://127.0.0.1:${(faux.address() as { port: number }).port}` });
   const lignes: string[] = [], noter = (o: object, m: string) => { lignes.push(m + JSON.stringify(o)); };
   const ouvrir = async () => { const x = await creerServeur(config, { delaiMs: 60_000, pauseMs: 5, journal: { info: noter, warn: noter } }); return { x, api: async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.jeton}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, corps: r.json(), brut: r.body }; } }; };
   let { x, api } = await ouvrir();
@@ -175,7 +175,7 @@ test('réglages : la clé saisie débloque la file, reste secrète et survit au 
 test('Telegram se règle, se change et se retire sans redémarrer', async () => {
   const tg = await fauxTelegram();
   menage.push(() => tg.fermer());
-  const s = await nouveau({ TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_ATTENTE: '0.15' });
+  const s = await nouveau({ TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15' });
   const jeton = (j: string) => s.app.inject({ method: 'PUT', url: '/api/telegram/jeton', headers: { authorization: `Bearer ${s.jeton}` }, payload: { jeton: j } });
   assert.deepEqual((await s.api('GET', '/api/telegram')).corps, { actif: false, etat: 'arrete', bot: null, comptes: [], effacer: false });
   assert.equal((await s.api('POST', '/api/telegram/lien')).code, 409);

@@ -1,6 +1,6 @@
 /**
  * Parcours complets dans un vrai navigateur, contre le vrai serveur et un faux modèle.
- * « npm run test:web » ; CAPTURES=dossier garde une image de chaque écran, NAVIGATEUR choisit chrome ou msedge.
+ * « npm run test:web » ; SCREENSHOTS=dossier garde une image de chaque écran, TEST_BROWSER choisit chrome ou msedge.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,12 +12,12 @@ import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.t
 import { creerInspecteur } from './inspect.ts';
 import { dessiner, fauxModele } from './papers.ts';
 
-const captures = process.env.CAPTURES;
+const captures = process.env.SCREENSHOTS;
 if (captures) fs.mkdirSync(captures, { recursive: true });
 const dossier = dossierTemporaire(), modele = fauxModele(), tg = await fauxTelegram();
-const s = await demarrer(dossier, modele, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_ATTENTE: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
+const s = await demarrer(dossier, modele, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
 const adresse = await s.app.listen({ host: '127.0.0.1', port: 0 });
-const nav = await chromium.launch({ channel: process.env.NAVIGATEUR ?? 'msedge' });
+const nav = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
 const contexte = await nav.newContext({ viewport: { width: 1440, height: 960 }, locale: 'fr-FR' });
 const p = await contexte.newPage(), alertes: string[] = [], defauts: string[] = [];
 p.setDefaultTimeout(8000);

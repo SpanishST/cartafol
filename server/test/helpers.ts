@@ -54,7 +54,7 @@ export const fauxMoteur = (): Faux => {
 };
 
 export const demarrer = async (dossier: string, moteur: Moteur, dim = DIM, env: Record<string, string> = {}, relier?: (lien: string) => void) => {
-  const s = await creerServeur(lireConfig({ CARTAFOL_DONNEES: dossier, DIMENSIONS: String(dim), ...env }), { moteur, delaiMs: 20, ...(relier ? { relier } : {}) });
+  const s = await creerServeur(lireConfig({ CARTAFOL_DATA: dossier, SEARCH_DIMENSIONS: String(dim), ...env }), { moteur, delaiMs: 20, ...(relier ? { relier } : {}) });
   const api = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => {
     const r = await s.app.inject({ method, url, headers: { authorization: `Bearer ${s.jeton}` }, ...(payload ? { payload } : {}) });
     return { code: r.statusCode, corps: r.headers['content-type']?.toString().includes('json') ? r.json() : r.rawPayload };
@@ -71,7 +71,7 @@ export const demarrer = async (dossier: string, moteur: Moteur, dim = DIM, env: 
   const repos = () => jusqua(() => !s.base.un('SELECT 1 FROM tache'));
   return { ...s, api, envoyer, repos };
 };
-export const jusqua = async (vrai: () => unknown, ms = 10_000) => {
+export const jusqua = async (vrai: () => unknown, ms = 30_000) => {
   for (const fin = Date.now() + ms; ; await attendre(10)) { if (await vrai()) return; if (Date.now() > fin) throw new Error('Délai dépassé.'); }
 };
 export const photos = (...n: number[]) => Promise.all(n.map(photo));

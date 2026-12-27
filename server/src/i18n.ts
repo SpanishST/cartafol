@@ -16,7 +16,7 @@ export const t = creerT(DICOS);
 export const enClair = (e: unknown): string => { const c = typeof e === 'string' ? lireMessage(e) : messageDErreur(e); return traduire(DICOS, langue(), c.m, c.p); };
 
 /** La langue de la machine, pour ce qui s'affiche dans un terminal. */
-export const langueSysteme = (env: NodeJS.ProcessEnv = process.env): Langue => choisirLangue([env.LANGUE, env.LC_ALL, env.LC_MESSAGES, env.LANG, Intl.DateTimeFormat().resolvedOptions().locale].filter((x) => x !== undefined)) ?? 'en';
+export const langueSysteme = (env: NodeJS.ProcessEnv = process.env): Langue => choisirLangue([env.CARTAFOL_LANGUAGE, env.LC_ALL, env.LC_MESSAGES, env.LANG, Intl.DateTimeFormat().resolvedOptions().locale].filter((x) => x !== undefined)) ?? 'en';
 
 /** Explique ce qui ne va pas dans des données refusées. À analyser avec `reportInput`, sinon Zod ne sait plus ce qu'il a reçu. */
 export const expliquer = (e: z.ZodError): string => {

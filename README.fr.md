@@ -2,9 +2,28 @@
 
 # Cartafol
 
-Gestion de documents personnels par IA, à héberger chez soi. « Cartafol » veut dire « dossier » en galicien. [Read in English](README.md)
+**Shoot and forget : une photo, et c'est rangé.** [Read in English](README.md)
 
-Le serveur lit, classe, indexe et cherche. On l'utilise dans le navigateur, avec l'app Android, dans Telegram ou par l’API, en français ou en anglais.
+Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA lit chaque page, donne un titre au document, relève l'émetteur, les dates et les montants, le classe et le rend facile à retrouver. Il n'y a rien à nommer, à étiqueter ni à remplir.
+
+- **Photographier :** une page ou toute une pile, avec l'app Android ou dans une discussion Telegram. L'IA trouve où commence et où finit chaque document. On peut aussi déposer des fichiers dans le navigateur.
+- **Oublier :** sans réseau, l'app garde les pages et les envoie plus tard. Cartafol ne pose une question qu'en cas de doute, par exemple pour une date difficile à lire.
+- **Retrouver :** la recherche se fait avec vos mots. « Machine à laver en panne » peut faire ressortir la garantie, même si le mot « panne » n'y figure pas.
+
+« Cartafol » veut dire « dossier » en galicien. Tout existe en français et en anglais.
+
+### Quelle différence avec Paperless-ngx ?
+
+[Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) est une archive complète, que l'on façonne à son goût : étiquettes, correspondants, types de documents, champs personnalisés, règles automatiques. Cartafol fait le choix inverse : le moins de décisions possible.
+
+| | Paperless-ngx | Cartafol |
+| --- | --- | --- |
+| Idéal pour | Construire et affiner une archive | Se débarrasser de la pile de papiers |
+| Classement | Vos étiquettes, vos types, vos règles | Quelques domaines, choisis par l'IA |
+| Lecture | OCR sur votre serveur | Un modèle de vision, par OpenRouter |
+| Votre part | Régler, puis vérifier et affiner | Prendre la photo, lever les rares doutes |
+
+Cette simplicité a un prix : vos pages sont envoyées à un modèle en ligne (voir [Confidentialité](#confidentialité)), chacune coûte un peu, et il y a bien moins de réglages. Si tout doit rester sur votre machine, ou si vous aimez organiser à votre façon, choisissez Paperless-ngx.
 
 ## Démarrer
 
@@ -35,7 +54,7 @@ Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
 ## Langues
 
 - **Interface :** chaque navigateur, téléphone et compte Telegram a sa langue. C'est celle de l'appareil, jusqu'à ce qu'on en choisisse une autre : page « Compte » sur le web, « Réglages » dans l'app, `/langue` dans Telegram.
-- **Fiches :** l'IA écrit les titres et les descriptions dans une seule langue, commune à tous. C'est celle de la personne qui a choisi le mot de passe. Elle se change page « Moteur IA », ou avec `LANGUE` dans `.env`. Les domaines de départ suivent, sauf ceux qui ont été modifiés.
+- **Fiches :** l'IA écrit les titres et les descriptions dans une seule langue, commune à tous. C'est celle de la personne qui a choisi le mot de passe. Elle se change page « Moteur IA », ou avec `CARTAFOL_LANGUAGE` dans `.env`. Les domaines de départ suivent, sauf ceux qui ont été modifiés.
 
 Pour ajouter une langue, la déclarer dans `core/src/shared/i18n.ts`, puis suivre les erreurs de `npm run types` : un dictionnaire ou un texte manquant ne compile pas. Les clés sont les textes français.
 
@@ -149,6 +168,10 @@ L'app Android garde les cent derniers documents ouverts sur le téléphone. Elle
 
 ## Tests
 
-`npm test`, `npm run types`, et `npm run test:web` pour les parcours dans un vrai navigateur, en français et en anglais (Edge, ou `NAVIGATEUR=chrome`). Tous utilisent un faux modèle, sans clé ni document réel.
+`npm test`, `npm run types`, et `npm run test:web` pour les parcours dans un vrai navigateur, en français et en anglais (Edge, ou `TEST_BROWSER=chrome`). Tous utilisent un faux modèle, sans clé ni document réel.
 
 Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android démarré, `node build.mjs --emulator` et `node test/emulator.ts cartafol-1.1.0-emulator.apk`.
+
+## Licence
+
+[MIT](LICENSE)

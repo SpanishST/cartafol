@@ -10,12 +10,12 @@ import { WEB_EN } from '../src/locales/en.ts';
 import { creerInspecteur } from './inspect.ts';
 import { dessiner, fauxModele } from './papers.ts';
 
-const captures = process.env.CAPTURES;
+const captures = process.env.SCREENSHOTS;
 if (captures) fs.mkdirSync(captures, { recursive: true });
 const dossier = dossierTemporaire(), modele = fauxModele(), tg = await fauxTelegram();
-const s = await demarrer(dossier, modele, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_ATTENTE: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
+const s = await demarrer(dossier, modele, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
 const adresse = await s.app.listen({ host: '127.0.0.1', port: 0 });
-const nav = await chromium.launch({ channel: process.env.NAVIGATEUR ?? 'msedge' });
+const nav = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
 const p = await (await nav.newContext({ viewport: { width: 1440, height: 960 }, locale: 'en-US' })).newPage(), defauts: string[] = [];
 p.setDefaultTimeout(8000);
 p.on('pageerror', (e) => defauts.push(String(e)));

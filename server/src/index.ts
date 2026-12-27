@@ -7,7 +7,7 @@ try {
   chargerEnv();
   const config = enLangue(langueSysteme(), () => lireConfig());
   const s = await creerServeur(config, { journal: true, relier: (lien) => void enLangue(langueSysteme(), () => montrerLien(lien)) });
-  await s.app.listen({ host: config.HOTE, port: config.PORT });
+  await s.app.listen({ host: config.CARTAFOL_HOST, port: config.PORT });
   enLangue(langueSysteme(), () => {
     console.log(t('Cartafol écoute sur {adresse}', { adresse: s.app.listeningOrigin }));
     if (s.fichierJeton) console.log(t('Jeton d’accès : {fichier}', { fichier: s.fichierJeton }));

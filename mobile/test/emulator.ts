@@ -1,6 +1,6 @@
 /**
  * Parcours de l'app installée dans un émulateur Android, contre le vrai serveur et un faux modèle.
- * node mobile/test/emulator.ts <apk> : l'émulateur doit être démarré ; CAPTURES=dossier garde une image de chaque écran.
+ * node mobile/test/emulator.ts <apk> : l'émulateur doit être démarré ; SCREENSHOTS=dossier garde une image de chaque écran.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -15,7 +15,7 @@ import { MOBILE_EN } from '../src/locales/en.ts';
 import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.ts';
 import { dessiner, fauxModele } from '../../web/test/papers.ts';
 
-const APP = 'fr.cartafol.app', captures = process.env.CAPTURES, apk = process.argv[2], serie = process.env.APPAREIL ?? 'emulator-5554';
+const APP = 'fr.cartafol.app', captures = process.env.SCREENSHOTS, apk = process.argv[2], serie = process.env.TEST_DEVICE ?? 'emulator-5554';
 if (captures) fs.mkdirSync(captures, { recursive: true });
 const adb = (...a: string[]) => execFileSync('adb', ['-s', serie, ...a], { maxBuffer: 50e6 });
 const sh = (c: string) => adb('shell', c).toString();
@@ -59,7 +59,7 @@ const code = async () => { const { corps } = await s.api('POST', '/api/appareils
 const documents = async () => (await s.api('GET', '/api/documents?limite=50')).corps as { total: number; documents: any[] };
 
 try {
-  const nav = await chromium.launch({ channel: process.env.NAVIGATEUR ?? 'msedge' }), papiers = await dessiner(nav), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'papiers-'));
+  const nav = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' }), papiers = await dessiner(nav), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'papiers-'));
   await nav.close();
   sh('rm -rf /sdcard/Pictures/cartafol; mkdir -p /sdcard/Pictures/cartafol');
   for (const n of [1, 2, 3, 4, 5, 6]) { const f = path.join(tmp, `papier-${n}.jpg`); fs.writeFileSync(f, papiers[n]!); adb('push', f, '/sdcard/Pictures/cartafol/'); sh(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/cartafol/papier-${n}.jpg`); await attendre(1100); }

@@ -42,6 +42,7 @@ test('sans jeton, rien ne sort', async () => {
 test('coupes choisies à la main, et document unique', async () => {
   const s = await nouveau();
   await s.envoyer(await photos(1, 2, 3), { coupes: '3' });
+  await s.repos(); // les envois sont lus en parallèle : sans attendre, le second peut finir le premier
   await s.envoyer(await photos(4, 6, 7), { coupes: '' });
   await s.repos();
   assert.deepEqual(s.base.tous<{ n: number }>('SELECT count(*) n FROM page GROUP BY document_id ORDER BY document_id').map((l) => l.n), [2, 1, 3]);

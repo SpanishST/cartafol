@@ -4,14 +4,14 @@ import path from 'node:path';
 import type { Base } from './database.ts';
 import type { Config } from './config.ts';
 
-export const MODIFIABLES = ['LANGUE', 'OPENROUTER_URL', 'OPENROUTER_API_KEY', 'MODELE', 'MODELE_TEXTE', 'RAISONNEMENT', 'MODELE_RECHERCHE', 'BUDGET_MENSUEL', 'TELEGRAM_JETON', 'TELEGRAM_EFFACER'] as const;
+export const MODIFIABLES = ['CARTAFOL_LANGUAGE', 'OPENROUTER_URL', 'OPENROUTER_API_KEY', 'MODEL', 'TEXT_MODEL', 'REASONING', 'SEARCH_MODEL', 'MONTHLY_BUDGET', 'TELEGRAM_TOKEN', 'TELEGRAM_DELETE_PHOTOS'] as const;
 type Cle = (typeof MODIFIABLES)[number];
 export type Reglages = Pick<Config, Cle>;
-const SECRETS = new Set<Cle>(['OPENROUTER_API_KEY', 'TELEGRAM_JETON']);
+const SECRETS = new Set<Cle>(['OPENROUTER_API_KEY', 'TELEGRAM_TOKEN']);
 
 /** Réglages de l'interface. Ils passent devant le .env ; les secrets sont chiffrés avec une clé gardée hors de la base. */
 export const creerReglages = (b: Base, config: Config) => {
-  const fichier = path.join(config.CARTAFOL_DONNEES, 'secret-key');
+  const fichier = path.join(config.CARTAFOL_DATA, 'secret-key');
   if (!fs.existsSync(fichier)) fs.writeFileSync(fichier, randomBytes(32), { mode: 0o600 });
   const cle = fs.readFileSync(fichier);
 
