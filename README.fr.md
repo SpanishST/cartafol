@@ -9,6 +9,7 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 - **Photographier :** une page ou toute une pile, avec l'app Android ou dans une discussion Telegram. L'IA trouve où commence et où finit chaque document. On peut aussi déposer des fichiers dans le navigateur.
 - **Oublier :** sans réseau, l'app garde les pages et les envoie plus tard. Cartafol ne pose une question qu'en cas de doute, par exemple pour une date difficile à lire.
 - **Retrouver :** la recherche se fait avec vos mots. « Machine à laver en panne » peut faire ressortir la garantie, même si le mot « panne » n'y figure pas.
+- **Demander :** Claude, Codex ou un autre [agent IA](#agents-ia-mcp) peut chercher, lire, ranger et ajouter des documents à votre place.
 
 « Cartafol » veut dire « dossier » en galicien. Tout existe en français, anglais, espagnol, galicien, italien et allemand.
 
@@ -111,7 +112,7 @@ Pour en créer un deuxième : page « Espaces » de l'interface web. Dès lors :
 - **À la recherche :** tous les espaces par défaut, ou seulement ceux qu'on choisit.
 - **Ensuite :** un document peut changer d'espace. Supprimer un espace déplace ses documents dans celui qu'on indique.
 
-Les domaines sont communs à tous les espaces. Les espaces servent à trier, pas à limiter l'accès : chaque téléphone et chaque compte Telegram reliés les voient tous.
+Les domaines sont communs à tous les espaces. Les espaces servent à trier, pas à limiter l'accès : chaque téléphone, compte Telegram et agent IA reliés les voient tous.
 
 ## Telegram
 
@@ -134,6 +135,27 @@ Tous les comptes reliés voient tous les documents. La page « Telegram » les l
 Si le journal dit « Telegram est injoignable », vérifier la connexion du serveur à Internet et la présence d'un proxy.
 
 Le serveur interroge Telegram : aucun port à ouvrir. Telegram garde les messages 24 heures si le serveur est éteint, et limite les fichiers reçus à 20 Mo.
+
+## Agents IA (MCP)
+
+Cartafol est un serveur [MCP](https://modelcontextprotocol.io) : un assistant comme Claude Code, Claude Desktop, Codex ou Cursor peut s'en servir.
+
+1. Ouvrir Cartafol par l'adresse que l'agent utilisera, page « Agents IA ». Donner un nom à l'agent, choisir s'il peut modifier, puis créer l'accès.
+2. Choisir votre application et copier le texte affiché : une commande ou un morceau de configuration. Il contient le jeton et n'est montré qu'une fois.
+3. Demander, par exemple : « retrouve la garantie du lave-linge », « range cette facture dans Logement », « ajoute ce PDF à Cartafol ».
+
+| Outil | Effet |
+| --- | --- |
+| `search_documents`, `list_documents` | Cherche par mots et par sens ; liste par domaine, période ou état |
+| `get_document`, `view_page` | Lit le texte et les valeurs relevées ; montre l'image d'une page |
+| `get_pdf_link` | Donne un lien vers le PDF, valable 15 minutes, sans mot de passe |
+| `list_categories` | Liste les domaines et les espaces |
+| `update_document` | Change le domaine, l'espace, le titre, l'émetteur, la date ou une valeur |
+| `get_upload_link`, `add_document`, `get_upload` | Ajoute un document et suit sa lecture |
+
+Les quatre outils des deux dernières lignes n'existent pas pour un agent en lecture seule. Aucun agent ne peut supprimer un document, ni toucher aux réglages, aux domaines ou aux autres accès. En retirer un, page « Agents IA », coupe aussi ses liens.
+
+L'adresse est `/mcp`, en Streamable HTTP, avec l'en-tête `Authorization: Bearer <jeton>`. L'agent doit pouvoir joindre votre serveur. Les assistants qui se connectent depuis Internet, comme claude.ai ou ChatGPT dans un navigateur, demandent une adresse HTTPS publique, et souvent une connexion OAuth que Cartafol ne propose pas encore.
 
 ## Avec Docker
 
@@ -185,6 +207,8 @@ Avec OpenRouter, Cartafol le demande déjà à chaque envoi : il n'accepte que l
 
 Une conversation avec un bot Telegram passe par les serveurs de Telegram, sans chiffrement de bout en bout. Un réglage de la page « Telegram » efface vos photos de la conversation après classement.
 
+Un agent IA relié envoie ce qu'il lit dans Cartafol au service qui le fait marcher, avec les règles de ce service. Un document reçu peut aussi contenir un texte écrit pour tromper une IA : pour limiter les conséquences, relier l'agent en lecture seule.
+
 L'app Android garde les cent derniers documents ouverts sur le téléphone. Elle accepte les adresses en HTTP, qui ne sont pas chiffrées : à réserver au réseau de la maison. Le scanner de Google traite les images sur le téléphone, mais envoie à Google des statistiques d'usage.
 
 `.env`, `data`, `bench/data`, `bench/results` et `mobile/signing-key` sont exclus de Git.
@@ -194,7 +218,7 @@ L'app Android garde les cent derniers documents ouverts sur le téléphone. Elle
 | Dossier | Contenu |
 | --- | --- |
 | `core` | Lecture, classement et recherche, et ce que partagent le serveur, le web et l'app |
-| `server` | API, base, file de tâches, bot Telegram, ligne de commande |
+| `server` | API, base, file de tâches, bot Telegram, serveur MCP, ligne de commande |
 | `web` | Interface web |
 | `mobile` | App Android (Expo), installée à part |
 | `bench` | Banc d'essai des modèles |

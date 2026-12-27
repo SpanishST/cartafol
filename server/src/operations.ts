@@ -149,6 +149,13 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
 
   return {
     etatEnvoi, document, idDomaine, filtreEspaces, recevoir, corriger, annuler,
+    /** Du plus récent au plus ancien. Sans état demandé : tout ce qui est lu. `du` et `au` visent la date du document, ou celle de son ajout s'il n'en a pas. */
+    lister(f: { domaine: number | null; espaces: string | null; etat: Ligne['etat'] | null; du?: string | null; au?: string | null; limite: number; depuis: number }) {
+      const jour = 'coalesce(d.date, substr(d.cree_le, 1, 10))';
+      const filtre = `(?1 IS NULL OR d.domaine_id = ?1) AND CASE WHEN ?2 IS NULL THEN d.etat <> 'en_cours' ELSE d.etat = ?2 END AND (?3 IS NULL OR d.espace_id IN (SELECT value FROM json_each(?3))) AND (?4 IS NULL OR ${jour} >= ?4) AND (?5 IS NULL OR ${jour} <= ?5)`;
+      const p = [f.domaine, f.etat, f.espaces, f.du ?? null, f.au ?? null];
+      return { total: b.un<{ n: number }>(`SELECT count(*) n FROM document d WHERE ${filtre}`, ...p)!.n, documents: b.tous<Ligne>(`${DOCUMENT} WHERE ${filtre} ORDER BY ${jour} DESC, d.id DESC LIMIT ?6 OFFSET ?7`, ...p, f.limite, f.depuis).map(presenter) };
+    },
     /** Envois à suivre : en lecture, ou en échec. Les plus récents d'abord. */
     envoisActifs() {
       return b.tous<{ id: string }>(`SELECT id FROM envoi e WHERE erreur IS NOT NULL OR NOT EXISTS (SELECT 1 FROM document WHERE envoi_id = e.id) OR EXISTS (SELECT 1 FROM document WHERE envoi_id = e.id AND etat = 'en_cours') ORDER BY recu_le DESC LIMIT 50`)

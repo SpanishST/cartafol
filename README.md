@@ -9,6 +9,7 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 - **Shoot:** one page or a whole pile, with the Android app or in a Telegram chat. The AI works out where each document starts and ends. You can also drop files in the browser.
 - **Forget:** without a network, the app keeps the pages and sends them later. Cartafol only asks you something when it has a doubt, such as a date that is hard to read.
 - **Find:** search with your own words. “Broken washing machine” can bring up the warranty, even if the paper never says “broken”.
+- **Ask:** Claude, Codex or another [AI agent](#ai-agents-mcp) can search, read, file and add documents for you.
 
 “Cartafol” means “folder” in Galician. Everything is available in English, French, Spanish, Galician, Italian and German.
 
@@ -111,7 +112,7 @@ Create a second one on the “Spaces” page of the web interface. From then on:
 - **When searching:** all spaces by default, or only the ones you pick.
 - **Afterwards:** a document can move to another space. Deleting a space moves its documents to the one you choose.
 
-Categories are shared by all spaces. Spaces are for sorting, not for access control: every linked phone and Telegram account sees all of them.
+Categories are shared by all spaces. Spaces are for sorting, not for access control: every linked phone, Telegram account and AI agent sees all of them.
 
 ## Telegram
 
@@ -134,6 +135,27 @@ The French commands work too, whatever the language. Every linked account sees e
 If the log says “Telegram cannot be reached”, check the server’s Internet connection and whether it goes through a proxy.
 
 The server polls Telegram, so there is no port to open. Telegram keeps messages for 24 hours when the server is off, and limits received files to 20 MB.
+
+## AI agents (MCP)
+
+Cartafol is an [MCP](https://modelcontextprotocol.io) server: an assistant such as Claude Code, Claude Desktop, Codex or Cursor can use it.
+
+1. Open Cartafol at the address the agent will use, on the “AI agents” page. Name the agent, choose whether it can make changes, then create the access.
+2. Choose your application and copy the text shown: a command or a piece of configuration. It contains the token and is shown only once.
+3. Ask, for example: “find the washing machine warranty”, “file this bill under Housing”, “add this PDF to Cartafol”.
+
+| Tool | Effect |
+| --- | --- |
+| `search_documents`, `list_documents` | Searches by words and by meaning; lists by category, period or status |
+| `get_document`, `view_page` | Reads the text and the extracted values; shows the image of a page |
+| `get_pdf_link` | Gives a link to the PDF, valid for 15 minutes, without a password |
+| `list_categories` | Lists the categories and spaces |
+| `update_document` | Changes the category, space, title, sender, date or a value |
+| `get_upload_link`, `add_document`, `get_upload` | Adds a document and follows its reading |
+
+The four tools in the last two rows do not exist for a read-only agent. No agent can delete a document, or touch the settings, the categories or the other accesses. Removing one, on the “AI agents” page, also cuts its links.
+
+The address is `/mcp`, over Streamable HTTP, with the header `Authorization: Bearer <token>`. The agent must be able to reach your server. Assistants that connect from the Internet, such as claude.ai or ChatGPT in a browser, need a public HTTPS address, and often an OAuth sign-in that Cartafol does not offer yet.
 
 ## Docker
 
@@ -185,6 +207,8 @@ With OpenRouter, Cartafol already asks for this on each request: it only accepts
 
 A chat with a Telegram bot goes through Telegram’s servers, without end-to-end encryption. A setting on the “Telegram” page deletes your photos from the chat once they are filed.
 
+A linked AI agent sends what it reads in Cartafol to the service that runs it, under that service’s rules. A document you receive may also contain text written to mislead an AI: to limit the consequences, link the agent as read-only.
+
 The Android app keeps the last hundred documents you opened on the phone. It accepts HTTP addresses, which are not encrypted: keep those for your home network. Google’s scanner processes images on the phone but sends usage statistics to Google.
 
 `.env`, `data`, `bench/data`, `bench/results` and `mobile/signing-key` are excluded from Git.
@@ -194,7 +218,7 @@ The Android app keeps the last hundred documents you opened on the phone. It acc
 | Folder | Contents |
 | --- | --- |
 | `core` | Reading, filing and search logic, and what the server, web and app share |
-| `server` | API, database, task queue, Telegram bot, command line |
+| `server` | API, database, task queue, Telegram bot, MCP server, command line |
 | `web` | Web interface |
 | `mobile` | Android app (Expo), installed separately |
 | `bench` | Model benchmark |

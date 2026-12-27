@@ -19,6 +19,7 @@ const TRACES = {
   user: <><circle cx="12" cy="8.500" r="4" /><path d="M4.500 20c1-3.800 4-5.500 7.500-5.500s6.500 1.700 7.500 5.500" /></>,
   phone: <><rect x="7" y="3" width="10" height="18" rx="2.500" /><path d="M11 18h2" /></>,
   spaces: <><rect x="3.500" y="5" width="7.500" height="14" rx="1.500" /><rect x="13" y="5" width="7.500" height="14" rx="1.500" /></>,
+  plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
 export type NomIcone = keyof typeof TRACES;
@@ -36,6 +37,10 @@ export const Champ = ({ label, aide, erreur, children }: { label: string; aide?:
   return <div className="champ"><label htmlFor={id}>{label}</label>{children({ id, 'aria-describedby': sous, 'aria-invalid': erreur ? true : undefined })}{sous && <div id={sous} className={erreur ? 'erreur' : 'discret'}>{erreur ? typo(erreur) : typeof aide === 'string' ? typo(aide) : aide}</div>}</div>;
 };
 export const Alerte = ({ children, ton = 'erreur' }: { children: ReactNode; ton?: 'erreur' | 'info' | 'bien' }) => <div role={ton === 'erreur' ? 'alert' : 'status'} className={`alerte ${ton}`}>{typeof children === 'string' ? typo(children) : children}</div>;
+/** Rend faux si le navigateur refuse. Le presse-papiers moderne demande HTTPS, rare à la maison. */
+export const copierTexte = async (texte: string): Promise<boolean> => {
+  try { await navigator.clipboard.writeText(texte); return true; } catch { const z = document.createElement('textarea'); z.value = texte; document.body.append(z); z.select(); const ok = document.execCommand('copy'); z.remove(); return ok; }
+};
 export const messageDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const Dialogue = ({ titre, fermer, large, children }: { titre: string; fermer: () => void; large?: boolean; children: ReactNode }) => {

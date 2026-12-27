@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { chromium, type Page } from 'playwright-core';
 import { fauxTelegram, JETON } from '../../server/test/fake-telegram.ts';
 import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.ts';
@@ -328,6 +329,30 @@ try {
     await bouton('Afficher le code').waitFor();
     await bouton('Arrêter le bot').click();
     await p.getByLabel('Jeton du bot').waitFor();
+  });
+
+  await etape('relier un agent IA avec le texte affiché, puis le retirer', async () => {
+    await p.getByRole('link', { name: 'Agents IA' }).click();
+    await p.getByLabel('Nom de l’agent').fill('Claude du bureau');
+    await inspecter('agents');
+    await bouton('Créer l’accès').click();
+    await p.getByText('En attente de sa première connexion').waitFor();
+    await inspecter('agents-config');
+    for (const app of ['Claude Desktop', 'Codex', 'Cursor', 'Une autre application']) { await p.getByLabel('Votre application').selectOption(app); assert.match((await p.locator('.code').textContent())!, /Bearer cartafol_[\w-]{43}/); }
+    await bouton('Copier').click();
+    await avis('Copié.');
+    const [url, entete] = (await p.locator('.code').textContent())!.split('\n');
+    assert.equal(url, `${adresse}/mcp`);
+    const client = new Client({ name: 'essai', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url!), { requestInit: { headers: { Authorization: entete!.replace('Authorization: ', '') } } }));
+    assert.equal((await client.listTools()).tools.length, 10);
+    await client.close();
+    await p.getByText('Votre agent est connecté.').waitFor();
+    await inspecter('agents-relie');
+    await bouton('J’ai fini').click();
+    await p.getByText(/Lit et modifie, vu le/).waitFor();
+    await bouton('Retirer Claude du bureau').click();
+    await p.getByText('Aucun pour l’instant.').waitFor();
   });
 
   await etape('relier et retirer un téléphone', async () => {

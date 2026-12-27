@@ -10,11 +10,13 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 import sharp from 'sharp';
 import { z } from 'zod';
 import { depenseDuMois, routesAdmin, type Services } from './api-admin.ts';
+import { routesAgents } from './api-agents.ts';
 import { routesAppareils } from './api-devices.ts';
+import type { Agents } from './agents.ts';
 import type { Appareils } from './devices.ts';
 import { racine } from './config.ts';
 import { enClair, enLangue, expliquer, t, type Langue } from './i18n.ts';
-import { DOCUMENT, presenter, Refus, type Ligne } from './operations.ts';
+import { DOCUMENT, presenter, Refus, type Ligne, type Operations } from './operations.ts';
 import { prochaineQuestion } from './questions.ts';
 import { chercher, extrait, proches } from './search.ts';
 import type { Sessions } from './sessions.ts';
@@ -26,12 +28,24 @@ export const valider = <T>(schema: z.ZodType<T>, v: unknown): T => { const r = s
 export const Numero = z.object({ id: z.coerce.number().int().positive() });
 /** « 1,3 » : seulement ces espaces. Absent ou vide : tous. */
 export const Espaces = z.string().regex(/^(\d+(,\d+)*)?$/, 'écrire des numéros d’espace comme 1,3').transform((v) => (v ? v.split(',').map(Number) : [])).optional();
+/** Reçoit les fichiers d'un formulaire et crée l'envoi. `lire` tire ses réglages des autres champs. */
+export const recevoirFormulaire = async (req: FastifyRequest, ops: Operations, lire: (champs: Record<string, unknown>) => { id: string; coupes: number[] | null; espace?: number | null | undefined }) => {
+  const champs: Record<string, unknown> = {}, reception = ops.recevoir();
+  try {
+    for await (const part of req.parts()) {
+      if (part.type === 'field') { champs[part.fieldname] = part.value; continue; }
+      await reception.ajouter(part.filename || t('sans nom'), await part.toBuffer());
+    }
+    const { id, coupes, espace } = lire(champs);
+    return reception.terminer(id, coupes, espace);
+  } finally { await reception.nettoyer(); }
+};
 const COOKIE = 'cartafol';
 const INTERFACE = path.join(racine, 'web/dist');
 
 declare module 'fastify' { interface FastifyRequest { parJeton: boolean; appareil: number | null; langue: Langue } }
 
-export const creerApi = async (c: Services & { stockage: Stockage; sessions: Sessions; appareils: Appareils; port: number; jeton: string; journal?: boolean; interface?: string }): Promise<FastifyInstance> => {
+export const creerApi = async (c: Services & { stockage: Stockage; sessions: Sessions; appareils: Appareils; agents: Agents; port: number; jeton: string; journal?: boolean; interface?: string }): Promise<FastifyInstance> => {
   const { b, stockage, moteur, ops, sessions, reglages } = c;
   const app = Fastify({ logger: c.journal ? { level: 'info' } : false, logController: new LogController({ disableRequestLogging: true }) });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 200, fields: 10 } });
@@ -45,8 +59,8 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   const attendu = empreinte(c.jeton);
   const jetonSession = (req: FastifyRequest) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
   const PUBLIC = new Set(['/api/sante', '/api/session']);
-  /** Un téléphone perdu ne doit pas donner accès aux clés, au bot ni aux autres appareils. */
-  const RESERVE = /^\/api\/(reglages|telegram|compte|session|appareils(?!\/moi$))(\/|$)/;
+  /** Un téléphone perdu ne doit pas donner accès aux clés, au bot, aux agents ni aux autres appareils. */
+  const RESERVE = /^\/api\/(reglages|telegram|compte|session|agents|appareils(?!\/moi$))(\/|$)/;
   app.addHook('onRequest', async (req, rep) => {
     rep.headers({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
     if (!/^\/api(\/|\?|$)/.test(req.url)) return;
@@ -78,7 +92,8 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   const dossier = c.interface ?? INTERFACE, construite = fs.existsSync(path.join(dossier, 'index.html'));
   if (construite) await app.register(statique, { root: dossier, wildcard: false, setHeaders: (rep, f) => { rep.header('Cache-Control', f.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });
   app.setNotFoundHandler((req, rep) => {
-    if (req.method !== 'GET' || req.url.startsWith('/api') || req.url.startsWith('/assets/')) return rep.code(404).send({ erreur: t('Adresse inconnue.') });
+    // Un client MCP cherche /.well-known pour savoir comment s'identifier : lui répondre par une page le tromperait.
+    if (req.method !== 'GET' || /^\/(api|assets\/|mcp|\.well-known\/)/.test(req.url)) return rep.code(404).send({ erreur: t('Adresse inconnue.') });
     return construite ? rep.sendFile('index.html') : rep.code(503).type('text/plain; charset=utf-8').send(t('L’interface web n’est pas construite. Lancez « npm run build », puis relancez le serveur.'));
   });
 
@@ -114,23 +129,17 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
   }));
 
   app.post('/api/envois', async (req, rep) => {
-    const champs: Record<string, unknown> = {};
-    const reception = ops.recevoir();
-    try {
-      for await (const part of req.parts()) {
-        if (part.type === 'field') { champs[part.fieldname] = part.value; continue; }
-        await reception.ajouter(part.filename || t('sans nom'), await part.toBuffer());
-      }
+    const r = await recevoirFormulaire(req, ops, (champs) => {
       const { id, coupes, espace } = valider(z.object({
         espace: z.coerce.number().int().positive().optional(),
         id: z.uuid().default(() => crypto.randomUUID()),
         // « auto », vide pour un seul document, ou les pages qui en commencent un nouveau : « 4,6 »
         coupes: z.string().regex(/^(auto|(\d+(,\d+)*)?)$/, 'écrire « auto », rien, ou des numéros de page comme 4,6').default('auto'),
       }), champs);
-      const r = reception.terminer(id, coupes === 'auto' ? null : coupes ? coupes.split(',').map(Number) : [], espace);
-      if (r.nouveau) rep.code(202);
-      return { ...(r.envoi ? etatEnvoi(r.envoi) : { id: null, etat: 'doublon' }), doublons: r.doublons };
-    } finally { await reception.nettoyer(); }
+      return { id, coupes: coupes === 'auto' ? null : coupes ? coupes.split(',').map(Number) : [], espace };
+    });
+    if (r.nouveau) rep.code(202);
+    return { ...(r.envoi ? etatEnvoi(r.envoi) : { id: null, etat: 'doublon' }), doublons: r.doublons };
   });
   app.get('/api/envois', async () => ops.envoisActifs());
   app.get('/api/envois/:id/pages', async (req) => ops.pagesEnvoi(valider(z.object({ id: z.string() }), req.params).id));
@@ -155,9 +164,7 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
 
   app.get('/api/documents', async (req) => {
     const q = valider(z.object({ domaine: z.string().optional(), espaces: Espaces, etat: z.enum(['en_cours', 'classe', 'a_verifier']).optional(), limite: z.coerce.number().int().min(1).max(200).default(50), depuis: z.coerce.number().int().min(0).default(0) }), req.query);
-    const filtre = "(?1 IS NULL OR d.domaine_id = ?1) AND CASE WHEN ?2 IS NULL THEN d.etat <> 'en_cours' ELSE d.etat = ?2 END AND (?3 IS NULL OR d.espace_id IN (SELECT value FROM json_each(?3)))", domaine = idDomaine(q.domaine), etat = q.etat ?? null, espaces = filtreEspaces(q.espaces);
-    const documents = b.tous<Ligne>(`${DOCUMENT} WHERE ${filtre} ORDER BY coalesce(d.date, substr(d.cree_le, 1, 10)) DESC, d.id DESC LIMIT ?4 OFFSET ?5`, domaine, etat, espaces, q.limite, q.depuis).map(presenter);
-    return { total: b.un<{ n: number }>(`SELECT count(*) n FROM document d WHERE ${filtre}`, domaine, etat, espaces)!.n, documents };
+    return ops.lister({ domaine: idDomaine(q.domaine), espaces: filtreEspaces(q.espaces), etat: q.etat ?? null, limite: q.limite, depuis: q.depuis });
   });
   app.get('/api/documents/:id', async (req) => document(valider(Numero, req.params).id));
 
@@ -212,5 +219,6 @@ export const creerApi = async (c: Services & { stockage: Stockage; sessions: Ses
 
   routesAdmin(app, c);
   routesAppareils(app, c);
+  routesAgents(app, c);
   return app;
 };

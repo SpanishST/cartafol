@@ -15,4 +15,6 @@ export type Essai = { ok: false; erreur: string } | { ok: true; titre: string; d
 export type Telegram = { actif: boolean; etat: 'arrete' | 'connexion' | 'connecte' | 'injoignable' | 'refuse'; bot: string | null; comptes: { id: number; nom: string; relie_le: string }[]; effacer: boolean };
 export type Session = { configure: boolean; connecte: boolean; /** Faux tant que personne n’a choisi la langue des fiches. */ langue_choisie: boolean };
 export type Appareils = { appareils: { id: number; nom: string; relie_le: string; vu_le: string }[]; adresses: string[] };
+/** Agent IA relié par MCP. */
+export type Agent = { id: number; nom: string; modifier: boolean; cree_le: string; /** null tant qu'il ne s'est pas connecté. */ vu_le: string | null };
 export type Trouve = { page: number; extrait: string; document: Resume };

@@ -6,6 +6,7 @@ import { creerOpenRouter } from '@cartafol/core/openrouter.ts';
 import { depenseDuMois } from './api-admin.ts';
 import { rangerReception } from './api-devices.ts';
 import { creerApi } from './api.ts';
+import { creerAgents } from './agents.ts';
 import { creerAppareils } from './devices.ts';
 import { ouvrirBase, type Base } from './database.ts';
 import type { Config } from './config.ts';
@@ -72,7 +73,7 @@ export const creerServeur = async (config: Config, o: { moteur?: Moteur; journal
   let bascule = Promise.resolve();
   const changerTelegram = () => (bascule = bascule.then(async () => { await telegram?.arreter(); ouvrirTelegram(); }));
 
-  const app = await creerApi({ b, stockage, moteur, file, ops, reglages, sessions: creerSessions(b), appareils: creerAppareils(b), port: config.PORT, telegram: () => telegram, changerTelegram, accorderIndex, jeton, journal: o.journal === true });
+  const app = await creerApi({ b, stockage, moteur, file, ops, reglages, sessions: creerSessions(b), appareils: creerAppareils(b), agents: creerAgents(b), port: config.PORT, telegram: () => telegram, changerTelegram, accorderIndex, jeton, journal: o.journal === true });
   file.demarrer();
   await rangerReception(stockage);
   ouvrirTelegram();

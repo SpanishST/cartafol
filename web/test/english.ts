@@ -114,6 +114,8 @@ try {
     await lien('Phones').click(); await p.getByLabel('Address the phone will use').fill('http://192.168.1.20:8080'); await bouton('Show the code').click(); await p.getByRole('img', { name: /Code to scan/ }).waitFor(); await inspecter('phones');
     await lien('Telegram').click(); await p.getByLabel('Bot token').fill('faux'); await bouton('Check').click(); await p.getByText('This is not a bot token').waitFor(); await inspecter('telegram-error');
     await p.getByLabel('Bot token').fill(JETON); await bouton('Check').click(); await p.getByText('@cartafol_test_bot').waitFor(); await bouton('Show the code').click(); await p.getByRole('img', { name: /Code to scan/ }).waitFor(); await inspecter('telegram');
+    await lien('AI agents').click(); await p.getByLabel('Agent name').fill('Claude'); await bouton('Create access').click(); await p.getByText('Run this in a terminal').waitFor(); await inspecter('agents');
+    for (const app of ['Claude Desktop', 'Another application']) { await p.getByLabel('Your application').selectOption(app); await inspecter(`agents-${app.toLowerCase().replaceAll(' ', '-')}`); }
     await lien('Account').click(); await p.getByLabel('Current password').fill('faux'); await p.getByLabel('New password').fill('another drawer'); await bouton('Change').click(); await p.getByText('Incorrect password.').waitFor(); await inspecter('account');
     await p.goto(`${adresse}/documents/9999`); await p.getByRole('heading', { name: 'This document no longer exists' }).waitFor(); await inspecter('missing');
     await p.goto(`${adresse}/nowhere`); await p.getByRole('heading', { name: 'This page does not exist' }).waitFor(); await inspecter('not-found');

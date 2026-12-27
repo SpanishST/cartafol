@@ -12,6 +12,7 @@ import type { Langue } from '../../core/src/shared/i18n.ts';
 import { Moteur } from './engine.tsx';
 import { Compte, Telegram } from './telegram.tsx';
 import { Telephones } from './phones.tsx';
+import { Agents } from './agents.tsx';
 
 export const App = () => {
   const client = useQueryClient();
@@ -31,6 +32,7 @@ export const App = () => {
     <Route path="/engine"><Moteur /></Route>
     <Route path="/telegram"><Telegram /></Route>
     <Route path="/phones"><Telephones /></Route>
+    <Route path="/agents"><Agents /></Route>
     <Route path="/account"><Compte /></Route>
     <Route><Introuvable /></Route>
   </Switch></Cadre></FournisseurAjout></FournisseurAvis>;
@@ -105,6 +107,7 @@ const Cadre = ({ children }: { children: ReactNode }) => {
       <Lien vers="/engine" icone="chip" actif={lieu === '/engine'}>{t('Moteur IA')}</Lien>
       <Lien vers="/phones" icone="phone" actif={lieu === '/phones'}>{t('Téléphones')}</Lien>
       <Lien vers="/telegram" icone="chat" actif={lieu === '/telegram'}>Telegram</Lien>
+      <Lien vers="/agents" icone="plug" actif={lieu === '/agents'}>{t('Agents IA')}</Lien>
       <Lien vers="/account" icone="user" actif={lieu === '/account'}>{t('Compte')}</Lien>
       <div className="rangee entre domaines"><h2>{t('Domaines')}</h2><Link href="/domains" aria-label={t('Gérer les domaines')} aria-current={lieu === '/domains' ? 'page' : undefined}>{t('Gérer')}</Link></div>
       {domaines.data?.filter((d) => d.documents || d.nom === choisi).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ domaine: d.nom, ...(espaces ? { espaces } : {}) })}`} className="domaine" aria-current={choisi === d.nom ? 'page' : undefined}><span>{d.nom}</span><span className="discret">{d.documents}</span></Link>)}

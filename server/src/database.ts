@@ -72,6 +72,9 @@ UPDATE document SET espace_id = 1;
 CREATE INDEX document_espace ON document (espace_id);
 -- L'espace où partent les photos de ce compte : le dernier choisi, vide pour celui par défaut
 ALTER TABLE telegram_compte ADD COLUMN espace_id INTEGER REFERENCES espace;
+`, `
+-- Agents IA reliés par MCP. modifier : 0 = lecture seule ; vu_le : vide tant qu'il ne s'est pas connecté
+CREATE TABLE agent (id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, empreinte TEXT NOT NULL UNIQUE, modifier INTEGER NOT NULL, cree_le TEXT NOT NULL, vu_le TEXT);
 `];
 
 export type Base = ReturnType<typeof ouvrirBase>;

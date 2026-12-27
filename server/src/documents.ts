@@ -49,6 +49,10 @@ export const domaineParNom = (b: Base, nom: string) => b.un<{ id: number; proteg
 /** L'espace choisi, sinon celui par défaut. Un espace supprimé entre-temps ne doit pas faire perdre un envoi. */
 export const espaceOuDefaut = (b: Base, id: number | null | undefined) => b.un<{ id: number }>('SELECT id FROM espace WHERE id = ? OR protege = 1 ORDER BY protege LIMIT 1', id ?? null)!.id;
 export const espaces = (b: Base) => b.tous<{ id: number; nom: string; protege: number }>('SELECT id, nom, protege FROM espace ORDER BY protege DESC, id');
+/** Avec leur nombre de documents. */
+export const listerEspaces = (b: Base) => { const n = new Map(b.tous<{ id: number; n: number }>("SELECT espace_id id, count(*) n FROM document WHERE etat <> 'en_cours' GROUP BY espace_id").map((x) => [x.id, x.n])); return espaces(b).map((e) => ({ ...e, documents: n.get(e.id) ?? 0 })); };
+/** Le nombre de documents ne compte que ces espaces, en JSON ; null pour tous. */
+export const listerDomaines = (b: Base, dans: string | null = null) => b.tous<{ id: number; nom: string; description: string; protege: number; documents: number }>("SELECT o.id, o.nom, o.description, o.protege, (SELECT count(*) FROM document WHERE domaine_id = o.id AND etat <> 'en_cours' AND (?1 IS NULL OR espace_id IN (SELECT value FROM json_each(?1)))) documents FROM domaine o ORDER BY o.ordre, o.id", dans);
 
 /** Le domaine de ce qui n'entre nulle part ailleurs. Son nom dépend de la langue, pas sa protection. */
 const domaineParDefaut = (b: Base) => b.un<{ id: number }>('SELECT id FROM domaine WHERE protege = 1')!.id;

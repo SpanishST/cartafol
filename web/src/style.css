@@ -30,6 +30,7 @@ nav>p{padding:0 12px}
 main{min-width:0;padding:32px clamp(16px,3.4vw,48px) 96px}main>section,.etroit>section,.etroit>form,.etroit>ol{margin-top:36px}main>.alerte{margin-top:20px}
 .chapeau{max-width:62ch;margin-top:10px;color:var(--gris)}.etroit{max-width:960px}
 main.seul{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;min-height:100vh;padding:16px}main.seul form{width:min(420px,100%);padding:32px}main.seul .marque{padding:0}main.seul h1{font-size:26px}summary{cursor:pointer;color:var(--accent)}code{font-family:'Cascadia Mono',Consolas,monospace;font-size:14px}
+.code{margin:0;padding:14px 16px;border-radius:12px;background:var(--fond);font:14px/1.5 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.carte .bascule{margin:0}
 .exemple{display:flex;flex-direction:column;gap:2px;min-height:94px;padding:14px 16px;border-radius:12px;background:var(--fond)}
 .vide{display:flex;flex-direction:column;align-items:flex-start;gap:16px;max-width:60ch;margin-top:14px}.carte.vide{max-width:none}
 

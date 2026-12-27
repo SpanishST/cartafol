@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { Espaces, Numero, valider } from './api.ts';
 import type { Base } from './database.ts';
 import { renommerDomaine, traduireDepart } from './default-domains.ts';
-import { domaineParNom, espaces } from './documents.ts';
+import { domaineParNom, espaces, listerDomaines, listerEspaces } from './documents.ts';
 import { enClair, t } from './i18n.ts';
 import { dessiner } from './link.ts';
 import { Refus, type Operations } from './operations.ts';
@@ -27,8 +27,7 @@ const JETON_BOT = /^\d+:[\w-]{30,}$/;
 export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglages, telegram, changerTelegram, accorderIndex }: Services) => {
   // --- Domaines
   const Domaine = z.strictObject({ nom: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
-  /** Le nombre de documents ne compte que ces espaces. */
-  const domaines = (dans: string | null = null) => b.tous("SELECT o.id, o.nom, o.description, o.protege, (SELECT count(*) FROM document WHERE domaine_id = o.id AND etat <> 'en_cours' AND (?1 IS NULL OR espace_id IN (SELECT value FROM json_each(?1)))) documents FROM domaine o ORDER BY o.ordre, o.id", dans);
+  const domaines = (dans: string | null = null) => listerDomaines(b, dans);
   const unique = (nom: string, sauf = 0) => { const d = domaineParNom(b, nom); if (d && d.id !== sauf) throw new Refus(409, 'Le domaine « {nom} » existe déjà.', { nom }); };
   const existe = (id: number) => { const d = b.un<{ protege: number; nom: string; description: string }>('SELECT protege, nom, description FROM domaine WHERE id = ?', id); if (!d) throw new Refus(404, 'Domaine inconnu.'); return d; };
   app.get('/api/domaines', async (req) => domaines(ops.filtreEspaces(valider(z.object({ espaces: Espaces }), req.query).espaces)));
@@ -67,7 +66,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
 
   // --- Espaces : des documents tenus à part, par exemple personnels et professionnels. Les domaines sont communs.
   const Espace = z.strictObject({ nom: z.string().trim().min(1).max(40) });
-  const listeEspaces = () => { const n = new Map(b.tous<{ id: number; n: number }>("SELECT espace_id id, count(*) n FROM document WHERE etat <> 'en_cours' GROUP BY espace_id").map((x) => [x.id, x.n])); return espaces(b).map((e) => ({ ...e, documents: n.get(e.id) ?? 0 })); };
+  const listeEspaces = () => listerEspaces(b);
   const espaceLibre = (nom: string, sauf = 0) => { const e = b.un<{ id: number }>('SELECT id FROM espace WHERE nom = ?', nom); if (e && e.id !== sauf) throw new Refus(409, 'L’espace « {nom} » existe déjà.', { nom }); };
   const espace = (id: number) => { const e = espaces(b).find((x) => x.id === id); if (!e) throw new Refus(404, 'Cet espace n’existe plus.'); return e; };
   app.get('/api/espaces', async () => listeEspaces());

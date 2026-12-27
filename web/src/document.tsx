@@ -4,7 +4,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link, useLocation, useSearch } from 'wouter';
 import { appeler, Erreur, lire, type Champ as ChampLu, type Envoi, type Fiche as Doc, type Modification, type Question, type Resume } from './api.ts';
-import { Alerte, Dialogue, Icone, messageDe, useAvis, useEspaces, usePage, Vignette } from './common.tsx';
+import { copierTexte, Alerte, Dialogue, Icone, messageDe, useAvis, useEspaces, usePage, Vignette } from './common.tsx';
 import { useDomaines } from './domains.tsx';
 import { reperer, surligner } from './highlight.ts';
 import { t } from './i18n.tsx';
@@ -118,8 +118,7 @@ const Lecteur = ({ d, rafraichir, page, setPage, vue, setVue, cible }: { d: Doc;
   }, [vue, cible, page, d]);
   const copier = async () => {
     const tout = d.contenu.map((x) => x.contenu).join('\n\n');
-    // Le presse-papiers moderne demande HTTPS, rare à la maison.
-    try { await navigator.clipboard.writeText(tout); } catch { const z = document.createElement('textarea'); z.value = tout; document.body.append(z); z.select(); const ok = document.execCommand('copy'); z.remove(); if (!ok) { avis({ texte: t('La copie a échoué. Sélectionnez le texte à la main.'), erreur: true }); return; } }
+    if (!(await copierTexte(tout))) { avis({ texte: t('La copie a échoué. Sélectionnez le texte à la main.'), erreur: true }); return; }
     avis({ texte: t('Contenu copié.|Contenu des {n} pages copié.', { n }) });
   };
   if (!p) return null;
