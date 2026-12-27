@@ -87,7 +87,8 @@ test('envoi page par page : demandes refusées, vieux dossiers effacés', async 
 
 test('même fichier envoyé deux fois en même temps, l’une échoue : l’original reste', async () => {
   const s = await nouveau(), [p] = await photos(1);
-  await Promise.all(Array.from({ length: 6 }, (_, i) => (i % 2 ? s.envoyer([p!, Buffer.from('illisible')]) : s.envoyer([p!]))));
+  const r = await Promise.all(Array.from({ length: 6 }, (_, i) => (i % 2 ? s.envoyer([p!, Buffer.from('illisible')]) : s.envoyer([p!]))));
+  assert.ok(r.every(({ code }, i) => (i % 2 ? code === 415 : code < 300)), JSON.stringify(r));
   await s.repos();
   const { chemin } = s.base.un<{ chemin: string }>('SELECT chemin FROM fichier')!;
   assert.ok(fs.existsSync(path.join(s.dossier, chemin)));

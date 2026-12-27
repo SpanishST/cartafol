@@ -24,7 +24,9 @@ export type Modification = { titre?: string | undefined; description?: string | 
 
 /** Tout ce que l'API et Telegram savent faire sur les envois et les documents. */
 export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
-  const effacer = async (chemins: string[]) => { for (const f of chemins) await stockage.supprimer(f); };
+  /** Originaux tenus par des réceptions en cours : l'échec de l'une ne doit pas effacer le fichier d'une autre. */
+  const tenus = new Map<string, number>();
+  const effacer = async (chemins: string[]) => { for (const f of chemins) await stockage.supprimer(f, () => !tenus.has(f) && !b.un('SELECT 1 FROM fichier WHERE chemin = ?', f)); };
 
   const etatEnvoi = (id: string) => {
     const e = b.un<{ id: string; recu_le: string; erreur: string | null }>('SELECT id, recu_le, erreur FROM envoi WHERE id = ?', id);
@@ -46,9 +48,6 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
   const pret = (id: number) => { const d = document(id); if (d.etat === 'en_cours') throw new Refus(409, 'Document en cours de lecture, réessayez dans un instant.'); return d; };
   const idDomaine = (nom: string | undefined) => { if (nom === undefined) return null; const d = domaineParNom(b, nom); if (!d) throw new Refus(404, 'Domaine inconnu : {nom}.', { nom }); return d.id; };
 
-  /** Originaux tenus par des réceptions en cours : l'échec de l'une ne doit pas effacer le fichier d'une autre. */
-  const tenus = new Map<string, number>();
-
   /** Reçoit des fichiers un par un, puis crée l'envoi. Toujours finir par `nettoyer`. */
   const recevoir = () => {
     const recus: { nom: string; sha256: string; chemin: string }[] = [];
@@ -69,13 +68,15 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
       terminer(id: string, coupes: number[] | null): { envoi: string | null; nouveau: boolean; doublons: typeof doublons } {
         // Même envoi reçu deux fois après une coupure : on répond comme la première fois.
         if (b.un('SELECT 1 FROM envoi WHERE id = ?', id)) return { envoi: id, nouveau: false, doublons: [] };
-        if (!recus.length) {
+        // Le même fichier a pu arriver par un autre envoi depuis `ajouter`.
+        const neufs = recus.filter((r) => { const deja = b.un<{ envoi_id: string }>('SELECT envoi_id FROM fichier WHERE sha256 = ?', r.sha256); if (deja) doublons.push({ nom: r.nom, envoi: deja.envoi_id }); return !deja; });
+        if (!neufs.length) {
           if (!doublons.length) throw new Refus(400, 'Aucun fichier reçu.');
           return { envoi: null, nouveau: false, doublons };
         }
         b.transaction(() => {
           b.faire('INSERT INTO envoi (id, recu_le, coupes) VALUES (?, ?, ?)', id, maintenant(), coupes && JSON.stringify(coupes));
-          recus.forEach((r, i) => b.faire('INSERT INTO fichier (envoi_id, ordre, sha256, nom, chemin) VALUES (?, ?, ?, ?, ?)', id, i + 1, r.sha256, r.nom, r.chemin));
+          neufs.forEach((r, i) => b.faire('INSERT INTO fichier (envoi_id, ordre, sha256, nom, chemin) VALUES (?, ?, ?, ?, ?)', id, i + 1, r.sha256, r.nom, r.chemin));
           planifier(b, 'extraction', id);
         });
         file.reveiller();
@@ -84,7 +85,7 @@ export const creerOperations = (b: Base, stockage: Stockage, file: File) => {
       /** Envoi refusé ou déjà connu : ne laisser aucun fichier orphelin. */
       async nettoyer() {
         for (const { chemin } of recus) { const n = tenus.get(chemin)! - 1; if (n) tenus.set(chemin, n); else tenus.delete(chemin); }
-        for (const { chemin } of recus) if (!tenus.has(chemin) && !b.un('SELECT 1 FROM fichier WHERE chemin = ?', chemin)) await stockage.supprimer(chemin);
+        await effacer(recus.map((r) => r.chemin));
       },
     };
   };
