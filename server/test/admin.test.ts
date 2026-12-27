@@ -172,6 +172,67 @@ test('réglages : la clé saisie débloque la file, reste secrète et survit au 
   assert.deepEqual([(await api('GET', '/api/reglages')).corps.cle, (await api('GET', '/api/reglages')).corps.a_ressaisir], [null, ['OPENROUTER_API_KEY']]);
 });
 
+test('réglages : la recherche peut passer par un autre service, avec sa propre clé', async () => {
+  const service = async (cle: string) => {
+    const recu: { url: string; cle: string; corps: any }[] = [], etat = { code: 200 };
+    const h = http.createServer(async (req, res) => {
+      let t = ''; for await (const c of req) t += c;
+      const d = JSON.parse(t);
+      recu.push({ url: req.url!, cle: req.headers.authorization!, corps: d });
+      res.setHeader('Content-Type', 'application/json');
+      const code = req.headers.authorization === `Bearer ${cle}` ? etat.code : 401;
+      if (code !== 200) { res.statusCode = code; res.end(JSON.stringify({ error: { code, message: 'refus' } })); return; }
+      const nom = d.response_format?.json_schema.name;
+      const v = nom === 'extraction' ? { pages: [{ contenu: CONTENUS[1], debut_document: true }] } : nom ? classerTexte(d.messages[1].content[0].text) : null;
+      res.end(JSON.stringify(v ? { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(v) } }] } : { data: d.input.map((x: string, index: number) => ({ index, embedding: vecteur(x) })) }));
+    }).listen(0, '127.0.0.1');
+    await once(h, 'listening');
+    menage.push(() => { h.closeAllConnections(); h.close(); });
+    return { recu, etat, url: `http://127.0.0.1:${(h.address() as { port: number }).port}` };
+  };
+  const lecture = await service('cle-lecture-1111'), sens = await service('cle-sens-2222'), dossier = dossierTemporaire();
+  const x = await creerServeur(lireConfig({ CARTAFOL_DATA: dossier, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: lecture.url, OPENROUTER_API_KEY: 'cle-lecture-1111' }), { delaiMs: 20, pauseMs: 5 });
+  menage.push(async () => { await x.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
+  const api = async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.jeton}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, corps: r.json(), brut: r.body }; };
+  const essayer = async () => (await api('POST', '/api/reglages/tester-recherche')).corps.erreur;
+
+  // Par défaut, le même service et la même clé.
+  let v = (await api('GET', '/api/reglages')).corps;
+  assert.deepEqual([v.url_recherche, v.cle_recherche], ['', null]);
+  assert.equal(await essayer(), null);
+  assert.deepEqual([lecture.recu.at(-1)!.url, lecture.recu.at(-1)!.corps.provider.zdr, sens.recu.length], ['/embeddings', true, 0]);
+
+  assert.equal((await api('PATCH', '/api/reglages', { url_recherche: sens.url })).code, 400, 'la clé de lecture ne sert pas ailleurs');
+  assert.equal((await api('PATCH', '/api/reglages', { url_recherche: 'file:///etc', cle_recherche: 'x' })).code, 400);
+  const r = await api('PATCH', '/api/reglages', { url_recherche: `${sens.url}/`, cle_recherche: 'cle-sens-2222' });
+  assert.deepEqual([r.corps.url_recherche, r.corps.cle_recherche, r.corps.cle], [sens.url, '2222', '1111']);
+  assert.doesNotMatch(r.brut, /cle-sens/);
+
+  // Des erreurs répétées font abandonner l'indexation ; corriger les réglages la relance, sans changer de modèle.
+  sens.etat.code = 400;
+  const corps = new FormData();
+  corps.append('f', new Blob([new Uint8Array((await photos(1))[0]!)]), 'a.png');
+  const q = new Request('http://x', { method: 'POST', body: corps });
+  await x.app.inject({ method: 'POST', url: '/api/envois', headers: { authorization: `Bearer ${x.jeton}`, 'content-type': q.headers.get('content-type')! }, payload: Buffer.from(await q.arrayBuffer()) });
+  await jusqua(() => x.base.un('SELECT 1 FROM passage') && !x.base.un('SELECT 1 FROM tache'));
+  assert.equal((await api('GET', '/api/reglages')).corps.index.faits, 0);
+  assert.match(await essayer(), /Service de recherche, erreur 400/);
+  sens.etat.code = 200;
+  await api('PATCH', '/api/reglages', { url_recherche: sens.url });
+  await jusqua(async () => { const { index } = (await api('GET', '/api/reglages')).corps; return index.total && index.total === index.faits; });
+  assert.ok(sens.recu.every((k) => k.url === '/embeddings' && k.cle === 'Bearer cle-sens-2222' && !('provider' in k.corps)));
+  assert.ok(lecture.recu.every((k) => k.cle === 'Bearer cle-lecture-1111'));
+  assert.equal(lecture.recu.filter((k) => k.url === '/embeddings').length, 1);
+  for (const f of fs.readdirSync(dossier).filter((f) => f.startsWith('cartafol.db'))) assert.equal(fs.readFileSync(path.join(dossier, f)).includes('cle-sens-2222'), false, f);
+
+  // Retour au même service : l'autre clé est oubliée.
+  v = (await api('PATCH', '/api/reglages', { url_recherche: '' })).corps;
+  assert.deepEqual([v.url_recherche, v.cle_recherche, x.reglages.lire().SEARCH_API_KEY], ['', null, '']);
+  const n = sens.recu.length;
+  assert.equal(await essayer(), null);
+  assert.equal(sens.recu.length, n);
+});
+
 test('Telegram se règle, se change et se retire sans redémarrer', async () => {
   const tg = await fauxTelegram();
   menage.push(() => tg.fermer());

@@ -490,7 +490,6 @@ export default {
     'Langue des fiches enregistrée.': 'Sprache der Einträge gespeichert.',
     'Recherche par le sens': 'Suche nach Bedeutung',
     'Elle retrouve un document décrit avec d’autres mots que les siens. Changer de modèle refait tout l’index.': 'Sie findet ein Dokument, auch wenn du es mit anderen Wörtern beschreibst. Ein Modellwechsel baut den ganzen Index neu auf.',
-    'Modèle de recherche enregistré.': 'Suchmodell gespeichert.',
     'Modèle': 'Modell',
     'Aucun document à indexer.': 'Keine Dokumente zu indexieren.',
     '{n} passage indexé.|{n} passages indexés.': '{n} Abschnitt indexiert.|{n} Abschnitte indexiert.',

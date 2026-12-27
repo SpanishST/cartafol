@@ -32,7 +32,7 @@ const moteurRegle = (reglages: GestionReglages, b: Base, pauseMs?: number): Mote
     const c = reglages.lire();
     return creerOpenRouter({
       url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY, modele: c.MODEL, modeleTexte: c.TEXT_MODEL, raisonnement: c.REASONING,
-      embeddings: { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, ...(pauseMs === undefined ? {} : { pauseMs }),
+      embeddings: { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS, service: c.SEARCH_URL ? { url: c.SEARCH_URL, cle: c.SEARCH_API_KEY } : undefined }, ...(pauseMs === undefined ? {} : { pauseMs }),
       avant: () => { const { MONTHLY_BUDGET: max } = reglages.lire(); if (depenseDuMois(b) >= max) throw new BudgetAtteint({ m: 'Plafond mensuel de {max} $ atteint. Il se change dans Cartafol, page Moteur IA.' satisfies Cle, p: { max } }); },
       apres: (a) => { b.faire('INSERT INTO appel (fait_le, route, modele, cout, entree, sortie, ms, erreur) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', maintenant(), a.route, a.modele, a.usage.cout, a.usage.entree, a.usage.sortie, a.usage.ms, a.erreur); },
     });

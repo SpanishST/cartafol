@@ -490,7 +490,6 @@ export default {
     'Langue des fiches enregistrée.': 'Idioma de las fichas guardado.',
     'Recherche par le sens': 'Búsqueda por significado',
     'Elle retrouve un document décrit avec d’autres mots que les siens. Changer de modèle refait tout l’index.': 'Encuentra un documento descrito con palabras distintas de las suyas. Cambiar de modelo rehace todo el índice.',
-    'Modèle de recherche enregistré.': 'Modelo de búsqueda guardado.',
     'Modèle': 'Modelo',
     'Aucun document à indexer.': 'No hay documentos que indexar.',
     '{n} passage indexé.|{n} passages indexés.': '{n} fragmento indexado.|{n} fragmentos indexados.',

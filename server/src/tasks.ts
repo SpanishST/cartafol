@@ -107,17 +107,19 @@ export const creerFile = (b: Base, stockage: Stockage, moteur: Moteur, journal: 
     if (suivante !== null && actifs.size < ouvriers) minuterie = setTimeout(avancer, Math.max(50, suivante - Date.now()));
   };
 
+  /** Reprend aussi les indexations abandonnées après trop d'erreurs. */
+  const replanifierIndex = () => b.faire("INSERT OR IGNORE INTO tache (type, cible) SELECT DISTINCT 'indexation', document_id FROM passage WHERE indexe = 0");
+
   return {
     demarrer() {
       b.faire("UPDATE tache SET etat = 'a_faire' WHERE etat = 'en_cours'");
-      // Reprend aussi les indexations abandonnées après trop d'erreurs.
-      b.faire("INSERT OR IGNORE INTO tache (type, cible) SELECT DISTINCT 'indexation', document_id FROM passage WHERE indexe = 0");
+      replanifierIndex();
       avancer();
     },
     /** `f` est appelée à la fin de chaque tâche, réussie ou non. */
     ecouter(f: () => void) { signaler = f; },
     /** Les tâches qui attendaient un moteur repartent tout de suite, par exemple après la saisie d'une clé. */
-    reprendre() { b.faire("UPDATE tache SET prochaine = 0, attentes = 0, erreur = NULL WHERE etat = 'a_faire' AND attentes > 0"); avancer(); },
+    reprendre() { b.faire("UPDATE tache SET prochaine = 0, attentes = 0, erreur = NULL WHERE etat = 'a_faire' AND attentes > 0"); replanifierIndex(); avancer(); },
     /** À appeler après avoir planifié une tâche. */
     reveiller: avancer,
     /** Les tâches en cours reprendront au prochain démarrage. */

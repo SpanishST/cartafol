@@ -176,8 +176,10 @@ The models compared are in `bench/models.json`, the categories in `bench/domains
 
 Pages, the text read and searches are sent to the AI service you choose. Two good options:
 
-- **A local model:** nothing is sent to an AI provider. Qwen4 35B A3B works well for this task. On the “AI engine” page, enter the address of your server, which must be compatible with the OpenAI API, accept images and follow a JSON schema. Enter any text as the key if it needs none. Searching by meaning also needs an embedding model on the same server, with at least 1,024 dimensions, such as Qwen3 Embedding 8B. In Docker, `localhost` is the container: use the address of the machine.
+- **A local model:** nothing is sent to an AI provider. Qwen4 35B A3B works well for this task. On the “AI engine” page, enter the address of your server, which must be compatible with the OpenAI API, accept images and follow a JSON schema. Enter any text as the key if it needs none. Searching by meaning also needs an embedding model with at least 1,024 dimensions, such as Qwen3 Embedding 8B. It can run on the same server or on another one: see below. In Docker, `localhost` is the container: use the address of the machine.
 - **A service such as OpenRouter, with strict ZDR (zero data retention):** in your workspace, set the default [guardrail](https://openrouter.ai/workspaces/default/guardrails) to enforce ZDR for all model groups and choose “ZDR only”, so that no safety retention is allowed either. The rule then applies to every request, whatever the application.
+
+The embedding model can use a different service, with its own address and key: “AI engine” page, “Search by meaning”, “Another service”. By default it uses the same one as reading. That service receives the text of your documents and your searches, never the images.
 
 With OpenRouter, Cartafol already asks for this on each request: it only accepts providers that declare they retain no data (`zdr`) and collect none (`data_collection: deny`). These are commitments from the providers, not a technical guarantee: for your most sensitive papers, use a local model.
 

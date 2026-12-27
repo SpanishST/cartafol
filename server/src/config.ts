@@ -18,6 +18,9 @@ const Env = z.object({
   TEXT_MODEL: z.string().default(''),
   REASONING: z.enum(['none', 'low', 'medium', 'high']).default('none'),
   SEARCH_MODEL: z.string().default('qwen/qwen3-embedding-8b'),
+  /** Service des embeddings. Absent ou vide : le même que pour le modèle, avec sa clé. */
+  SEARCH_URL: z.url().optional(),
+  SEARCH_API_KEY: z.string().default(''),
   SEARCH_DIMENSIONS: z.coerce.number().int().positive().default(1024),
   MONTHLY_BUDGET: z.coerce.number().nonnegative().default(5),
   TELEGRAM_TOKEN: z.string().regex(/^\d+:[\w-]{30,}$/, 'recopiez le jeton donné par @BotFather, de la forme 123456:ABC…').optional(),

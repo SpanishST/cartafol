@@ -103,9 +103,9 @@ try {
     await s.api('DELETE', '/api/espaces/2?remplacement=1');
   });
   await etape('moteur, langue des fiches', async () => {
-    await lien('AI engine').click(); await p.getByLabel('Key', { exact: true }).fill('sk-essai-1234'); await bouton('Save and test').click();
+    await lien('AI engine').click(); await p.getByLabel('Key', { exact: true }).fill('sk-essai-1234'); await bouton('Save and test').first().click();
     await p.getByText('The sample invoice was read correctly').waitFor(); await inspecter('engine');
-    modele.panne = 'x'; await bouton('Save and test').click(); await p.getByText('Settings saved, but the test fails').waitFor(); await inspecter('engine-error'); modele.panne = '';
+    modele.panne = 'x'; await bouton('Save and test').first().click(); await p.getByText('Settings saved, but the test fails').waitFor(); await inspecter('engine-error'); modele.panne = '';
     assert.equal(await p.getByLabel('Titles and descriptions in').inputValue(), 'en');
     await p.getByLabel('Titles and descriptions in').selectOption('fr'); await lien(/^Logement/).waitFor();
     await p.getByLabel('Titles and descriptions in').selectOption('en'); await lien(/^Logement/).waitFor({ state: 'detached' });

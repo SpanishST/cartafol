@@ -85,25 +85,29 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
   // --- Moteur IA
   const voir = () => {
     const c = reglages.lire(), i = b.un<{ total: number; faits: number }>('SELECT count(*) total, coalesce(sum(indexe), 0) faits FROM passage')!;
-    return { langue: c.CARTAFOL_LANGUAGE ?? 'fr' as const, url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, modele: c.MODEL, modele_texte: c.TEXT_MODEL, raisonnement: c.REASONING, modele_recherche: c.SEARCH_MODEL, plafond: c.MONTHLY_BUDGET, depense: depenseDuMois(b), index: i, a_ressaisir: reglages.illisibles() };
+    return { langue: c.CARTAFOL_LANGUAGE ?? 'fr' as const, url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, modele: c.MODEL, modele_texte: c.TEXT_MODEL, raisonnement: c.REASONING, modele_recherche: c.SEARCH_MODEL, url_recherche: c.SEARCH_URL ?? '', cle_recherche: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, plafond: c.MONTHLY_BUDGET, depense: depenseDuMois(b), index: i, a_ressaisir: reglages.illisibles() };
   };
   app.get('/api/reglages', async () => voir());
   app.patch('/api/reglages', async (req) => {
     const modele = z.string().trim().min(1, 'indiquez un modèle').max(200);
+    const adresse = z.url({ protocol: /^https?$/, error: 'adresse invalide' }).transform((u) => u.replace(/\/+$/, '')), cle = z.string().trim().min(1).max(500);
     const p = valider(z.strictObject({
       langue: z.enum(CODES).optional(),
-      url: z.url({ protocol: /^https?$/, error: 'adresse invalide' }).transform((u) => u.replace(/\/+$/, '')).optional(), cle: z.string().trim().min(1).max(500).optional(), modele: modele.optional(), modele_texte: z.string().trim().max(200).optional(),
-      raisonnement: z.enum(['none', 'low', 'medium', 'high']).optional(), modele_recherche: modele.optional(), plafond: z.number().nonnegative().max(10_000).optional(),
+      url: adresse.optional(), cle: cle.optional(), modele: modele.optional(), modele_texte: z.string().trim().max(200).optional(),
+      raisonnement: z.enum(['none', 'low', 'medium', 'high']).optional(), modele_recherche: modele.optional(), url_recherche: z.literal('').or(adresse).optional(), cle_recherche: cle.optional(), plafond: z.number().nonnegative().max(10_000).optional(),
     }), req.body);
     // Ne jamais envoyer une clé enregistrée à une nouvelle adresse sans qu'elle soit ressaisie.
     if (p.url !== undefined && p.url !== reglages.lire().OPENROUTER_URL && !p.cle && reglages.lire().OPENROUTER_API_KEY) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
-    reglages.modifier({ CARTAFOL_LANGUAGE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODEL: p.modele, TEXT_MODEL: p.modele_texte, REASONING: p.raisonnement, SEARCH_MODEL: p.modele_recherche, MONTHLY_BUDGET: p.plafond });
+    if (p.url_recherche && p.url_recherche !== reglages.lire().SEARCH_URL && !p.cle_recherche) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
+    reglages.modifier({ CARTAFOL_LANGUAGE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODEL: p.modele, TEXT_MODEL: p.modele_texte, REASONING: p.raisonnement, SEARCH_MODEL: p.modele_recherche, SEARCH_URL: p.url_recherche, SEARCH_API_KEY: p.url_recherche === '' ? null : p.cle_recherche, MONTHLY_BUDGET: p.plafond });
     if (p.langue) traduireDepart(b, p.langue);
     accorderIndex();
     file.reprendre();
     return voir();
   });
   app.post('/api/reglages/index', async () => { accorderIndex(true); file.reprendre(); return voir(); });
+  const essayerRecherche = () => moteur.vectoriser(['essai']).then(() => null, (e: Error) => enClair(e));
+  app.post('/api/reglages/tester-recherche', async () => ({ erreur: await essayerRecherche() }));
   /** Lit la facture d'exemple avec les réglages enregistrés, sans rien garder. */
   app.post('/api/reglages/tester', async () => {
     const debut = performance.now(), avant = depenseDuMois(b), langueFiches = reglages.lire().CARTAFOL_LANGUAGE ?? 'fr';
@@ -111,8 +115,7 @@ export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglag
       const { pages } = await extraire(moteur, [fs.readFileSync(path.join(import.meta.dirname, 'sample.jpg'))], null, langueFiches);
       const { valeur } = await classer(moteur, pages.map((p) => p.contenu), b.tous<{ nom: string; description: string }>('SELECT nom, description FROM domaine ORDER BY ordre, id'), [], langueFiches);
       const lecture = { ok: true as const, titre: valeur.titre, domaine: valeur.domaine, montant_lu: valeur.champs.some((c) => c.valeur === '84.20' && !c.probleme), date_lue: valeur.date === '2026-03-18', secondes: (performance.now() - debut) / 1000, cout: depenseDuMois(b) - avant };
-      const recherche = await moteur.vectoriser(['essai']).then(() => null, (e: Error) => enClair(e));
-      return { ...lecture, erreur_recherche: recherche };
+      return { ...lecture, erreur_recherche: await essayerRecherche() };
     } catch (e) {
       if (e instanceof Error) return { ok: false as const, erreur: e instanceof ReponseInvalide ? t('Le modèle ne respecte pas le format demandé. {detail}', { detail: messageDErreur(e) }) : e instanceof MoteurIndisponible ? enClair(e) : t('Le service a refusé la demande. {detail}', { detail: messageDErreur(e) }) };
       throw e;

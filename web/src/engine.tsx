@@ -54,12 +54,28 @@ const LangueFiches = ({ r }: { r: Reglages }) => {
 };
 
 const Recherche = ({ r }: { r: Reglages }) => {
-  const client = useQueryClient(), enregistrer = useEnregistrer(), avis = useAvis(), [m, setM] = useState(r.modele_recherche), pret = r.index.faits >= r.index.total;
-  const faire = async (f: () => Promise<unknown>, texte: string) => { try { await f(); avis({ texte }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
+  const client = useQueryClient(), enregistrer = useEnregistrer(), avis = useAvis(), pret = r.index.faits >= r.index.total;
+  const [m, setM] = useState(r.modele_recherche), [aPart, setAPart] = useState(!!r.url_recherche), [url, setUrl] = useState(r.url_recherche), [cle, setCle] = useState('');
+  const [occupe, setOccupe] = useState(false), [essai, setEssai] = useState<{ erreur: string | null; enregistre: boolean } | null>(null);
+  const valider = async (e: FormEvent) => {
+    e.preventDefault(); setOccupe(true); setEssai(null);
+    let enregistre = false;
+    try {
+      const n = await enregistrer({ modele_recherche: m, url_recherche: aPart ? url : '', ...(aPart && cle ? { cle_recherche: cle } : {}) });
+      enregistre = true; setUrl(n.url_recherche); setCle('');
+      setEssai({ ...await appeler<{ erreur: string | null }>('POST', '/api/reglages/tester-recherche'), enregistre }); void client.invalidateQueries({ queryKey: ['reglages'] });
+    } catch (x) { setEssai({ erreur: messageDe(x), enregistre }); }
+    setOccupe(false);
+  };
+  const reconstruire = async () => { try { client.setQueryData(['reglages'], await appeler<Reglages>('POST', '/api/reglages/index')); avis({ texte: t('L’index est en reconstruction.') }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
   return <section aria-labelledby="t-sens"><h2 id="t-sens">{t('Recherche par le sens')}</h2><p className="discret">{t('Elle retrouve un document décrit avec d’autres mots que les siens. Changer de modèle refait tout l’index.')}</p>
-    <form className="grille" onSubmit={(e) => { e.preventDefault(); void faire(() => enregistrer({ modele_recherche: m }), t('Modèle de recherche enregistré.')); }}>
+    <form className="pile" onSubmit={valider}><div className="grille">
+      <Champ label={t('Service')} aide={aPart ? t('Il reçoit le texte des documents et vos recherches.') : r.url}>{(p) => <select {...p} value={aPart ? 'autre' : 'meme'} onChange={(e) => setAPart(e.target.value === 'autre')}><option value="meme">{t('Le même que pour lire les documents')}</option><option value="autre">{t('Un autre service')}</option></select>}</Champ>
+      {aPart && <><Champ label={t('Adresse du service')}>{(p) => <input {...p} type="url" required placeholder="https://api.openai.com/v1" value={url} onChange={(e) => setUrl(e.target.value)} />}</Champ>
+        <Champ label={t('Clé')} aide={r.cle_recherche ? t('Une clé est enregistrée, elle finit par {fin}.', { fin: r.cle_recherche }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.cle_recherche} placeholder={r.cle_recherche ? t('Laisser vide pour la garder') : t('Collez votre clé')} value={cle} onChange={(e) => setCle(e.target.value)} />}</Champ></>}
       <Champ label={t('Modèle')} aide={!r.index.total ? t('Aucun document à indexer.') : pret ? t('{n} passage indexé.|{n} passages indexés.', { n: r.index.total }) : t('Indexation : {faits} passages sur {total}.', { faits: r.index.faits, total: r.index.total })}>{(p) => <input {...p} required value={m} onChange={(e) => setM(e.target.value)} />}</Champ>
-      <div className="rangee bas"><button className="bouton contour" disabled={m === r.modele_recherche}>{t('Enregistrer')}</button><button type="button" className="bouton nu" disabled={!r.index.total} onClick={() => void faire(async () => client.setQueryData(['reglages'], await appeler<Reglages>('POST', '/api/reglages/index')), t('L’index est en reconstruction.'))}>{t('Reconstruire l’index')}</button></div></form></section>;
+    </div><div className="rangee"><button className="bouton contour" disabled={occupe}>{occupe ? t('Test en cours…') : t('Enregistrer et tester')}</button><button type="button" className="bouton nu" disabled={!r.index.total} onClick={() => void reconstruire()}>{t('Reconstruire l’index')}</button></div>
+    {essai && (essai.erreur === null ? <Alerte ton="bien">{t('Réglages enregistrés, la recherche par le sens marche.')}</Alerte> : <Alerte>{essai.enregistre ? t('Réglages enregistrés, mais le test échoue. {erreur}', { erreur: essai.erreur }) : essai.erreur}</Alerte>)}</form></section>;
 };
 
 const Plafond = ({ r }: { r: Reglages }) => {

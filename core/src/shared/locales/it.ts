@@ -491,7 +491,6 @@ export default {
     'Langue des fiches enregistrée.': 'Lingua delle schede salvata.',
     'Recherche par le sens': 'Ricerca per significato',
     'Elle retrouve un document décrit avec d’autres mots que les siens. Changer de modèle refait tout l’index.': 'Trova un documento descritto con parole diverse dalle sue. Cambiare modello rifà tutto l’indice.',
-    'Modèle de recherche enregistré.': 'Modello di ricerca salvato.',
     'Modèle': 'Modello',
     'Aucun document à indexer.': 'Nessun documento da indicizzare.',
     '{n} passage indexé.|{n} passages indexés.': '{n} passaggio indicizzato.|{n} passaggi indicizzati.',

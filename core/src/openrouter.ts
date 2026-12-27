@@ -6,14 +6,14 @@ import { ErreurTraduisible, type Message } from './shared/i18n.ts';
 
 export type Raisonnement = 'none' | 'low' | 'medium' | 'high';
 export type Appel = { route: string; modele: string; usage: Usage; erreur: string | null };
-export type Options = {
-  url: string;
-  cle: string;
+type Service = { url: string; cle: string };
+export type Options = Service & {
   modele: string;
   /** Pour les demandes sans image. Par défaut, le même. */
   modeleTexte?: string;
   raisonnement: Raisonnement;
-  embeddings: { id: string; dimensions: number };
+  /** Sans `service`, les embeddings passent par le même que le reste. */
+  embeddings: { id: string; dimensions: number; service?: Service | undefined };
   /** Appelé avant chaque requête : lever BudgetAtteint pour tout arrêter. */
   avant?: () => void;
   /** Appelé après chaque requête, réussie ou non. */
@@ -34,20 +34,22 @@ const ATTENDRE = new Set([401, 402, 403, 404]);
 
 // Uniquement des fournisseurs déclarés sans conservation des données.
 const PRIVE = { zdr: true, data_collection: 'deny' };
+const estOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(new URL(url).hostname);
 
 export const creerOpenRouter = (o: Options): Moteur => {
   const pauseMs = o.pauseMs ?? 2000;
 
-  const appeler = async (route: string, modele: string, corps: object): Promise<{ r: Reponse; usage: Usage }> => {
-    if (!o.cle) throw new MoteurIndisponible(msg('Clé OpenRouter absente : saisissez-la dans Cartafol, page Moteur IA.'));
+  const appeler = async (route: string, modele: string, corps: object, service: Service = o): Promise<{ r: Reponse; usage: Usage }> => {
+    const aPart = service !== o;
+    if (!service.cle) throw new MoteurIndisponible(aPart ? msg('Clé du service de recherche absente : saisissez-la dans Cartafol, page Moteur IA.') : msg('Clé OpenRouter absente : saisissez-la dans Cartafol, page Moteur IA.'));
     for (let essai = 1; ; essai++) {
       o.avant?.();
       const debut = performance.now();
       let code = 0, message = '', usage = RIEN, pause = pauseMs * 2 ** (essai - 1);
       try {
-        const http = await fetch(o.url + route, {
+        const http = await fetch(service.url + route, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${o.cle}`, 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${service.cle}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: modele, ...corps }),
           signal: AbortSignal.timeout(180_000),
         });
@@ -65,7 +67,7 @@ export const creerOpenRouter = (o: Options): Moteur => {
         const cause = e instanceof Error ? (e.cause as { code?: string } | undefined)?.code : undefined;
         message = `${e instanceof Error ? e.message : e}${cause ? ` (${cause})` : ''}`;
       }
-      const erreur = `erreur ${code} : ${message}`, montree = msg('OpenRouter, erreur {code} : {detail}', { code, detail: message });
+      const erreur = `erreur ${code} : ${message}`, montree = msg(aPart ? 'Service de recherche, erreur {code} : {detail}' : 'OpenRouter, erreur {code} : {detail}', { code, detail: message });
       o.apres?.({ route, modele, usage: { ...usage, ms: Math.round(performance.now() - debut) }, erreur });
       if (ATTENDRE.has(code)) throw new MoteurIndisponible(montree);
       if (!REESSAYER.has(code)) throw new ErreurTraduisible(montree);
@@ -111,12 +113,14 @@ export const creerOpenRouter = (o: Options): Moteur => {
     },
 
     async vectoriser(textes) {
-      const { id, dimensions } = o.embeddings;
+      const { id, dimensions, service } = o.embeddings;
+      // « provider » est propre à OpenRouter : d'autres services, comme OpenAI, refusent un paramètre inconnu.
+      const prive = !service || estOpenRouter(service.url) ? { provider: PRIVE } : {};
       const vecteurs: Float32Array[] = [];
       let total = RIEN;
       for (let i = 0; i < textes.length; i += 32) {
         const lot = textes.slice(i, i + 32);
-        const { r, usage } = await appeler('/embeddings', id, { input: lot, dimensions, encoding_format: 'float', provider: PRIVE });
+        const { r, usage } = await appeler('/embeddings', id, { input: lot, dimensions, encoding_format: 'float', ...prive }, service);
         total = additionner(total, usage);
         const data = [...(r.data ?? [])].sort((a, b) => a.index - b.index);
         if (data.length !== lot.length) throw new ErreurTraduisible(msg('Embeddings : {n} vecteurs reçus pour {total} textes.', { n: data.length, total: lot.length }));
