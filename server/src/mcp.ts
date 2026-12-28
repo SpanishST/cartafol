@@ -16,6 +16,7 @@ import { DOCUMENT, present, Refusal, type Row, type Operations } from './operati
 import { nextQuestion } from './questions.ts';
 import { search } from './search.ts';
 import type { FileStore } from './storage.ts';
+import { VERSION } from './version.ts';
 
 type Services = { b: Database; engine: Engine; ops: Operations; store: FileStore; agents: Agents; /** Aborted when the server stops. */ stop: AbortSignal; log: Log };
 
@@ -45,7 +46,7 @@ export const describeUpload = (ops: Operations, id: string | null, duplicates: {
 
 /** One server per request, for a given agent. `address`: the one it reaches us at, to give it links that work. */
 export const createMcpServer = ({ b, engine, ops, store, agents, stop, log }: Services, agent: Agent, address: string): McpServer => {
-  const s = new McpServer({ name: 'cartafol', title: 'Cartafol', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  const s = new McpServer({ name: 'cartafol', title: 'Cartafol', version: VERSION }, { instructions: INSTRUCTIONS });
 
   /** `writes`: the tool changes something. A read-only agent does not even see it. */
   const tool = <S extends z.ZodObject>(name: string, title: Key, writes: boolean, description: string, inputSchema: S, run: (p: z.output<S>) => CallToolResult | Promise<CallToolResult>) => {

@@ -23,6 +23,7 @@ import { nextQuestion } from './questions.ts';
 import { search, excerpt, similar } from './search.ts';
 import type { Sessions } from './sessions.ts';
 import { FilesUnavailable, type FileStore } from './storage.ts';
+import { VERSION } from './version.ts';
 
 /** Refused data. The explanation is written at the end, in the language of the request. */
 class InvalidData extends Error { statusCode = 400; detail: z.ZodError; constructor(detail: z.ZodError) { super('Refused data.'); this.detail = detail; } }
@@ -133,6 +134,7 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
   const document = (id: number) => { const d = ops.document(id); return { ...d, question: nextQuestion(d) }; };
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/status', async () => ({
+    version: VERSION,
     documents: b.one<{ n: number }>('SELECT count(*) n FROM document')!.n,
     to_review: b.one<{ n: number }>("SELECT count(*) n FROM document WHERE status = 'to_review'")!.n,
     tasks: b.all<{ error: string | null }>('SELECT type, target, status, attempts, waits, error FROM task ORDER BY id LIMIT 50').map((x) => ({ ...x, error: x.error && toText(x.error) })),

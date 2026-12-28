@@ -773,6 +773,7 @@ export const TEXTS = [
   'Doubts',
   'Changes',
   'Request',
+  'Version',
   'Technical details',
   'Document being read',
   'Deleted document',

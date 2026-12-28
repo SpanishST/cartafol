@@ -11,7 +11,7 @@ export type Details = {
   document?: string | undefined; files?: string[] | undefined; purpose?: Message | undefined; model?: string | undefined; provider?: string | undefined;
   seconds?: number | undefined; input?: number | undefined; output?: number | undefined; cost?: number | undefined; attempt?: number | undefined; retry?: number | undefined;
   /** Doubts as kept in the database, see describeReason. */
-  doubts?: string[] | undefined; changes?: Message[] | undefined; request?: string | undefined; stack?: string | undefined;
+  doubts?: string[] | undefined; changes?: Message[] | undefined; request?: string | undefined; version?: string | undefined; stack?: string | undefined;
 };
 export type About = { params?: Params; upload?: string | undefined; document?: number | undefined; details?: Details };
 type Who = string | Message;
@@ -22,7 +22,7 @@ type Row = { id: number; at: string; last_at: string; times: number; level: LogL
 const MAX_EVENTS = 50_000;
 const LABELS: { [K in keyof Required<Details>]: Key } = {
   document: 'Document', files: 'Files', purpose: 'Purpose', model: 'Model', provider: 'Provider', seconds: 'Duration', input: 'Tokens sent', output: 'Tokens received', cost: 'Cost',
-  attempt: 'Attempt', retry: 'Next attempt', doubts: 'Doubts', changes: 'Changes', request: 'Request', stack: 'Technical details',
+  attempt: 'Attempt', retry: 'Next attempt', doubts: 'Doubts', changes: 'Changes', request: 'Request', version: 'Version', stack: 'Technical details',
 };
 
 const context = new AsyncLocalStorage<Context>();
@@ -60,7 +60,7 @@ export const createLog = (b: Database, o: { days: number; secrets: () => (string
   const seconds = (n: number) => `${n.toLocaleString(locale(), { maximumFractionDigits: 1 })} s`;
   const show: { [K in keyof Required<Details>]: (v: NonNullable<Details[K]>) => string } = {
     document: String, files: (v) => v.join(', '), purpose: said, model: String, provider: String, seconds, input: number, output: number, cost: dollars, attempt: number, retry: (n) => t('in {duration}', { duration: seconds(n) }),
-    doubts: (v) => v.map(describeReason).join(', '), changes: (v) => v.map(said).join(', '), request: String, stack: String,
+    doubts: (v) => v.map(describeReason).join(', '), changes: (v) => v.map(said).join(', '), request: String, version: String, stack: String,
   };
   const explain = (json: string) => { const d = JSON.parse(json) as Details; return (Object.keys(LABELS) as (keyof Details)[]).filter((k) => d[k] !== undefined).map((k) => ({ label: t(LABELS[k]), value: (show[k] as (v: unknown) => string)(d[k]), long: k === 'stack' })); };
   const subject = (r: Pick<Row, 'upload_id' | 'document_id'>): LogEvent['subject'] => {

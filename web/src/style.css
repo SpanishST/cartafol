@@ -31,7 +31,7 @@ button.nav-link{width:100%;border:0;background:none;text-align:left;cursor:point
 .badge{min-width:24px;padding:2px 7px;border-radius:6px;background:var(--highlight);font-size:14px;text-align:center}
 .categories{margin:20px 0 0;padding-left:12px}.categories h2{font-size:16px}.categories a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;font-weight:600;font-size:15px}.categories a[aria-current]{background:var(--accent-soft)}
 .category{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:6px 12px;border-radius:10px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
-nav>p{padding:0 12px}nav#navigation>*{flex-shrink:0}
+nav>p{padding:0 12px}nav#navigation>*{flex-shrink:0}.version{margin-top:auto;padding:16px 12px 0;color:var(--grey);font-size:14px;text-decoration:none}.version:hover{text-decoration:underline}
 .topbar{display:none}
 main{min-width:0;padding:32px clamp(16px,3.4vw,48px) 96px}main>section,.narrow>section,.narrow>form,.narrow>ol{margin-top:36px}main>.notice{margin-top:20px}
 .lead{max-width:62ch;margin-top:10px;color:var(--grey)}.narrow{max-width:960px}

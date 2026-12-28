@@ -178,7 +178,7 @@ test('what the server prints stays in English, the web page follows its reader',
   const dir = tempDir(), printed: string[] = [];
   const s = await createServer(readConfig({ CARTAFOL_DATA: dir, CARTAFOL_LANGUAGE: 'fr', SEARCH_DIMENSIONS: String(DIM) }), { engine: fakeEngine(), print: (l) => printed.push(l) });
   cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  assert.match(printed.join('\n'), /INFO +system +Cartafol started/);
+  assert.match(printed.join('\n'), /INFO +system +Cartafol started \| Version: \d+\.\d+\.\d+$/m);
   const page = (await s.app.inject({ url: '/api/events', headers: { authorization: `Bearer ${s.token}`, 'accept-language': 'fr' } })).json() as LogPage;
   assert.ok(texts(page).includes('Cartafol a démarré'), JSON.stringify(page));
 });

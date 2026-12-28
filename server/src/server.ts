@@ -24,6 +24,7 @@ import { createSessions } from './sessions.ts';
 import { createFileStore } from './storage.ts';
 import { createQueue, STEPS } from './tasks.ts';
 import { createTelegram, type Telegram } from './telegram.ts';
+import { VERSION } from './version.ts';
 
 const readToken = (config: Config): { token: string; file: string | null } => {
   if (config.CARTAFOL_TOKEN) return { token: config.CARTAFOL_TOKEN, file: null };
@@ -72,7 +73,7 @@ export const createServer = async (config: Config, o: { engine?: Engine; print?:
   // Still there: the last run did not end by itself.
   if (b.one("SELECT 1 FROM setting WHERE key = 'running'")) log.warning('system', 'Cartafol had stopped without warning: power cut, crash or forced stop. What was in progress starts again.');
   b.run("INSERT OR REPLACE INTO setting VALUES ('running', ?)", now());
-  log.info('system', 'Cartafol started');
+  log.info('system', 'Cartafol started', { details: { version: VERSION } });
   if (config.CARTAFOL_LANGUAGE) translateStart(b, settings.read().CARTAFOL_LANGUAGE!);
   if (settings.unreadable().length) log.error('settings', 'Some keys can no longer be read, enter them again: {settings}', { params: { settings: settings.unreadable().join(', ') } });
   const locals = (o.localSearch?.models ?? LOCAL_MODELS).map((m) => createLocalSearch(config.CARTAFOL_DATA, m, { source: config.HF_ENDPOINT, ...(o.localSearch ? { worker: o.localSearch.worker } : {}) }));

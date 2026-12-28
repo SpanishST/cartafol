@@ -92,7 +92,7 @@ const Layout = ({ children }: { children: ReactNode }) => {
   const inSettings = SETTINGS_PAGES.includes(place), [unfolded, setUnfolded] = useState(inSettings);
   useEffect(() => { if (inSettings) setUnfolded(true); }, [inSettings]);
   const spaces = place === '/' || place === '/search' ? spacesIn(search).join() : '', categories = useCategories(spaces);
-  const status = useQuery({ queryKey: ['status'], queryFn: read<{ to_review: number; unseen_errors: number }>('/api/status'), refetchInterval: 30_000 }), errors = place === '/log' ? 0 : status.data?.unseen_errors ?? 0;
+  const status = useQuery({ queryKey: ['status'], queryFn: read<{ version: string; to_review: number; unseen_errors: number }>('/api/status'), refetchInterval: 30_000 }), errors = place === '/log' ? 0 : status.data?.unseen_errors ?? 0;
   // A single place watches the readings in progress and refreshes the rest as they advance.
   const uploads = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads'), refetchInterval: (q) => (q.state.data?.some((e) => e.status === 'reading') ? 1500 : 15_000) });
   const signature = uploads.data?.map((e) => `${e.id}${e.status}${e.documents.map((d) => d.status)}`).join();
@@ -123,6 +123,7 @@ const Layout = ({ children }: { children: ReactNode }) => {
       <div className="row between categories"><h2>{t('Categories')}</h2><Link href="/categories" aria-label={t('Manage categories')} aria-current={place === '/categories' ? 'page' : undefined}>{t('Manage')}</Link></div>
       {categories.data?.filter((d) => d.documents || chosen.includes(d.name)).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ category: d.name, ...(spaces ? { spaces } : {}) })}`} className="category" aria-current={chosen.includes(d.name) ? (chosen.length === 1 ? 'page' : 'true') : undefined}><span>{d.name}</span><span className="muted">{d.documents}</span></Link>)}
       {categories.data?.every((d) => !d.documents) && <p className="muted">{t('They will appear here with their first documents.')}</p>}
+      {status.data && <a className="version" href="https://github.com/SpanishST/cartafol/releases" target="_blank" rel="noreferrer">Cartafol {status.data.version}</a>}
     </nav>
     <main id="content" ref={body} tabIndex={-1}>{children}</main>
   </div>;

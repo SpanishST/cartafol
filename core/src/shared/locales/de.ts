@@ -791,6 +791,7 @@ export default {
     'Doubts': 'Zweifel',
     'Changes': 'Änderungen',
     'Request': 'Anfrage',
+    'Version': 'Version',
     'Technical details': 'Technische Einzelheiten',
     'Document being read': 'Dokument wird gelesen',
     'Deleted document': 'Gelöschtes Dokument',

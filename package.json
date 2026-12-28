@@ -1,5 +1,6 @@
 {
   "name": "cartafol",
+  "version": "1.5.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,6 +14,7 @@
     "bench"
   ],
   "scripts": {
+    "version": "node mobile/version.mjs",
     "build": "vite build web --logLevel warn",
     "start": "npm run --silent build && node --use-system-ca --disable-warning=ExperimentalWarning server/src/index.ts",
     "cli": "node server/src/cli.ts",

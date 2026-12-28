@@ -18,11 +18,17 @@ The code, its comments and its messages are in English. Other languages only liv
 
 `npm test`, `npm run types`, and `npm run test:web` for journeys in a real browser in every language (Edge, or `TEST_BROWSER=chrome`). They all use a fake model, without any key or real document.
 
-For the app: `npm run types` in `mobile`, then, with an Android emulator running, `node build.mjs --emulator` and `node test/emulator.ts cartafol-1.2.1-emulator.apk`.
+For the app: `npm run types` in `mobile`, then, with an Android emulator running, `node build.mjs --emulator` and `node test/emulator.ts cartafol-<version>-emulator.apk`.
 
 ## Pictures of the README
 
 `node web/test/showcase.ts` makes them again from the real web interface and the real app, with made-up papers. The Android emulator must be running, with the app installed: the data of the app is erased. `node web/test/showcase-telegram.ts` does the same for the Telegram chats, without the emulator: the messages are those of the real bot.
+
+## Versions
+
+The server, the web interface and the Android app share one number, such as `1.5.0`: the last figure changes for fixes, the middle one for new features, the first one when an update needs something from you. It appears at the bottom of the menu, in the settings of the app and in the first line of the log.
+
+`npm version minor --no-git-tag-version` (or `patch`, `major`) changes it everywhere, including the version code Android needs. Each version is published under the tag `v1.5.0` on GitHub and `1.5.0` on Docker Hub.
 
 ## Building the APK
 

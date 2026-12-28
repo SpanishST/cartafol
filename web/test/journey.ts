@@ -223,6 +223,7 @@ try {
     await button(/^Create and move 1/).click();
     await toast(/Car.*created, with 1/);
     await p.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Car \d/ }).waitFor();
+    await p.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Cartafol \d+\.\d+\.\d+$/ }).waitFor();
     await button('Edit Car').click();
     await p.getByRole('dialog').getByLabel('Name').fill('Health');
     await p.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
