@@ -326,7 +326,6 @@ export const TEXTS = [
   'Sender',
   'Category',
   'Date',
-  'Amount',
   'See more ({n} document)|See more ({n} documents)',
   'Search##title',
   'Filter by category',

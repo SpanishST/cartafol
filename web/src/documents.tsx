@@ -54,9 +54,9 @@ export const Documents = () => {
     <section aria-labelledby="t-all"><h1 id="t-all" className="medium">{category ?? t('All documents')}</h1>
       {list.error && <Notice>{messageOf(list.error)}</Notice>}
       {documents && !documents.length && (category || spaces || !uploads.data?.length) && <div className="card empty"><p>{spaces ? t('No documents here yet.') : category ? t('No documents in this category yet.') : t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')}</p>{category || spaces ? <Link href="/">{t('See all documents')}</Link> : <AddButton className="filled" />}</div>}
-      {!!documents?.length && <div className="table"><table className="docs"><thead><tr><th scope="col">{t('Document')}</th><th scope="col">{t('Sender')}</th><th scope="col">{t('Category')}</th><th scope="col">{t('Date')}</th><th scope="col" className="right">{t('Amount')}</th></tr></thead>
+      {!!documents?.length && <div className="table"><table className="docs"><thead><tr><th scope="col">{t('Document')}</th><th scope="col">{t('Sender')}</th><th scope="col">{t('Category')}</th><th scope="col">{t('Date')}</th></tr></thead>
         <tbody>{documents.map((d) => <tr key={d.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a') && !getSelection()?.toString()) go(`/documents/${d.id}`); }}>
-          <th scope="row"><Link href={`/documents/${d.id}`}>{d.title}</Link></th><td data-empty={!d.sender || undefined}>{d.sender}</td><td>{[d.category, d.space].filter(Boolean).join(', ')}</td><td data-empty={!d.date || undefined}>{d.date && formatDay(d.date)}</td><td className="right" data-empty={!d.amount || undefined}>{d.amount}</td></tr>)}</tbody></table></div>}
+          <th scope="row"><Link href={`/documents/${d.id}`}>{d.title}</Link></th><td data-empty={!d.sender || undefined}>{d.sender}</td><td>{[d.category, d.space].filter(Boolean).join(', ')}</td><td data-empty={!d.date || undefined}>{d.date && formatDay(d.date)}</td></tr>)}</tbody></table></div>}
       {list.hasNextPage && <button type="button" className="button outline more" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('See more ({n} document)|See more ({n} documents)', { n: total - documents!.length })}</button>}
     </section></>;
 };

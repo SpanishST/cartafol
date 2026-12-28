@@ -64,7 +64,7 @@ try {
     await inspect('reading');
     model.delay = 0; await s.idle();
     await p.getByRole('heading', { name: /à vérifier$/ }).waitFor();
-    await p.locator('.docs').getByText('84,20').waitFor();
+    await p.locator('.docs').getByText('18 mars 2026').waitFor();
     await inspect('documents');
     await link(/^À vérifier/).click();
     for (let again = true; again;) {

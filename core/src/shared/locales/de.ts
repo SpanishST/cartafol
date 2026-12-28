@@ -343,7 +343,6 @@ export default {
     'Sender': 'Absender',
     'Category': 'Kategorie',
     'Date': 'Datum',
-    'Amount': 'Betrag',
     'See more ({n} document)|See more ({n} documents)': 'Mehr anzeigen ({n} Dokument)|Mehr anzeigen ({n} Dokumente)',
     'Search##title': 'Suche',
     'Filter by category': 'Nach Kategorie filtern',

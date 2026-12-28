@@ -343,7 +343,6 @@ export default {
     'Sender': 'Emisor',
     'Category': 'Categoría',
     'Date': 'Fecha',
-    'Amount': 'Importe',
     'See more ({n} document)|See more ({n} documents)': 'Ver más ({n} documento)|Ver más ({n} documentos)',
     'Search##title': 'Búsqueda',
     'Filter by category': 'Filtrar por categoría',

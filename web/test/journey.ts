@@ -79,7 +79,8 @@ try {
     await p.getByRole('heading', { name: 'Being read' }).waitFor({ state: 'detached' });
     await p.getByRole('heading', { name: '3 documents to review' }).waitFor();
     assert.equal(await p.locator('.docs tbody tr').count(), 6);
-    await p.locator('.docs').getByText('€84.20').waitFor();
+    await p.locator('.docs').getByText('18 March 2026').waitFor();
+    assert.equal(await p.locator('.docs').getByText('€').count(), 0, 'amounts belong to the document page, not to the list');
     await inspect('documents');
   });
 

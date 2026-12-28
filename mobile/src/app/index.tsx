@@ -26,7 +26,7 @@ export const useAdd = () => {
 const Corner = ({ h, v }: { h: 'left' | 'right'; v: 'top' | 'bottom' }) => <View style={{ position: 'absolute', [h]: 0, [v]: 0, width: 34, height: 34, borderColor: '#FFFFFF', [`border${v === 'top' ? 'Top' : 'Bottom'}Width`]: 4, [`border${h === 'left' ? 'Left' : 'Right'}Width`]: 4, [`border${v === 'top' ? 'Top' : 'Bottom'}${h === 'left' ? 'Left' : 'Right'}Radius`]: 12 }} />;
 
 export const DocumentRow = ({ d }: { d: Summary }) => { const r = useRouter(); return <Pressable accessibilityRole="button" onPress={() => r.push(`/document/${d.id}`)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, paddingVertical: 10, borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
-  <Thumbnail page={d.first_page} /><View style={{ flex: 1 }}><Txt bold numberOfLines={1}>{d.title}</Txt><Txt size={14} muted numberOfLines={1}>{[d.category, d.space, d.sender].filter(Boolean).join(', ')}</Txt></View><Txt size={14} muted>{d.amount ?? (d.date ? formatDay(d.date) : '')}</Txt></Pressable>; };
+  <Thumbnail page={d.first_page} /><View style={{ flex: 1 }}><Txt bold numberOfLines={1}>{d.title}</Txt><Txt size={14} muted numberOfLines={1}>{[d.category, d.space, d.sender].filter(Boolean).join(', ')}</Txt></View><Txt size={14} muted>{d.date ? formatDay(d.date) : ''}</Txt></Pressable>; };
 
 export default function Home() {
   useLanguage(); useTheme();

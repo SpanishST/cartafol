@@ -338,7 +338,6 @@ export default {
     'Sender': 'Émetteur',
     'Category': 'Domaine',
     'Date': 'Date',
-    'Amount': 'Montant',
     'See more ({n} document)|See more ({n} documents)': 'Voir la suite ({n} document)|Voir la suite ({n} documents)',
     'Search##title': 'Recherche',
     'Filter by category': 'Filtrer par domaine',

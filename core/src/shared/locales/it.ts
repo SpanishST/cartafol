@@ -344,7 +344,6 @@ export default {
     'Sender': 'Mittente',
     'Category': 'Categoria',
     'Date': 'Data',
-    'Amount': 'Importo',
     'See more ({n} document)|See more ({n} documents)': 'Vedi altri ({n} documento)|Vedi altri ({n} documenti)',
     'Search##title': 'Ricerca',
     'Filter by category': 'Filtra per categoria',
