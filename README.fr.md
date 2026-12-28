@@ -15,7 +15,46 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 
 <a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Offrez-moi un café"></a>
 
-### Quelle différence avec Paperless-ngx ?
+## Installation
+
+### Avec Docker (recommandé)
+
+Une seule commande, rien à préparer :
+
+```sh
+docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
+```
+
+Ouvrir ensuite http://adresse-du-serveur:8080 et suivre les [premiers pas](#premiers-pas). L'image est sur Docker Hub : [`spanishst/cartafol`](https://hub.docker.com/r/spanishst/cartafol). Elle tourne sur les machines Intel et AMD 64 bits, pas encore sur ARM.
+
+Ou avec Docker Compose : mettre ceci dans un fichier `compose.yaml`, puis lancer `docker compose up -d`.
+
+```yaml
+services:
+  cartafol:
+    image: spanishst/cartafol:beta
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["data:/data"]
+volumes:
+  data:
+```
+
+Vos documents et vos réglages sont dans le volume, pas dans le conteneur : une mise à jour les garde. Pour mettre les documents sur un NAS, mettre à jour ou sauvegarder, voir [Docker en détail](#docker-en-détail).
+
+### Sans Docker
+
+Il faut Node.js 24 ou plus et une copie de ce dépôt. Lancer `npm install`, puis `npm start`.
+
+Mot de passe oublié : `npm run cli forget`, serveur lancé, puis recharger la page.
+
+### Premiers pas
+
+1. Ouvrir http://adresse-du-serveur:8080 (ou http://localhost:8080 sur la même machine) et choisir un mot de passe. **Le premier qui ouvre la page le choisit** : faites-le tout de suite. Choisir ensuite la langue de rangement : domaines, espace de départ, titres.
+2. Menu « Réglages », page « Moteur IA » : coller une clé [OpenRouter](https://openrouter.ai/settings/keys), puis « Enregistrer et tester ».
+3. Déposer une photo ou un PDF n'importe où sur la page.
+
+## Quelle différence avec Paperless-ngx ?
 
 [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) est une archive complète, que l'on façonne à son goût : étiquettes, correspondants, types de documents, champs personnalisés, règles automatiques. Cartafol fait le choix inverse : le moins de décisions possible.
 
@@ -28,27 +67,11 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 
 Cette simplicité a un prix : par défaut, vos pages sont envoyées à un modèle en ligne, chacune coûte un peu, et il y a bien moins de réglages. Un [modèle local](#confidentialité) évite les deux premiers points, si votre machine peut le faire tourner. Si vous aimez organiser à votre façon, choisissez Paperless-ngx.
 
-## Démarrer
-
-Avec Docker, une seule commande, puis passer à l'étape 3 (détails dans [Avec Docker](#avec-docker)) :
-
-```sh
-docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
-```
-
-Sans Docker, il faut Node.js 24 ou plus et une copie de ce dépôt :
-
-1. Installer : `npm install`
-2. Lancer : `npm start`
-3. Ouvrir http://localhost:8080 et choisir un mot de passe. **Le premier qui ouvre la page le choisit** : faites-le tout de suite. Choisir ensuite la langue de rangement : domaines, espace de départ, titres.
-4. Menu « Réglages », page « Moteur IA » : coller une clé [OpenRouter](https://openrouter.ai/settings/keys), puis « Enregistrer et tester ».
-5. Déposer une photo ou un PDF n'importe où sur la page.
+## Utiliser Cartafol
 
 Les images ajoutées ensemble sont lues dans l'ordre de leurs noms, et l'IA sépare les documents. Chaque PDF est lu à part.
 
 Quand une photo montre une feuille posée sur une table, l'IA donne aussi ses quatre coins, et le serveur la découpe et la redresse. Si le résultat est raté, un bouton sur la page du document remet la photo entière. Le fichier d'origine est toujours gardé.
-
-Mot de passe oublié : `npm run cli forget`, serveur lancé, puis recharger la page.
 
 Les réglages peuvent aussi venir d'un fichier `.env`, voir `.env.example`. Ce qui est enregistré dans l'interface l'emporte. Les clés y sont chiffrées avec `data/secret-key` : sauvegardez tout le dossier `data`.
 
@@ -167,28 +190,13 @@ Les quatre outils des deux dernières lignes n'existent pas pour un agent en lec
 
 L'adresse est `/mcp`, en Streamable HTTP, avec l'en-tête `Authorization: Bearer <jeton>`. L'agent doit pouvoir joindre votre serveur. Les assistants qui se connectent depuis Internet, comme claude.ai ou ChatGPT dans un navigateur, demandent une adresse HTTPS publique, et souvent une connexion OAuth que Cartafol ne propose pas encore.
 
-## Avec Docker
+## Docker en détail
 
-L'image est sur Docker Hub : [`spanishst/cartafol:beta`](https://hub.docker.com/r/spanishst/cartafol). Elle tourne sur les machines Intel et AMD 64 bits, pas encore sur ARM. Le tag `beta` avance à chaque version publiée. Avec Docker Compose, mettre ceci dans un fichier `compose.yaml` :
-
-```yaml
-services:
-  cartafol:
-    image: spanishst/cartafol:beta
-    restart: unless-stopped
-    ports: ["8080:8080"]
-    volumes: ["data:/data"]
-volumes:
-  data:
-```
-
-Lancer `docker compose up -d`, puis ouvrir http://adresse-du-serveur:8080. Tout est dans le volume `data` : le sauvegarder avant chaque mise à jour. Pour mettre à jour : `docker compose pull`, puis `docker compose up -d`.
-
-Pour construire l'image soi-même, par exemple sur ARM : `docker compose up -d --build` dans une copie de ce dépôt.
-
-Mot de passe oublié : `docker compose exec cartafol node server/src/cli.ts forget`. Le jeton d'accès à l'API se lit avec `docker compose exec cartafol cat /data/token.txt`. Avec `docker run`, écrire `docker exec` au lieu de `docker compose exec`.
-
-Le port 8080 est en HTTP simple : ne l'exposez pas sur Internet sans HTTPS devant.
+- **Mettre à jour :** `docker compose pull`, puis `docker compose up -d`. Avec `docker run` : `docker pull spanishst/cartafol:beta`, `docker rm -f cartafol`, puis la même commande `docker run`. Dans Portainer : « Recreate », avec « Re-pull image ». Le tag `beta` avance à chaque version publiée.
+- **Sauvegarder** tout le volume de données avant chaque mise à jour, Cartafol arrêté. Il contient la base, les documents, les clés et le modèle de recherche local. Seul le dossier `models` peut être laissé de côté : il se retélécharge.
+- **Mot de passe oublié :** `docker exec cartafol node server/src/cli.ts forget`, puis recharger la page. Jeton d'accès à l'API : `docker exec cartafol cat /data/token.txt`. Avec Docker Compose, écrire `docker compose exec` au lieu de `docker exec`.
+- **HTTPS :** le port 8080 est en HTTP simple. Ne l'exposez pas sur Internet sans HTTPS devant.
+- **Construire l'image soi-même**, par exemple sur ARM : `docker compose up -d --build` dans une copie de ce dépôt.
 
 ### Documents sur un NAS
 

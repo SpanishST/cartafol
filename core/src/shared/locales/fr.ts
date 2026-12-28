@@ -480,6 +480,7 @@ export default {
     'Paste your key': 'Collez votre clé',
     'Model for reading images': 'Modèle pour lire les images',
     'Model for filing': 'Modèle pour classer',
+    'Optional. Chooses the category, title and dates from the text that was read. Empty: the same model as for the images.': 'Facultatif. Choisit le domaine, le titre et les dates à partir du texte lu. Vide : le même modèle que pour les images.',
     'The same': 'Le même',
     'Reasoning': 'Raisonnement',
     'Some models refuse “None”. “Light” is slower and more expensive.': 'Certains modèles refusent « Aucun ». « Léger » est plus lent et plus cher.',

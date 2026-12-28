@@ -485,6 +485,7 @@ export default {
     'Paste your key': 'Pega a túa clave',
     'Model for reading images': 'Modelo para ler as imaxes',
     'Model for filing': 'Modelo para clasificar',
+    'Optional. Chooses the category, title and dates from the text that was read. Empty: the same model as for the images.': 'Opcional. Elixe a categoría, o título e as datas a partir do texto lido. Baleiro: o mesmo modelo que para as imaxes.',
     'The same': 'O mesmo',
     'Reasoning': 'Razoamento',
     'Some models refuse “None”. “Light” is slower and more expensive.': 'Algúns modelos rexeitan «Ningún». «Lixeiro» é máis lento e máis caro.',

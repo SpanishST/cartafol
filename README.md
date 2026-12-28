@@ -15,7 +15,46 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 
 <a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Buy me a coffee"></a>
 
-### How is it different from Paperless-ngx?
+## Installation
+
+### With Docker (recommended)
+
+One command, nothing to prepare:
+
+```sh
+docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
+```
+
+Then open http://server-address:8080 and follow the [first steps](#first-steps). The image is on Docker Hub: [`spanishst/cartafol`](https://hub.docker.com/r/spanishst/cartafol). It runs on 64-bit Intel and AMD machines, not on ARM yet.
+
+Or with Docker Compose: put this in a `compose.yaml` file, then run `docker compose up -d`.
+
+```yaml
+services:
+  cartafol:
+    image: spanishst/cartafol:beta
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["data:/data"]
+volumes:
+  data:
+```
+
+Your documents and settings are in the volume, not in the container: updating keeps them. To put the documents on a NAS, to update or to back up, see [More about Docker](#more-about-docker).
+
+### Without Docker
+
+You need Node.js 24 or later and a copy of this repository. Run `npm install`, then `npm start`.
+
+Forgotten password: run `npm run cli forget` while the server is running, then reload the page.
+
+### First steps
+
+1. Open http://server-address:8080 (or http://localhost:8080 on the same machine) and choose a password. **Whoever opens the page first chooses it**, so do it right away. Then pick the filing language: categories, starting space, titles.
+2. In the menu, open “Settings”, then “AI engine”. Paste an [OpenRouter](https://openrouter.ai/settings/keys) key, then “Save and test”.
+3. Drop a photo or a PDF anywhere on the page.
+
+## How is it different from Paperless-ngx?
 
 [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) is a complete archive that you shape to your needs, with tags, correspondents, document types, custom fields and workflows. Cartafol makes the opposite choice: as few decisions as possible.
 
@@ -28,27 +67,11 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 
 The price of this simplicity: by default your pages are sent to an online model, each one costs a little, and there are far fewer settings. A [local model](#privacy) avoids the first two, if your machine can run it. If you like to organise things your way, choose Paperless-ngx.
 
-## Getting started
-
-With Docker, a single command, then go to step 3 (more in [Docker](#docker)):
-
-```sh
-docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
-```
-
-Without Docker, you need Node.js 24 or later and a copy of this repository:
-
-1. Install: `npm install`
-2. Start: `npm start`
-3. Open http://localhost:8080 and choose a password. **Whoever opens the page first chooses it**, so do it right away. Then pick the filing language: categories, starting space, titles.
-4. In the menu, open “Settings”, then “AI engine”. Paste an [OpenRouter](https://openrouter.ai/settings/keys) key, then “Save and test”.
-5. Drop a photo or a PDF anywhere on the page.
+## Using it
 
 Images added together are read in the order of their names, and the AI splits them into documents. Each PDF is read on its own.
 
 When a photo shows a sheet lying on a table, the AI also gives its four corners, and the server crops and straightens it. If the result is wrong, the document page has a button to restore the whole photo. The original file is always kept.
-
-Forgotten password: run `npm run cli forget` while the server is running, then reload the page.
 
 Settings can also come from a `.env` file, see `.env.example`. What you save in the web interface wins. Keys saved there are encrypted with `data/secret-key`, so back up the whole `data` folder.
 
@@ -167,28 +190,13 @@ The four tools in the last two rows do not exist for a read-only agent. No agent
 
 The address is `/mcp`, over Streamable HTTP, with the header `Authorization: Bearer <token>`. The agent must be able to reach your server. Assistants that connect from the Internet, such as claude.ai or ChatGPT in a browser, need a public HTTPS address, and often an OAuth sign-in that Cartafol does not offer yet.
 
-## Docker
+## More about Docker
 
-The image is on Docker Hub: [`spanishst/cartafol:beta`](https://hub.docker.com/r/spanishst/cartafol). It runs on 64-bit Intel and AMD machines, not on ARM yet. The `beta` tag moves with each published version. With Docker Compose, put this in a `compose.yaml` file:
-
-```yaml
-services:
-  cartafol:
-    image: spanishst/cartafol:beta
-    restart: unless-stopped
-    ports: ["8080:8080"]
-    volumes: ["data:/data"]
-volumes:
-  data:
-```
-
-Run `docker compose up -d`, then open http://server-address:8080. Everything lives in the `data` volume: back it up before each update. To update: `docker compose pull`, then `docker compose up -d`.
-
-To build the image yourself, for example on ARM, run `docker compose up -d --build` in a copy of this repository.
-
-Forgotten password: `docker compose exec cartafol node server/src/cli.ts forget`. To read the API access token: `docker compose exec cartafol cat /data/token.txt`. If you started it with `docker run`, write `docker exec` instead of `docker compose exec`.
-
-Port 8080 is plain HTTP: do not expose it to the Internet without HTTPS in front.
+- **Update:** `docker compose pull`, then `docker compose up -d`. With `docker run`: `docker pull spanishst/cartafol:beta`, `docker rm -f cartafol`, then the same `docker run` command again. In Portainer: “Recreate”, with “Re-pull image”. The `beta` tag moves with each published version.
+- **Back up** the whole data volume before each update, with Cartafol stopped. It holds the database, the documents, the keys and the local search model. Only the `models` folder can be left out: it is downloaded again.
+- **Forgotten password:** `docker exec cartafol node server/src/cli.ts forget`, then reload the page. API access token: `docker exec cartafol cat /data/token.txt`. With Docker Compose, write `docker compose exec` instead of `docker exec`.
+- **HTTPS:** port 8080 is plain HTTP. Do not expose it to the Internet without HTTPS in front.
+- **Build the image yourself**, for example on ARM: `docker compose up -d --build` in a copy of this repository.
 
 ### Documents on a NAS
 

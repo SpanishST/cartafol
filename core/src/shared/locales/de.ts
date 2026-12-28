@@ -485,6 +485,7 @@ export default {
     'Paste your key': 'Füge deinen Schlüssel ein',
     'Model for reading images': 'Modell zum Lesen der Bilder',
     'Model for filing': 'Modell zum Ablegen',
+    'Optional. Chooses the category, title and dates from the text that was read. Empty: the same model as for the images.': 'Optional. Wählt Kategorie, Titel und Daten anhand des gelesenen Textes. Leer: dasselbe Modell wie für die Bilder.',
     'The same': 'Dasselbe',
     'Reasoning': 'Nachdenken',
     'Some models refuse “None”. “Light” is slower and more expensive.': 'Manche Modelle lehnen „Keines“ ab. „Leicht“ ist langsamer und teurer.',

@@ -468,6 +468,7 @@ export const TEXTS = [
   'Paste your key',
   'Model for reading images',
   'Model for filing',
+  'Optional. Chooses the category, title and dates from the text that was read. Empty: the same model as for the images.',
   'The same',
   'Reasoning',
   'Some models refuse “None”. “Light” is slower and more expensive.',

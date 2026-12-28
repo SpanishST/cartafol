@@ -485,6 +485,7 @@ export default {
     'Paste your key': 'Pega tu clave',
     'Model for reading images': 'Modelo para leer las imágenes',
     'Model for filing': 'Modelo para clasificar',
+    'Optional. Chooses the category, title and dates from the text that was read. Empty: the same model as for the images.': 'Opcional. Elige la categoría, el título y las fechas a partir del texto leído. Vacío: el mismo modelo que para las imágenes.',
     'The same': 'El mismo',
     'Reasoning': 'Razonamiento',
     'Some models refuse “None”. “Light” is slower and more expensive.': 'Algunos modelos rechazan «Ninguno». «Ligero» es más lento y más caro.',
