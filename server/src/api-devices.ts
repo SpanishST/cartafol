@@ -8,6 +8,7 @@ import type { Devices } from './devices.ts';
 import type { Config } from './config.ts';
 import { t } from './i18n.ts';
 import { draw } from './link.ts';
+import type { Log } from './log.ts';
 import { Refusal, type Operations } from './operations.ts';
 import type { Sessions } from './sessions.ts';
 import type { FileStore } from './storage.ts';
@@ -30,7 +31,7 @@ export const tidyInbox = async (store: FileStore) => {
 /** Addresses of this server on the local network, for when it is opened as "localhost". */
 const localAddresses = (port: number) => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map((i) => `http://${i!.address}:${port}`);
 
-export const deviceRoutes = (app: FastifyInstance, { devices, sessions, ops, store, port }: { devices: Devices; sessions: Sessions; ops: Operations; store: FileStore; port: Config['PORT'] }) => {
+export const deviceRoutes = (app: FastifyInstance, { devices, sessions, ops, store, port, log }: { log: Log; devices: Devices; sessions: Sessions; ops: Operations; store: FileStore; port: Config['PORT'] }) => {
   // --- Linking
   app.get('/api/devices', async () => ({ devices: devices.list(), addresses: localAddresses(port) }));
   /** `address`: the one the phone will have to call. The server cannot guess it behind a proxy. */
@@ -46,11 +47,14 @@ export const deviceRoutes = (app: FastifyInstance, { devices, sessions, ops, sto
     const p = validate(z.union([z.strictObject({ code: z.string().max(100), name }), z.strictObject({ password: z.string().max(200), name })]), req.body);
     if ('password' in p) await sessions.check(p.password, req.ip);
     rep.code(201);
-    return 'code' in p ? devices.pairByCode(p.code, p.name) : devices.pair(p.name);
+    const paired = 'code' in p ? devices.pairByCode(p.code, p.name) : devices.pair(p.name);
+    log.info('access', 'Phone linked: {name}', { params: { name: p.name } });
+    return paired;
   });
-  app.delete('/api/devices/:id', async (req, rep) => { devices.remove(validate(IdParams, req.params).id); rep.code(204); });
+  const remove = (id: number) => { const name = devices.list().find((d) => d.id === id)?.name ?? ''; devices.remove(id); log.info('access', 'Phone removed: {name}', { params: { name } }); };
+  app.delete('/api/devices/:id', async (req, rep) => { remove(validate(IdParams, req.params).id); rep.code(204); });
   /** The phone removes itself. */
-  app.delete('/api/devices/me', async (req, rep) => { if (req.device === null) throw new Refusal(400, 'Only available to linked phones.'); devices.remove(req.device); rep.code(204); });
+  app.delete('/api/devices/me', async (req, rep) => { if (req.device === null) throw new Refusal(400, 'Only available to linked phones.'); remove(req.device); rep.code(204); });
 
   // --- Page by page upload: after an outage, only the missing pages are sent again.
   const Page = z.object({ id: z.uuid(), n: z.coerce.number().int().min(1).max(MAX_PAGES) });

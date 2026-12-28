@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto';
 import { IMPOSSIBLE_DATE, UNCLEAR_DATE, isValidDate, UNKNOWN_SENDER, isValidAmount } from '@cartafol/core/harness.ts';
 import { recognize } from '@cartafol/core/images.ts';
 import { pdfFromImages } from '@cartafol/core/pdf.ts';
-import { TranslatableError, type Params } from '@cartafol/core/shared/i18n.ts';
+import { msg } from '@cartafol/core/messages.ts';
+import { TranslatableError, type Message, type Params } from '@cartafol/core/shared/i18n.ts';
 import type { Database } from './database.ts';
 import { categoryByName, spaceOrDefault, now, schedule, resplit as resplitInDatabase, reindex, deleteDocument, deleteUpload, findOrCreateSender } from './documents.ts';
 import { toText, type Key } from './i18n.ts';
 import { readableValue } from './questions.ts';
 import type { FileStore } from './storage.ts';
 import type { Queue } from './tasks.ts';
+import { reasonOf, type Log } from './log.ts';
 
 /** Impossible request, with a message to show. The code is an HTTP code. */
 export class Refusal extends TranslatableError { statusCode: number; constructor(code: number, key: Key, p: Params = {}) { super({ m: key, p }); this.statusCode = code; } }
@@ -23,8 +25,9 @@ export const present = ({ amount_quote, ...l }: Row) => ({ ...l, amount: l.amoun
 export type StoredField = { id: number; key: string; kind: string; value: string; page: number | null; quote: string | null; problem: string | null };
 export type Change = { title?: string | undefined; description?: string | undefined; type?: string | undefined; category?: string | undefined; space?: number | undefined; sender?: string | undefined; date?: string | null | undefined; fields?: { id: number; value: string }[] | undefined; verified?: true | undefined };
 
+const FIELDS: { [field: string]: Message } = { title: msg('Title'), description: msg('Description'), type: msg('Type'), category: msg('Category'), space: msg('Space'), sender: msg('Sender'), date: msg('Document date') };
 /** Everything the API and Telegram can do with uploads and documents. */
-export const createOperations = (b: Database, store: FileStore, queue: Queue) => {
+export const createOperations = (b: Database, store: FileStore, queue: Queue, log: Log) => {
   /** Originals held by uploads being received: the failure of one must not erase another one's file. */
   const held = new Map<string, number>();
   const erase = async (paths: string[]) => { for (const f of paths) await store.remove(f, () => !held.has(f) && !b.one('SELECT 1 FROM file WHERE path = ?', f)); };
@@ -60,7 +63,7 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
     return {
       async add(name: string, content: Buffer) {
         const format = recognize(content);
-        if (!format) throw new Refusal(415, '{name}: unsupported format. Use JPEG, PNG, WebP or PDF.', { name });
+        if (!format) { const e = new Refusal(415, '{name}: unsupported format. Use JPEG, PNG, WebP or PDF.', { name }); log.warning('documents', 'File refused. {reason}', { params: reasonOf(e) }); throw e; }
         const sha256 = createHash('sha256').update(content).digest('hex');
         const already = b.one<{ upload_id: string }>('SELECT upload_id FROM file WHERE sha256 = ?', sha256);
         if (already || received.some((r) => r.sha256 === sha256)) { duplicates.push({ name, upload: already?.upload_id ?? null }); return; }
@@ -75,6 +78,7 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
         if (b.one('SELECT 1 FROM upload WHERE id = ?', id)) return { upload: id, created: false, duplicates: [] };
         // The same file may have arrived through another upload since `add`.
         const fresh = received.filter((r) => { const already = b.one<{ upload_id: string }>('SELECT upload_id FROM file WHERE sha256 = ?', r.sha256); if (already) duplicates.push({ name: r.name, upload: already.upload_id }); return !already; });
+        if (duplicates.length) log.info('documents', '{n} file already known, skipped.|{n} files already known, skipped.', { params: { n: duplicates.length }, details: { files: duplicates.map((d) => d.name) } });
         if (!fresh.length) {
           if (!duplicates.length) throw new Refusal(400, 'No file received.');
           return { upload: null, created: false, duplicates };
@@ -84,6 +88,7 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
           fresh.forEach((r, i) => b.run('INSERT INTO file (upload_id, position, sha256, name, path) VALUES (?, ?, ?, ?, ?)', id, i + 1, r.sha256, r.name, r.path));
           schedule(b, 'extraction', id);
         });
+        log.info('documents', '{n} file received|{n} files received', { upload: id, params: { n: fresh.length }, details: { files: fresh.map((r) => r.name) } });
         queue.wake();
         return { upload: id, created: true, duplicates };
       },
@@ -121,6 +126,8 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
       b.run('UPDATE document SET reasons = ?, status = ? WHERE id = ?', JSON.stringify(reasons), reasons.length ? 'to_review' : 'filed', id);
       if (p.title !== undefined || p.description !== undefined) reindex(b, id);
     });
+    if (recorded.length) log.info('documents', 'Document corrected', { document: id, details: { changes: b.all<{ field: string; field_id: number | null }>('SELECT field, field_id FROM correction WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id', JSON.stringify(recorded)).map((c) => (c.field_id === null ? FIELDS[c.field] : undefined) ?? { m: c.field }) } });
+    else if (p.verified) log.info('documents', 'Document reviewed', { document: id });
     queue.wake();
     return recorded;
   };
@@ -143,6 +150,7 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
       b.run('DELETE FROM correction WHERE id = ?', correction);
       if (c.field === 'title' || c.field === 'description') reindex(b, id);
     });
+    log.info('documents', 'Correction undone', { document: id });
     queue.wake();
     return id;
   };
@@ -165,19 +173,23 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
       uploadStatus(id);
       return b.all<{ id: number; document: number | null }>('SELECT id, document_id document FROM page WHERE upload_id = ? ORDER BY number', id);
     },
-    async remove(id: number) { document(id); await erase(b.transaction(() => deleteDocument(b, id))); },
+    async remove(id: number) { const { title } = document(id); await erase(b.transaction(() => deleteDocument(b, id))); log.info('documents', 'Document deleted', { document: id, details: { document: title } }); },
     retryUpload(id: string) {
       if (uploadStatus(id).status !== 'failed') throw new Refusal(409, 'This upload has not failed.');
       b.transaction(() => { b.run('UPDATE upload SET error = NULL WHERE id = ?', id); schedule(b, 'extraction', id); });
+      log.info('documents', 'Reading started again', { upload: id });
       queue.wake();
     },
     async deleteUpload(id: string) {
       if (uploadStatus(id).status !== 'failed') throw new Refusal(409, 'Only a failed upload is deleted this way. Otherwise, delete its documents.');
+      const files = b.all<{ name: string }>('SELECT name FROM file WHERE upload_id = ? ORDER BY position', id).map((f) => f.name);
       await erase(b.transaction(() => deleteUpload(b, id)));
+      log.info('documents', 'Failed upload deleted', { upload: id, details: { files } });
     },
     reclassify(id: number) {
       ready(id);
       b.transaction(() => { b.run("UPDATE document SET status = 'reading' WHERE id = ?", id); schedule(b, 'classification', id); });
+      log.info('documents', 'Filing started again', { document: id });
       queue.wake();
     },
     /** `splits`: positions, starting from 1, of the pages that start a document. */
@@ -186,6 +198,7 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
       if (e.status !== 'done') throw new Refusal(409, 'This upload is still being read, try again in a moment.');
       if (splits.some((c) => c > e.pages)) throw new Refusal(400, 'This upload only has {n} page.|This upload only has {n} pages.', { n: e.pages });
       b.transaction(() => resplitInDatabase(b, id, splits));
+      log.info('documents', 'Pages split differently', { upload: id });
       queue.wake();
     },
     /** Puts the whole photo back in place of its crop. */
@@ -194,6 +207,7 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue) =>
       if (!p?.photo) throw new Refusal(404, 'This page is not cropped.');
       b.run('UPDATE page SET image = photo, photo = NULL WHERE id = ?', page);
       await erase([p.image]);
+      log.info('documents', 'Whole photo put back in place of its crop', { document: p.document_id });
       return p.document_id;
     },
     /** The original PDF if it matches the document exactly, otherwise a PDF made from its pages. */

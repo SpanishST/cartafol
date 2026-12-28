@@ -11,6 +11,7 @@ import { LanguageChoice, language, loadLanguage, LanguageList, rich, t } from '.
 import type { Language } from '../../core/src/shared/i18n.ts';
 import { Engine } from './engine.tsx';
 import { Account, Telegram } from './telegram.tsx';
+import { Log } from './log.tsx';
 import { Phones } from './phones.tsx';
 import { Agents } from './agents.tsx';
 
@@ -33,6 +34,7 @@ export const App = () => {
     <Route path="/telegram"><Telegram /></Route>
     <Route path="/phones"><Phones /></Route>
     <Route path="/agents"><Agents /></Route>
+    <Route path="/log"><Log /></Route>
     <Route path="/account"><Account /></Route>
     <Route><NotFound /></Route>
   </Switch></Layout></AddProvider></ToastProvider>;
@@ -79,13 +81,18 @@ const StartLanguage = () => {
   </form></main>;
 };
 
-const NavLink = ({ to, icon, active, children, count }: { to: string; icon: IconName; active: boolean; children: ReactNode; count?: number }) =>
-  <Link href={to} aria-current={active ? 'page' : undefined} className="nav-link"><Icon name={icon} /><span>{children}</span>{!!count && <strong className="badge">{count}</strong>}</Link>;
+const ErrorCount = ({ n }: { n: number }) => (n ? <strong className="badge alert">{n}<span className="visually-hidden"> {t('new error|new errors', { n })}</span></strong> : null);
+const NavLink = ({ to, icon, active, children, count, alert }: { to: string; icon: IconName; active: boolean; children: ReactNode; count?: number; /** Errors rather than things to do. */ alert?: boolean }) =>
+  <Link href={to} aria-current={active ? 'page' : undefined} className="nav-link"><Icon name={icon} /><span>{children}</span>{alert ? <ErrorCount n={count ?? 0} /> : !!count && <strong className="badge">{count}</strong>}</Link>;
 
+/** Technical pages, folded under a single entry of the menu. */
+const SETTINGS_PAGES = ['/engine', '/phones', '/telegram', '/agents', '/log'];
 const Layout = ({ children }: { children: ReactNode }) => {
   const [place] = useLocation(), search = useSearch(), client = useQueryClient(), [open, setOpen] = useState(false), body = useRef<HTMLElement>(null), first = useRef(true);
+  const inSettings = SETTINGS_PAGES.includes(place), [unfolded, setUnfolded] = useState(inSettings);
+  useEffect(() => { if (inSettings) setUnfolded(true); }, [inSettings]);
   const spaces = place === '/' || place === '/search' ? spacesIn(search).join() : '', categories = useCategories(spaces);
-  const status = useQuery({ queryKey: ['status'], queryFn: read<{ to_review: number }>('/api/status') });
+  const status = useQuery({ queryKey: ['status'], queryFn: read<{ to_review: number; unseen_errors: number }>('/api/status'), refetchInterval: 30_000 }), errors = place === '/log' ? 0 : status.data?.unseen_errors ?? 0;
   // A single place watches the readings in progress and refreshes the rest as they advance.
   const uploads = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads'), refetchInterval: (q) => (q.state.data?.some((e) => e.status === 'reading') ? 1500 : 15_000) });
   const signature = uploads.data?.map((e) => `${e.id}${e.status}${e.documents.map((d) => d.status)}`).join();
@@ -98,16 +105,20 @@ const Layout = ({ children }: { children: ReactNode }) => {
   const chosen = place === '/' ? new URLSearchParams(search).get('category') : null, reviewing = place === '/review' || (place.startsWith('/documents/') && new URLSearchParams(search).has('check'));
   return <div className="layout">
     <a className="skip-link" href="#content">{t('Skip to content')}</a>
-    <header className="topbar"><Link href="/" className="brand"><img src="/icon.svg" alt="" />Cartafol</Link><button type="button" className="round" aria-label={t('Menu')} aria-expanded={open} aria-controls="navigation" onClick={() => setOpen(!open)}><Icon name={open ? 'close' : 'menu'} size={24} />{!open && !!status.data?.to_review && <span className="dot" />}</button></header>
+    <header className="topbar"><Link href="/" className="brand"><img src="/icon.svg" alt="" />Cartafol</Link><button type="button" className="round" aria-label={t('Menu')} aria-expanded={open} aria-controls="navigation" onClick={() => setOpen(!open)}><Icon name={open ? 'close' : 'menu'} size={24} />{!open && !!(status.data?.to_review || errors) && <span className="dot" />}</button></header>
     <nav id="navigation" aria-label={t('Main navigation')} className={open ? 'open' : ''} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setOpen(false); }}>
       <Link href="/" className="brand"><img src="/icon.svg" alt="" />Cartafol</Link>
       <NavLink to="/" icon="files" active={place === '/' && !chosen}>{t('Documents')}</NavLink>
       <NavLink to="/review" icon="flag" active={reviewing} count={status.data?.to_review ?? 0}>{t('To review')}</NavLink>
       <NavLink to="/spaces" icon="spaces" active={place === '/spaces'}>{t('Spaces')}</NavLink>
-      <NavLink to="/engine" icon="chip" active={place === '/engine'}>{t('AI engine')}</NavLink>
-      <NavLink to="/phones" icon="phone" active={place === '/phones'}>{t('Phones')}</NavLink>
-      <NavLink to="/telegram" icon="chat" active={place === '/telegram'}>Telegram</NavLink>
-      <NavLink to="/agents" icon="plug" active={place === '/agents'}>{t('AI agents')}</NavLink>
+      <button type="button" className={`nav-link${inSettings && !unfolded ? ' active' : ''}`} aria-expanded={unfolded} aria-controls="settings-pages" onClick={() => setUnfolded(!unfolded)}><Icon name="sliders" /><span>{t('Settings')}</span>{!unfolded && <ErrorCount n={errors} />}<Icon name="next" size={16} /></button>
+      <div id="settings-pages" role="group" aria-label={t('Settings')} hidden={!unfolded}>
+        <NavLink to="/engine" icon="chip" active={place === '/engine'}>{t('AI engine')}</NavLink>
+        <NavLink to="/phones" icon="phone" active={place === '/phones'}>{t('Phones')}</NavLink>
+        <NavLink to="/telegram" icon="chat" active={place === '/telegram'}>Telegram</NavLink>
+        <NavLink to="/agents" icon="plug" active={place === '/agents'}>{t('AI agents')}</NavLink>
+        <NavLink to="/log" icon="list" active={place === '/log'} count={errors} alert>{t('Log')}</NavLink>
+      </div>
       <NavLink to="/account" icon="user" active={place === '/account'}>{t('Account')}</NavLink>
       <div className="row between categories"><h2>{t('Categories')}</h2><Link href="/categories" aria-label={t('Manage categories')} aria-current={place === '/categories' ? 'page' : undefined}>{t('Manage')}</Link></div>
       {categories.data?.filter((d) => d.documents || d.name === chosen).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ category: d.name, ...(spaces ? { spaces } : {}) })}`} className="category" aria-current={chosen === d.name ? 'page' : undefined}><span>{d.name}</span><span className="muted">{d.documents}</span></Link>)}

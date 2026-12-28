@@ -6,26 +6,30 @@ import { toBytes } from '@cartafol/core/search.ts';
 import { serializeMessage, language, errorMessage, type Message } from '@cartafol/core/shared/i18n.ts';
 import type { Database } from './database.ts';
 import { assemble, classificationFailed, likelySenders, saveClassification, pagesOf } from './documents.ts';
-import { inLanguage, type Key, type Language } from './i18n.ts';
+import { msg } from '@cartafol/core/messages.ts';
+import { inLanguage, type Language } from './i18n.ts';
+import { concerning, reasonOf, stackOf, type Log } from './log.ts';
 import type { FileStore } from './storage.ts';
 
 type Task = { id: number; type: 'extraction' | 'classification' | 'indexing'; target: string; attempts: number; waits: number };
-export type Logger = { info(o: object, m: Key): void; warn(o: object, m: Key): void };
+/** Runs once the result is saved. */
+type Finish = () => (() => void) | void;
+export const STEPS = { extraction: msg('Reading pages'), classification: msg('Filing'), indexing: msg('Indexing for search') };
 const MAX_ATTEMPTS = 3;
 
 /** `recordsLanguage`: the language in which the AI writes titles and descriptions. */
-export const createQueue = (b: Database, store: FileStore, engine: Engine, logger: Logger, { workers = 2, delayMs = 15_000, recordsLanguage = (): Language => 'en' } = {}) => {
+export const createQueue = (b: Database, store: FileStore, engine: Engine, log: Log, { workers = 2, delayMs = 15_000, recordsLanguage = (): Language => 'en' } = {}) => {
   /** Stores the cut-out sheet next to the photo. At the slightest problem, the photo is left as it is. */
-  const crop = async (p: { image: string; path: string }, corners: Point[] = []) => {
+  const crop = async (p: { number: number; image: string; path: string }, corners: Point[] = []) => {
     if (p.path.endsWith('.pdf') || !corners.length) return null;
     try {
       const sheet = await cropSheet(await store.read(p.path), corners), image = p.image.replace(/\.jpg$/, '-cropped.jpg');
-      if (sheet) await store.write(image, sheet);
+      if (sheet) { await store.write(image, sheet); log.info('documents', 'Page {page} cropped to the sheet of paper', { params: { page: p.number } }); }
       return sheet && image;
-    } catch (e) { logger.warn({ reason: String(e) }, 'photo not cropped'); return null; }
+    } catch (e) { log.warning('documents', 'Page {page} could not be cropped, the whole photo is kept: {reason}', { params: { page: p.number, ...reasonOf(e) }, details: { stack: stackOf(e) } }); return null; }
   };
-  const extraction = async (upload: string) => {
-    for (const f of b.all<{ id: number; path: string; sha256: string }>('SELECT id, path, sha256 FROM file WHERE upload_id = ? AND prepared = 0 ORDER BY position', upload)) {
+  const extraction = async (upload: string): Promise<Finish> => {
+    for (const f of b.all<{ id: number; name: string; path: string; sha256: string }>('SELECT id, name, path, sha256 FROM file WHERE upload_id = ? AND prepared = 0 ORDER BY position', upload)) {
       const images = await prepare(await store.read(f.path));
       const paths = images.map((_, i) => `pages/${f.sha256.slice(0, 2)}/${f.sha256}-${i + 1}.jpg`);
       for (const [i, c] of paths.entries()) await store.write(c, images[i]!);
@@ -34,6 +38,7 @@ export const createQueue = (b: Database, store: FileStore, engine: Engine, logge
         paths.forEach((c, i) => b.run('INSERT INTO page (upload_id, file_id, number, image) VALUES (?, ?, ?, ?)', upload, f.id, last + i + 1, c));
         b.run('UPDATE file SET prepared = 1, pages = ? WHERE id = ?', paths.length, f.id);
       });
+      log.info('documents', '{file} prepared: {n} page|{file} prepared: {n} pages', { params: { file: f.name, n: paths.length } });
     }
     // Each batch is saved as soon as it is read: a restart does not pay for it again.
     for (;;) {
@@ -44,28 +49,36 @@ export const createQueue = (b: Database, store: FileStore, engine: Engine, logge
       const sheets: (string | null)[] = [];
       for (const [i, p] of batch.entries()) sheets.push(await crop(p, pages[i]!.corners));
       b.transaction(() => batch.forEach((p, i) => b.run('UPDATE page SET content = ?1, starts_document = ?2, photo = CASE WHEN ?3 IS NULL THEN photo ELSE image END, image = coalesce(?3, image) WHERE id = ?4', pages[i]!.content, Number(pages[i]!.starts_document), sheets[i]!, p.id)));
+      const from = batch[0]!.number, to = batch.at(-1)!.number;
+      if (from === to) log.info('documents', 'Page {page} read', { params: { page: from } }); else log.info('documents', 'Pages {from} to {to} read', { params: { from, to } });
     }
-    return () => assemble(b, upload);
+    return () => { assemble(b, upload); const { n } = b.one<{ n: number }>('SELECT count(*) n FROM document WHERE upload_id = ?', upload)!; return () => log.info('documents', '{n} document found in these pages|{n} documents found in these pages', { params: { n } }); };
   };
 
-  const classification = async (id: number) => {
+  const classification = async (id: number): Promise<Finish> => {
     const pages = pagesOf(b, id);
     if (!pages.length) return () => {}; // document deleted in the meantime
     const categories = b.all<Category>('SELECT name, description FROM category ORDER BY position, id');
     const { value } = await classify(engine, pages, categories, likelySenders(b, pages), language());
-    return () => { if (b.one('SELECT 1 FROM document WHERE id = ?', id)) saveClassification(b, id, value); };
+    return () => {
+      if (!b.one('SELECT 1 FROM document WHERE id = ?', id)) return;
+      saveClassification(b, id, value);
+      const { category } = b.one<{ category: string }>('SELECT o.name category FROM document d JOIN category o ON o.id = d.category_id WHERE d.id = ?', id)!;
+      return () => (value.reasons.length ? log.info('documents', 'Filed in {category}, with something to review', { params: { category }, details: { doubts: value.reasons } }) : log.info('documents', 'Filed in {category}', { params: { category } }));
+    };
   };
 
-  const indexing = async (id: number) => {
+  const indexing = async (id: number): Promise<Finish> => {
     const passages = b.all<{ id: number; text: string }>('SELECT id, text FROM passage WHERE document_id = ? AND indexed = 0 ORDER BY id', id);
     if (!passages.length) return () => {};
     const signature = b.signature();
     const { vectors } = await engine.embed(passages.map((p) => p.text));
-    return () => passages.forEach((p, i) => {
+    return () => {
       if (b.signature() !== signature) return; // the search model has changed in the meantime
       // The passage may have been rebuilt during the computation.
-      if (b.run('UPDATE passage SET indexed = 1 WHERE id = ? AND indexed = 0', p.id).changes) b.run('INSERT INTO meaning (id, v) VALUES (?, ?)', BigInt(p.id), toBytes(vectors[i]!));
-    });
+      passages.forEach((p, i) => { if (b.run('UPDATE passage SET indexed = 1 WHERE id = ? AND indexed = 0', p.id).changes) b.run('INSERT INTO meaning (id, v) VALUES (?, ?)', BigInt(p.id), toBytes(vectors[i]!)); });
+      return () => log.info('search', '{n} passage indexed.|{n} passages indexed.', { params: { n: passages.length } });
+    };
   };
 
   const giveUp = (t: Task, reason: string, message: Message) => {
@@ -79,15 +92,16 @@ export const createQueue = (b: Database, store: FileStore, engine: Engine, logge
       const finish = await (t.type === 'extraction' ? extraction(t.target) : t.type === 'classification' ? classification(Number(t.target)) : indexing(Number(t.target)));
       if (stopped) return;
       // The result and the end of the task are saved together. If the task was scheduled again in the meantime, it stays.
-      b.transaction(() => { finish(); b.run("DELETE FROM task WHERE id = ? AND status = 'running'", t.id); });
-      logger.info({ task: t.type, target: t.target }, 'task done');
+      b.transaction(() => { const report = finish(); b.run("DELETE FROM task WHERE id = ? AND status = 'running'", t.id); return report; })?.();
     } catch (e) {
       if (stopped) return;
       const reason = e instanceof Error ? e.message : String(e), message = errorMessage(e);
-      logger.warn({ task: t.type, target: t.target, reason: serializeMessage(message) }, 'task failed');
-      const unavailable = e instanceof EngineUnavailable;
-      if (!unavailable && (e instanceof UnsupportedFormat || t.attempts + 1 >= MAX_ATTEMPTS)) { b.transaction(() => giveUp(t, reason, message)); return; }
+      const unavailable = e instanceof EngineUnavailable, params = { step: STEPS[t.type], reason: message }, stack = stackOf(e), attempt = t.attempts + 1;
+      if (!unavailable && (e instanceof UnsupportedFormat || attempt >= MAX_ATTEMPTS)) { b.transaction(() => giveUp(t, reason, message)); log.error('documents', '{step}: given up. {reason}', { params, details: { attempt, stack } }); return; }
       const delay = Math.min(delayMs * 2 ** (unavailable ? t.waits : t.attempts), 15 * 60_000);
+      const details = { retry: Math.round(delay / 100) / 10, stack, ...(unavailable ? {} : { attempt }) };
+      if (e instanceof EngineUnavailable && e.blocked) log.error('documents', '{step}: on hold until this is solved. {reason}', { params, details });
+      else log.warning('documents', '{step}: a new attempt will follow. {reason}', { params, details });
       b.run(`UPDATE task SET status = 'todo', attempts = attempts + ?, waits = waits + ?, next_at = ?, error = ? WHERE id = ? AND status = 'running'`, Number(!unavailable), Number(unavailable), Date.now() + delay, serializeMessage(message), t.id);
     }
   };
@@ -99,7 +113,7 @@ export const createQueue = (b: Database, store: FileStore, engine: Engine, logge
     while (!stopped && running.size < workers) {
       const t = b.one<Task>(`UPDATE task SET status = 'running' WHERE id = (SELECT id FROM task WHERE status = 'todo' AND next_at <= ? ORDER BY next_at, id LIMIT 1) RETURNING id, type, target, attempts, waits`, Date.now());
       if (!t) break;
-      const p: Promise<void> = inLanguage(recordsLanguage(), () => runTask(t)).catch((e) => logger.warn({ reason: String(e) }, 'internal error')).finally(() => { running.delete(p); if (!stopped) { advance(); report(); } });
+      const p: Promise<void> = concerning(t.type === 'extraction' ? { upload: t.target } : { document: Number(t.target) }, () => inLanguage(recordsLanguage(), () => runTask(t)).catch((e) => log.error('system', 'Internal error: {reason}', { params: reasonOf(e), details: { stack: stackOf(e) } }))).finally(() => { running.delete(p); if (!stopped) { advance(); report(); } });
       running.add(p);
     }
     if (stopped) return;

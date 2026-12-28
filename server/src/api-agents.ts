@@ -5,6 +5,7 @@ import type { Services } from './api-admin.ts';
 import type { Agent, Agents } from './agents.ts';
 import { IdParams, receiveForm, validate } from './api.ts';
 import { createMcpServer, describeUpload } from './mcp.ts';
+import { reasonOf } from './log.ts';
 import { Refusal } from './operations.ts';
 import type { FileStore } from './storage.ts';
 
@@ -17,7 +18,7 @@ const addressOf = (req: FastifyRequest) => {
 };
 
 export const agentRoutes = (app: FastifyInstance, c: Services & { store: FileStore; agents: Agents }) => {
-  const { agents, ops } = c;
+  const { agents, ops, log } = c;
   // --- Manage access, from the web interface
   const list = () => agents.list().map((a) => ({ ...a, can_edit: !!a.can_edit }));
   app.get('/api/agents', async () => list());
@@ -25,13 +26,15 @@ export const agentRoutes = (app: FastifyInstance, c: Services & { store: FileSto
   app.post('/api/agents', async (req, rep) => {
     const p = validate(z.strictObject({ name: z.string().trim().min(1).max(60), can_edit: z.boolean() }), req.body);
     rep.code(201);
-    return agents.create(p.name, p.can_edit);
+    const created = agents.create(p.name, p.can_edit);
+    log.info('access', p.can_edit ? 'AI agent allowed to read and change: {name}' : 'AI agent allowed to read: {name}', { params: { name: p.name } });
+    return created;
   });
-  app.delete('/api/agents/:id', async (req, rep) => { agents.remove(validate(IdParams, req.params).id); rep.code(204); });
+  app.delete('/api/agents/:id', async (req, rep) => { const { id } = validate(IdParams, req.params), name = agents.list().find((a) => a.id === id)?.name ?? ''; agents.remove(id); log.info('access', 'AI agent removed: {name}', { params: { name } }); rep.code(204); });
 
   // --- MCP
   const stop = new AbortController();
-  const mcp = createMcpHandler((ctx) => { const { agent, address } = ctx.authInfo!.extra as { agent: Agent; address: string }; return createMcpServer({ ...c, stop: stop.signal, report: (e) => app.log.error(e) }, agent, address); }, { onerror: (e) => app.log.warn(e) });
+  const mcp = createMcpHandler((ctx) => { const { agent, address } = ctx.authInfo!.extra as { agent: Agent; address: string }; return createMcpServer({ ...c, stop: stop.signal }, agent, address); }, { onerror: (e) => log.warning('access', 'Request of an AI agent refused: {reason}', { params: reasonOf(e) }) });
   app.addHook('preClose', async () => { stop.abort(); await mcp.close(); });
   app.decorateRequest('agent', null);
   app.route({
@@ -57,6 +60,7 @@ export const agentRoutes = (app: FastifyInstance, c: Services & { store: FileSto
   });
   app.post('/mcp/files/:code', async (req, rep) => {
     const l = agents.link(code(req), 'upload');
+    req.agent = agents.list().find((a) => a.id === l.agent) ?? null;
     const r = await receiveForm(req, ops, () => ({ id: l.upload, splits: l.single ? [] : null, space: l.space }));
     if (r.created) rep.code(202);
     return describeUpload(ops, r.upload, r.duplicates);

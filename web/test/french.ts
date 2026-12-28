@@ -107,7 +107,7 @@ try {
     await s.api('DELETE', '/api/spaces/2?replacement=1');
   });
   await step('engine, language of the records', async () => {
-    await link(t('AI engine')).click(); await p.getByLabel(t('Key'), { exact: true }).fill('sk-test-1234'); await button(t('Save and test')).first().click();
+    await button(t('Settings')).click(); await link(t('AI engine')).click(); await p.getByLabel(t('Key'), { exact: true }).fill('sk-test-1234'); await button(t('Save and test')).first().click();
     await p.getByText(t('The sample invoice was read correctly')).waitFor(); await inspect('engine');
     model.outage = 'x'; await button(t('Save and test')).first().click(); await p.getByText(/le test échoue/).waitFor(); await inspect('engine-error'); model.outage = '';
     assert.equal(await p.getByLabel(t('Titles and descriptions in')).inputValue(), 'fr');
@@ -121,6 +121,7 @@ try {
     await link(t('AI agents')).click(); await p.getByLabel(t('Agent name')).fill('Claude'); await button(t('Create access')).click(); await p.locator('.code').waitFor(); await inspect('agents');
     for (const app of ['Claude Desktop', 'Another application'] as const) { await p.getByLabel(t('Your application')).selectOption({ label: app === 'Claude Desktop' ? app : t(app) }); await inspect(`agents-${app.toLowerCase().replaceAll(' ', '-')}`); }
     await link(t('Account')).click(); await p.getByLabel(t('Current password')).fill('wrong'); await p.getByLabel(t('New password')).fill('another drawer'); await button(t('Change')).click(); await p.getByText(t('Incorrect password.')).waitFor(); await inspect('account');
+    await link(t('Log')).click(); await p.getByRole('heading', { name: t('What happened') }).waitFor(); await p.locator('.events li').first().waitFor(); for (const d of await p.locator('.events summary').all()) await d.click(); await inspect('log');
     await p.goto(`${address}/documents/9999`); await p.getByRole('heading', { name: t('This document no longer exists') }).waitFor(); await inspect('missing');
     await p.goto(`${address}/nowhere`); await p.getByRole('heading', { name: t('This page does not exist') }).waitFor(); await inspect('not-found');
   });
@@ -128,7 +129,7 @@ try {
     await p.goto(`${address}/account`);
     await p.getByLabel(t('Interface language')).selectOption('en'); await p.getByLabel('Interface language').waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.lang), 'en');
-    await p.reload(); await p.getByRole('link', { name: 'Phones' }).waitFor();
+    await p.reload(); await p.getByRole('button', { name: 'Settings', exact: true }).click(); await p.getByRole('link', { name: 'Phones' }).waitFor();
     assert.ok((await untranslated()).length > 8, 'the check does notice English');
     await button('Sign out').click(); await p.getByRole('heading', { name: 'Please sign in' }).waitFor();
     await p.getByLabel('Language').selectOption('fr'); await p.getByRole('heading', { name: t('Please sign in') }).waitFor(); await inspect('sign-in');

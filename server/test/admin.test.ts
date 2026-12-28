@@ -123,8 +123,8 @@ test('settings: the typed key unblocks the queue, stays secret and survives a re
   }).listen(0, '127.0.0.1');
   await once(fake, 'listening');
   const dir = tempDir(), config = readConfig({ CARTAFOL_DATA: dir, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: `http://127.0.0.1:${(fake.address() as { port: number }).port}` });
-  const lines: string[] = [], log = (o: object, m: string) => { lines.push(m + JSON.stringify(o)); };
-  const open = async () => { const x = await createServer(config, { delayMs: 60_000, pauseMs: 5, logger: { info: log, warn: log } }); return { x, api: async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.token}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, body: r.json(), raw: r.body }; } }; };
+  const lines: string[] = [], print = (l: string) => { lines.push(l); };
+  const open = async () => { const x = await createServer(config, { delayMs: 60_000, pauseMs: 5, print }); return { x, api: async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.token}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, body: r.json(), raw: r.body }; } }; };
   let { x, api } = await open();
   cleanup.push(async () => { await x.close(); fake.closeAllConnections(); fake.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 

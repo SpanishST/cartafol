@@ -9,6 +9,14 @@ import { convertFrenchDatabase } from './french-database.ts';
 
 /** Versions 1 to 8 had French names, see french-database.ts. */
 const FIRST_ENGLISH = 9;
+/** The log, see log.ts. message, author: messages to translate, as JSON. times, last_at: a problem that repeats is a single event. No reference to the document: what happened to it outlives it. */
+const EVENTS = `
+CREATE TABLE event (id INTEGER PRIMARY KEY, at TEXT NOT NULL, last_at TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1, level TEXT NOT NULL CHECK (level IN ('info', 'warning', 'error')), area TEXT NOT NULL,
+  message TEXT NOT NULL, author TEXT, upload_id TEXT, document_id INTEGER, details TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX event_last ON event (last_at);
+CREATE INDEX event_document ON event (document_id);
+CREATE INDEX event_upload ON event (upload_id);
+`;
 /** The schema of a new database. When it changes, also add to MIGRATIONS what changes an existing one. */
 const SCHEMA = `
 CREATE TABLE category (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL, position INTEGER NOT NULL, built_in INTEGER NOT NULL DEFAULT 0);
@@ -54,9 +62,9 @@ CREATE TABLE telegram_page (chat_id INTEGER NOT NULL REFERENCES telegram_batch O
 CREATE TABLE telegram_upload (upload_id TEXT PRIMARY KEY REFERENCES upload ON DELETE CASCADE, chat_id INTEGER NOT NULL REFERENCES telegram_account ON DELETE CASCADE, messages TEXT NOT NULL DEFAULT '[]', compressed INTEGER NOT NULL DEFAULT 0, status_message INTEGER, waiting_reason TEXT, announced INTEGER NOT NULL DEFAULT 0);
 -- What a message of the bot is about, to understand a reply to it
 CREATE TABLE telegram_message (chat_id INTEGER NOT NULL REFERENCES telegram_account ON DELETE CASCADE, message_id INTEGER NOT NULL, role TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (chat_id, message_id));
-`;
+${EVENTS}`;
 /** Each one leads to the next version: the first one from 9 to 10. Never change one that was published. */
-const MIGRATIONS: string[] = [];
+const MIGRATIONS: string[] = [EVENTS];
 const VERSION = FIRST_ENGLISH + MIGRATIONS.length;
 
 export type Database = ReturnType<typeof openDatabase>;
@@ -98,14 +106,17 @@ export const openDatabase = (dir: string) => {
 
   // Vectors from two different models cannot be compared: rebuild the index.
   const signature = () => one<{ value: string }>("SELECT value FROM setting WHERE key = 'embeddings'")?.value;
+  /** True if there was something to rebuild. */
   const matchIndex = (e: { id: string; dimensions: number }, force = false) => transaction(() => {
-    if (force || signature() !== JSON.stringify(e)) {
+    const rebuild = force || signature() !== JSON.stringify(e);
+    if (rebuild) {
       db.exec('DROP TABLE IF EXISTS meaning; UPDATE passage SET indexed = 0;');
       run("INSERT INTO setting VALUES ('embeddings', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", JSON.stringify(e));
       // Indexing in progress starts over: its result comes from the old model.
       run("INSERT INTO task (type, target) SELECT DISTINCT 'indexing', document_id FROM passage WHERE true ON CONFLICT (type, target) DO UPDATE SET status = 'todo', attempts = 0, next_at = 0, error = NULL");
     }
     db.exec(INDEX_TABLES(e.dimensions));
+    return rebuild && !!one('SELECT 1 FROM passage');
   });
   return { one, all, run, transaction, signature, matchIndex, wasFrench, close: () => db.close() };
 };

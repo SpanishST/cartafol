@@ -1,8 +1,11 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Engine } from '@cartafol/core/engine.ts';
 import { fuse, toBytes, ftsQuery } from '@cartafol/core/search.ts';
+import { msg } from '@cartafol/core/messages.ts';
+import type { Message } from '@cartafol/core/shared/i18n.ts';
 import type { Database } from './database.ts';
 import { LOCAL_MODELS } from './local-models.ts';
+import { reasonOf, type Log } from './log.ts';
 import { cut } from './questions.ts';
 
 /** The local model that filled the index, if it is one. */
@@ -28,12 +31,18 @@ export const similar = (b: Database, id: number, limit = 3): number[] => {
 };
 
 /** Exact words and meaning, fused. If the engine does not answer quickly, search by words is enough. The local model needs a few seconds when it was asleep. `spaces`: ids as JSON, null for all of them. */
-export const search = async (b: Database, engine: Engine, q: string, { category = null as number | null, spaces = null as string | null, limit = 10, delayMs = localModel(b) ? 8000 : 4000 } = {}): Promise<{ by_meaning: boolean; results: Found[] }> => {
+export const search = async (b: Database, engine: Engine, log: Log, q: string, { category = null as number | null, spaces = null as string | null, limit = 10, delayMs = localModel(b) ? 8000 : 4000 } = {}): Promise<{ by_meaning: boolean; results: Found[] }> => {
   const filter = "SELECT p.id FROM passage p JOIN document d ON d.id = p.document_id WHERE d.status <> 'reading' AND (?1 IS NULL OR d.category_id = ?1) AND (?3 IS NULL OR d.space_id IN (SELECT value FROM json_each(?3)))";
   const fts = ftsQuery(q);
   const byWords = fts ? b.all<{ id: number }>(`SELECT rowid id FROM words WHERE words MATCH ?2 AND rowid IN (${filter}) ORDER BY bm25(words) LIMIT 50`, category, fts, spaces).map((l) => l.id) : [];
 
-  const vector = await Promise.race([engine.embed([q], 'query').then((r) => r.vectors[0] ?? null, () => null), wait(delayMs, null, { ref: false })]);
+  // The words searched for stay out of the log.
+  let answered = false;
+  const without = (reason: Message) => { log.warning('search', 'Search by meaning did not answer, only the exact words were searched. {reason}', { params: { reason } }); return null; };
+  const vector = await Promise.race([
+    engine.embed([q], 'query').then((r) => { answered = true; return r.vectors[0] ?? null; }, (e: unknown) => { if (answered) return null; answered = true; return without(reasonOf(e).reason); }),
+    wait(delayMs, null, { ref: false }).then(() => { if (answered) return null; answered = true; return without(msg('No answer after {n} second.|No answer after {n} seconds.', { n: delayMs / 1000 })); }),
+  ]);
   const byMeaning = vector ? b.all<{ id: number }>(`SELECT id FROM meaning WHERE v MATCH ?2 AND k = 50 AND id IN (${filter}) ORDER BY distance`, category, toBytes(vector), spaces).map((l) => l.id) : [];
 
   // A single result per document, with its best passage.

@@ -35,7 +35,7 @@ You need Node.js 24 or later, or [Docker](#docker).
 1. Install: `npm install`
 2. Start: `npm start`
 3. Open http://localhost:8080 and choose a password. **Whoever opens the page first chooses it**, so do it right away. Then pick the filing language: categories, starting space, titles.
-4. On the “AI engine” page, paste an [OpenRouter](https://openrouter.ai/settings/keys) key, then “Save and test”.
+4. In the menu, open “Settings”, then “AI engine”. Paste an [OpenRouter](https://openrouter.ai/settings/keys) key, then “Save and test”.
 5. Drop a photo or a PDF anywhere on the page.
 
 Images added together are read in the order of their names, and the AI splits them into documents. Each PDF is read on its own.
@@ -197,6 +197,12 @@ After `expected`, compare each document with the paper, correct it, then set `ve
 Accepted formats: JPEG, PNG, WebP and PDF. Convert HEIC first.
 
 The models compared are in `bench/models.json`, the categories in `bench/categories.json`.
+
+## Knowing what is going on
+
+The **Log** page, under “Settings”, tells everything Cartafol does as it happens: files received, pages read, where each document was filed and why there is a doubt, every call to the AI model with its duration, tokens and cost, searches, sign-ins, phones, AI agents and settings. What goes wrong is marked: a *warning* sorts itself out, an *error* needs you, and the menu counts the ones you have not seen. A problem that lasts is a single line that counts its repetitions.
+
+Each document has its own **History**. The log can be downloaded to be attached to a bug report. It is kept for 90 days (`LOG_DAYS`) and holds file names and titles, but never the content of a document, the words you search for, or a key. The same lines appear in `docker compose logs`.
 
 ## Privacy
 

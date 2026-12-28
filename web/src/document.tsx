@@ -51,7 +51,7 @@ export const Details = ({ id }: { id: number }) => {
               source={c.quote && (c.problem === 'quote not found' ? <span>{t('Passage not found in the document')}</span> : <button type="button" className="source" onClick={() => show(c)} title={t('See this passage in the text')}>{t('Read on page {page}: “{quote}”', { page: c.page ?? '', quote: c.quote })}</button>)} />)}
           </div>
           <p className="muted">{t('Click a value to correct it.')}</p>
-          <div className="row actions"><a className="button outline" href={`/api/documents/${id}/pdf`} target="_blank" rel="noreferrer">{t('Open the PDF')}</a><button type="button" className="button plain" onClick={() => setDialog('split')}>{t('Pages split wrongly')}</button><button type="button" className="button plain" onClick={() => setDialog('remove')}>{t('Delete')}</button></div>
+          <div className="row actions"><a className="button outline" href={`/api/documents/${id}/pdf`} target="_blank" rel="noreferrer">{t('Open the PDF')}</a><button type="button" className="button plain" onClick={() => setDialog('split')}>{t('Pages split wrongly')}</button><button type="button" className="button plain" onClick={() => setDialog('remove')}>{t('Delete')}</button><Link href={`/log?document=${id}`} className="button plain">{t('History')}</Link></div>
           <Similar id={id} />
         </>}
       </section>

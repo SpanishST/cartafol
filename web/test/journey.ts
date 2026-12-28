@@ -280,7 +280,8 @@ try {
   });
 
   await step('engine: test, error, limit', async () => {
-    await p.getByRole('link', { name: 'AI engine' }).click();
+    assert.equal(await p.getByRole('link', { name: 'AI engine' }).count(), 0, 'the technical pages are folded');
+    await p.getByRole('button', { name: /^Settings/ }).click(); await p.getByRole('link', { name: 'AI engine' }).click();
     await p.getByLabel('Key', { exact: true }).fill('sk-test-1234');
     await button('Save and test').first().click();
     await p.getByText('The sample invoice was read correctly').waitFor();
@@ -422,6 +423,29 @@ try {
     assert.equal(await background(), light); await until(async () => (await background(other)) === light); await other.close();
     await choice.selectOption({ label: 'Same as device' }); assert.equal(await background(), dark);
     await p.emulateMedia({ colorScheme: 'light' }); assert.equal(await background(), light);
+  });
+
+  await step('log: errors, filters, details, history of a document', async () => {
+    s.log.error('ai', 'Internal error: {reason}', { params: { reason: 'the disk is full' }, details: { stack: 'Error: the disk is full\n    at write (file.ts:12)' } });
+    await p.goto(address);
+    await p.getByRole('button', { name: /Settings.*new error/ }).waitFor(); await inspect('menu-folded');
+    await p.getByRole('button', { name: /Settings.*new error/ }).click();
+    await p.setViewportSize({ width: 390, height: 844 }); await button('Menu').click(); await inspect('menu-settings');
+    await p.getByRole('link', { name: /Log.*new error/ }).click();
+    await p.getByRole('heading', { name: 'What happened' }).waitFor();
+    await p.getByText('Internal error: the disk is full').waitFor();
+    await p.getByRole('link', { name: 'Log', exact: true }).waitFor(); // seen: the badge goes away
+    for (const d of (await p.locator('.events summary').all()).slice(0, 6)) await d.click();
+    await inspect('log');
+    await button('Problems only').click(); await p.waitForURL(/show=problems/);
+    await until(async () => !(await p.locator('.events li.info').count())); await inspect('log-problems');
+    await p.getByLabel('Subject').selectOption('settings'); await p.getByText('No problem to report.').waitFor();
+    await button('Everything').click(); await p.getByText('Settings changed').first().waitFor();
+    const [file] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Download the log' }).click()]);
+    assert.match(file.suggestedFilename(), /^cartafol-log-/); assert.match(fs.readFileSync(await file.path(), 'utf8'), /ERROR .*Internal error: the disk is full/);
+    await p.goto(address); await p.locator('.docs tbody a').first().click(); await p.getByRole('link', { name: 'History' }).click();
+    await p.getByText('Only what concerns one document.').waitFor(); await p.getByText(/^Filed in/).first().waitFor(); await inspect('log-document');
+    await button('See the whole log').click(); await p.getByRole('heading', { name: 'Right now' }).waitFor();
   });
 
   await step('account: password, expired session, sign-in', async () => {

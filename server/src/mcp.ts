@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Engine } from '@cartafol/core/engine.ts';
 import { isValidDate } from '@cartafol/core/harness.ts';
+import { msg } from '@cartafol/core/messages.ts';
 import { TranslatableError } from '@cartafol/core/shared/i18n.ts';
 import { describeReason } from '@cartafol/core/shared/text.ts';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
@@ -9,13 +10,14 @@ import { z } from 'zod';
 import type { Agent, Agents } from './agents.ts';
 import type { Database } from './database.ts';
 import { listCategories, listSpaces } from './documents.ts';
+import { reasonOf, stackOf, type Log } from './log.ts';
 import { toText, t, type Key } from './i18n.ts';
 import { DOCUMENT, present, Refusal, type Row, type Operations } from './operations.ts';
 import { nextQuestion } from './questions.ts';
 import { search } from './search.ts';
 import type { FileStore } from './storage.ts';
 
-type Services = { b: Database; engine: Engine; ops: Operations; store: FileStore; agents: Agents; /** Aborted when the server stops. */ stop: AbortSignal; report: (e: unknown) => void };
+type Services = { b: Database; engine: Engine; ops: Operations; store: FileStore; agents: Agents; /** Aborted when the server stops. */ stop: AbortSignal; log: Log };
 
 /** Text returned at once: beyond that, agents truncate or refuse the answer. */
 const MAX_TEXT = 40_000;
@@ -42,16 +44,18 @@ export const describeUpload = (ops: Operations, id: string | null, duplicates: {
 };
 
 /** One server per request, for a given agent. `address`: the one it reaches us at, to give it links that work. */
-export const createMcpServer = ({ b, engine, ops, store, agents, stop, report }: Services, agent: Agent, address: string): McpServer => {
+export const createMcpServer = ({ b, engine, ops, store, agents, stop, log }: Services, agent: Agent, address: string): McpServer => {
   const s = new McpServer({ name: 'cartafol', title: 'Cartafol', version: '1.0.0' }, { instructions: INSTRUCTIONS });
 
   /** `writes`: the tool changes something. A read-only agent does not even see it. */
   const tool = <S extends z.ZodObject>(name: string, title: Key, writes: boolean, description: string, inputSchema: S, run: (p: z.output<S>) => CallToolResult | Promise<CallToolResult>) => {
     if (writes && !agent.can_edit) return;
     const handler = async (p: z.output<S>): Promise<CallToolResult> => {
-      try { return await run(p); } catch (e) {
-        if (!(e instanceof TranslatableError)) report(e);
-        return { isError: true, content: [{ type: 'text', text: e instanceof TranslatableError ? toText(e) : t('Internal error, see the server log.') }] };
+      const about = { params: { tool: msg(title) }, document: typeof p.id === 'number' ? p.id : undefined };
+      try { const r = await run(p); log.info('access', 'AI agent: {tool}', about); return r; } catch (e) {
+        const params = { ...about.params, ...reasonOf(e) }, details = { stack: stackOf(e) };
+        if (e instanceof TranslatableError) log.warning('access', 'AI agent: {tool}, refused. {reason}', { ...about, params }); else log.error('system', 'Internal error: {reason}', { ...about, params, details });
+        return { isError: true, content: [{ type: 'text', text: e instanceof TranslatableError ? toText(e) : t('Internal error, see the Log page.') }] };
       }
     };
     s.registerTool(name, { title: t(title), description, inputSchema: inputSchema as z.ZodObject, annotations: { readOnlyHint: !writes, destructiveHint: false, openWorldHint: false } }, (p) => handler(p as z.output<S>));
@@ -89,7 +93,7 @@ export const createMcpServer = ({ b, engine, ops, store, agents, stop, report }:
   tool('search_documents', 'Search documents', false, 'Search the user\'s documents by words and by meaning, best match first. "broken washing machine" can find its warranty. Each result has the passage that matched. The last results may be unrelated: judge from the passage.',
     z.strictObject({ query: z.string().trim().min(1).max(500), category: Category, space: Space, limit: z.int().min(1).max(20).default(8) }),
     async (p) => {
-      const { by_meaning, results } = await search(b, engine, p.query, { category: category(p.category)?.id ?? null, spaces: filter(p.space), limit: p.limit });
+      const { by_meaning, results } = await search(b, engine, log, p.query, { category: category(p.category)?.id ?? null, spaces: filter(p.space), limit: p.limit });
       return text({ ...(by_meaning ? {} : { note: 'Search by meaning is unavailable right now: only exact words were matched. Try other words.' }), results: results.map((r) => ({ document: summarize(present(b.one<Row>(`${DOCUMENT} WHERE d.id = ?`, r.document)!)), page: r.page, passage: r.excerpt })) });
     });
   tool('list_documents', 'List documents', false, 'List documents, most recent first, optionally by category, period or status. Use it for "my latest documents", "everything about health in 2025", or "what needs my attention" (status to_review). To look for a subject, use search_documents.',

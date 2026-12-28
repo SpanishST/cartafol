@@ -20,6 +20,8 @@ const SHAPES = {
   phone: <><rect x="7" y="3" width="10" height="18" rx="2.500" /><path d="M11 18h2" /></>,
   spaces: <><rect x="3.500" y="5" width="7.500" height="14" rx="1.500" /><rect x="13" y="5" width="7.500" height="14" rx="1.500" /></>,
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.500 6h.01M4.500 12h.01M4.500 18h.01" /></>,
+  sliders: <><path d="M4 7h9.500M18.500 7H20M4 17h1.500M10.500 17H20" /><circle cx="16" cy="7" r="2.500" /><circle cx="8" cy="17" r="2.500" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
 export type IconName = keyof typeof SHAPES;

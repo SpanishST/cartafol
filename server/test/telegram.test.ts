@@ -264,13 +264,13 @@ test('photos erased, only if requested and after filing', { concurrency: true },
 });
 
 test('Telegram unreachable: said once in the log, without the token', { concurrency: true }, async () => {
-  const dir = tempDir(), lines: string[] = [];
-  const log = (o: object, m: string) => { lines.push(`${m} ${JSON.stringify(o)}`); };
-  const s = await createServer(readConfig({ CARTAFOL_DATA: dir, TELEGRAM_TOKEN: TOKEN, TELEGRAM_URL: 'http://127.0.0.1:1' }), { engine: fakeEngine(), logger: { info: log, warn: log } });
+  const dir = tempDir(), printed: string[] = [];
+  const s = await createServer(readConfig({ CARTAFOL_DATA: dir, CARTAFOL_LANGUAGE: 'en', TELEGRAM_TOKEN: TOKEN, TELEGRAM_URL: 'http://127.0.0.1:1' }), { engine: fakeEngine(), print: (l) => printed.push(l) }), lines = () => printed.filter((l) => l.includes('Telegram'));
   cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  await until(() => lines.length);
+  await until(() => lines().length);
   await new Promise((r) => setTimeout(r, 500));
-  assert.deepEqual(lines, ['Telegram cannot be reached, retrying {"code":"ECONNREFUSED"}']);
+  assert.match(lines().join(), /^\S+ WARNING telegram {2}Telegram cannot be reached, retrying \(ECONNREFUSED\)$/);
+  assert.doesNotMatch(printed.join(), new RegExp(TOKEN));
 });
 
 test('refused token: the rest of the server works', { concurrency: true }, async () => {

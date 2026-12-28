@@ -35,7 +35,7 @@ Il faut Node.js 24 ou plus, ou [Docker](#avec-docker).
 1. Installer : `npm install`
 2. Lancer : `npm start`
 3. Ouvrir http://localhost:8080 et choisir un mot de passe. **Le premier qui ouvre la page le choisit** : faites-le tout de suite. Choisir ensuite la langue de rangement : domaines, espace de départ, titres.
-4. Page « Moteur IA » : coller une clé [OpenRouter](https://openrouter.ai/settings/keys), puis « Enregistrer et tester ».
+4. Menu « Réglages », page « Moteur IA » : coller une clé [OpenRouter](https://openrouter.ai/settings/keys), puis « Enregistrer et tester ».
 5. Déposer une photo ou un PDF n'importe où sur la page.
 
 Les images ajoutées ensemble sont lues dans l'ordre de leurs noms, et l'IA sépare les documents. Chaque PDF est lu à part.
@@ -197,6 +197,12 @@ Après `expected`, comparer chaque document avec le papier, corriger, puis passe
 Formats acceptés : JPEG, PNG, WebP et PDF. Le HEIC doit être converti.
 
 Les modèles comparés sont dans `bench/models.json`, les domaines dans `bench/categories.json`.
+
+## Savoir ce qui se passe
+
+La page **Journal**, dans « Réglages », raconte tout ce que fait Cartafol, au fur et à mesure : fichiers reçus, pages lues, où chaque document a été rangé et pourquoi il y a un doute, chaque appel au modèle d'IA avec sa durée, ses jetons et son coût, les recherches, les connexions, les téléphones, les agents IA et les réglages. Ce qui se passe mal est signalé : *attention* se règle tout seul, une *erreur* a besoin de vous, et le menu compte celles que vous n'avez pas vues. Un problème qui dure tient sur une seule ligne, qui compte ses répétitions.
+
+Chaque document a son **Historique**. Le journal se télécharge, pour le joindre à un rapport de bug. Il est gardé 90 jours (`LOG_DAYS`) et contient des noms de fichiers et des titres, mais jamais le contenu d'un document, les mots que vous cherchez, ni une clé. Les mêmes lignes apparaissent dans `docker compose logs`.
 
 ## Confidentialité
 

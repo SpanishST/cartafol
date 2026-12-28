@@ -28,6 +28,8 @@ const Env = z.object({
   /** Where the local search model is downloaded from. */
   HF_ENDPOINT: z.url().default('https://huggingface.co'),
   MONTHLY_BUDGET: z.coerce.number().nonnegative().default(5),
+  /** How long the log is kept. */
+  LOG_DAYS: z.coerce.number().int().positive().default(90),
   TELEGRAM_TOKEN: z.string().regex(/^\d+:[\w-]{30,}$/, 'copy the token given by @BotFather, it looks like 123456:ABC…').optional(),
   TELEGRAM_URL: z.url().default('https://api.telegram.org'),
   TELEGRAM_WAIT_SECONDS: z.coerce.number().positive().default(3),

@@ -5,17 +5,20 @@ import multipart from '@fastify/multipart';
 import staticFiles from '@fastify/static';
 import { isValidDate } from '@cartafol/core/harness.ts';
 import type { Session } from '@cartafol/core/shared/contract.ts';
+import { msg } from '@cartafol/core/messages.ts';
 import { pickLanguage } from '@cartafol/core/shared/i18n.ts';
-import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { monthlySpending, adminRoutes, type Services } from './api-admin.ts';
 import { agentRoutes } from './api-agents.ts';
 import { deviceRoutes } from './api-devices.ts';
+import { logRoutes } from './api-log.ts';
 import type { Agents } from './agents.ts';
 import type { Devices } from './devices.ts';
 import { root } from './config.ts';
 import { toText, inLanguage, explain, t, type Language } from './i18n.ts';
+import { concerning, reasonOf, stackOf } from './log.ts';
 import { DOCUMENT, present, Refusal, type Row, type Operations } from './operations.ts';
 import { nextQuestion } from './questions.ts';
 import { search, excerpt, similar } from './search.ts';
@@ -45,22 +48,24 @@ const INTERFACE = path.join(root, 'web/dist');
 
 declare module 'fastify' { interface FastifyRequest { byToken: boolean; device: number | null; language: Language } }
 
-export const createApi = async (c: Services & { store: FileStore; sessions: Sessions; devices: Devices; agents: Agents; port: number; token: string; logger?: boolean; interface?: string }): Promise<FastifyInstance> => {
-  const { b, store, engine, ops, sessions, settings } = c;
-  const app = Fastify({ logger: c.logger ? { level: 'info' } : false, logController: new LogController({ disableRequestLogging: true }) });
+export const createApi = async (c: Services & { store: FileStore; sessions: Sessions; devices: Devices; agents: Agents; port: number; token: string; interface?: string }): Promise<FastifyInstance> => {
+  const { b, store, engine, ops, sessions, settings, log } = c;
+  const app = Fastify({ logger: false });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 200, fields: 10 } });
 
   // Reading the body of a request loses the context: the language is set at the start, then again before the route.
   app.decorateRequest('language', 'en');
   app.addHook('onRequest', (req, _rep, next) => { req.language = pickLanguage(req.headers['accept-language']) ?? settings.read().CARTAFOL_LANGUAGE ?? 'en'; inLanguage(req.language, next); });
-  app.addHook('preValidation', (req, _rep, next) => inLanguage(req.language, next));
+  app.addHook('preValidation', (req, _rep, next) => inLanguage(req.language, () => concerning({ by: () => who(req) }, next)));
 
+  /** Who asks, for the log. */
+  const who = (req: FastifyRequest) => (req.agent ? req.agent.name : req.device !== null ? c.devices.list().find((d) => d.id === req.device)?.name ?? null : req.byToken ? msg('Access token') : msg('Web interface'));
   const hash = (t: string) => createHash('sha256').update(t).digest();
   const expected = hash(c.token);
   const sessionToken = (req: FastifyRequest) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
   const PUBLIC = new Set(['/api/health', '/api/session']);
   /** A lost phone must not give access to the keys, the bot, the agents or the other devices. */
-  const RESTRICTED = /^\/api\/(settings|telegram|account|session|agents|devices(?!\/me$))(\/|$)/;
+  const RESTRICTED = /^\/api\/(settings|telegram|account|session|agents|events|devices(?!\/me$))(\/|$)/;
   app.addHook('onRequest', async (req, rep) => {
     rep.headers({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
     if (!/^\/api(\/|\?|$)/.test(req.url)) return;
@@ -84,8 +89,11 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
   });
   app.setErrorHandler((e: Error & { statusCode?: number }, req, rep) => {
     const code = e.statusCode ?? 500;
-    if (code >= 500) req.log.error(e);
-    inLanguage(req.language, () => rep.code(code).send({ error: code >= 500 && !(e instanceof Refusal) ? t('Internal error, see the server log.') : e instanceof InvalidData ? explain(e.detail) : toText(e) }));
+    if (code >= 500 && !(e instanceof Refusal)) log.error('system', 'Internal error: {reason}', { params: reasonOf(e), details: { request: `${req.method} ${req.routeOptions.url ?? ''}`, stack: stackOf(e) } });
+    else if (code === 413) log.warning('documents', 'File refused. {reason}', { params: { reason: msg('File too large.') } });
+    // "Please sign in.": a session that expired, nothing to report.
+    else if (e instanceof Refusal && [401, 403, 429].includes(code) && e.content.m !== 'Please sign in.') log.warning('access', 'Access refused to {address}. {reason}', { params: { address: req.ip, ...reasonOf(e) }, details: { request: `${req.method} ${req.routeOptions.url ?? ''}` } });
+    inLanguage(req.language, () => rep.code(code).send({ error: code >= 500 && !(e instanceof Refusal) ? t('Internal error, see the Log page.') : e instanceof InvalidData ? explain(e.detail) : toText(e) }));
   });
 
   // --- Web interface
@@ -107,16 +115,18 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
   app.post('/api/session', async (req, rep) => {
     const { password } = validate(z.strictObject({ password: Password }), req.body);
     setSession(req, rep, await (!sessions.configured() ? sessions.create(password) : sessions.signIn(password, req.ip)), sessions.duration);
+    log.info('access', 'Signed in from {address}', { params: { address: req.ip } });
     return session(true);
   });
   app.delete('/api/session', async (req, rep) => { sessions.close(sessionToken(req)); setSession(req, rep, '', 0); return session(false); });
   app.patch('/api/account', async (req, rep) => {
     const p = validate(z.strictObject({ current: Password, next: Password }), req.body);
     setSession(req, rep, await sessions.change(p.current, p.next, req.ip), sessions.duration);
+    log.info('access', 'Password changed, the other sessions are closed');
     return { ok: true };
   });
   /** Forgotten password: only possible with the token, so with access to the server. */
-  app.delete('/api/account', async (req, rep) => { if (!req.byToken) throw new Refusal(403, 'Only available with the access token.'); sessions.forget(); rep.code(204); });
+  app.delete('/api/account', async (req, rep) => { if (!req.byToken) throw new Refusal(403, 'Only available with the access token.'); sessions.forget(); log.warning('access', 'Password cleared from the server'); rep.code(204); });
 
   const { uploadStatus, categoryId, spaceFilter } = ops;
   const document = (id: number) => { const d = ops.document(id); return { ...d, question: nextQuestion(d) }; };
@@ -125,7 +135,7 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
     documents: b.one<{ n: number }>('SELECT count(*) n FROM document')!.n,
     to_review: b.one<{ n: number }>("SELECT count(*) n FROM document WHERE status = 'to_review'")!.n,
     tasks: b.all<{ error: string | null }>('SELECT type, target, status, attempts, waits, error FROM task ORDER BY id LIMIT 50').map((x) => ({ ...x, error: x.error && toText(x.error) })),
-    monthly_spending: monthlySpending(b), limit: settings.read().MONTHLY_BUDGET, model: settings.read().MODEL, key_present: !!settings.read().OPENROUTER_API_KEY,
+    monthly_spending: monthlySpending(b), limit: settings.read().MONTHLY_BUDGET, model: settings.read().MODEL, key_present: !!settings.read().OPENROUTER_API_KEY, unseen_errors: log.unseen(),
   }));
 
   app.post('/api/uploads', async (req, rep) => {
@@ -213,10 +223,11 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
 
   app.get('/api/search', async (req) => {
     const q = validate(z.object({ q: z.string().trim().min(1).max(500), category: z.string().optional(), spaces: Spaces, limit: z.coerce.number().int().min(1).max(50).default(10) }), req.query);
-    const { by_meaning, results } = await search(b, engine, q.q, { category: categoryId(q.category), spaces: spaceFilter(q.spaces), limit: q.limit });
+    const { by_meaning, results } = await search(b, engine, log, q.q, { category: categoryId(q.category), spaces: spaceFilter(q.spaces), limit: q.limit });
     return { by_meaning, results: results.map((r) => ({ page: r.page, excerpt: excerpt(r.excerpt, q.q), document: present(b.one<Row>(`${DOCUMENT} WHERE d.id = ?`, r.document)!) })) };
   });
 
+  logRoutes(app, c);
   adminRoutes(app, c);
   deviceRoutes(app, c);
   agentRoutes(app, c);

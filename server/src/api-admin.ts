@@ -15,17 +15,22 @@ import { draw } from './link.ts';
 import { LOCAL_IDS } from './local-models.ts';
 import { Refusal, type Operations } from './operations.ts';
 import { searchByMeaning } from './search.ts';
+import { msg } from '@cartafol/core/messages.ts';
+import type { Log } from './log.ts';
 import type { LocalChoice } from './server.ts';
 import type { SettingsStore } from './settings.ts';
 import type { Queue } from './tasks.ts';
 import type { Telegram } from './telegram.ts';
 
-export type Services = { b: Database; engine: Engine; queue: Queue; ops: Operations; settings: SettingsStore; telegram: () => Telegram | null; changeTelegram: () => Promise<void>; syncIndex: (force?: boolean) => void; localSearch: LocalChoice };
+export type Services = { b: Database; engine: Engine; queue: Queue; ops: Operations; settings: SettingsStore; telegram: () => Telegram | null; changeTelegram: () => Promise<void>; syncIndex: (force?: boolean) => void; log: Log; localSearch: LocalChoice };
 export const monthlySpending = (b: Database) => b.one<{ s: number }>('SELECT coalesce(sum(cost), 0) s FROM api_call WHERE called_at >= ?', new Date().toISOString().slice(0, 7))!.s;
 
 const BOT_TOKEN = /^\d+:[\w-]{30,}$/;
 
-export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, settings, telegram, changeTelegram, syncIndex, localSearch }: Services) => {
+/** Name of each setting on the page, for the log. The values stay out of it. */
+const SETTINGS = { language: msg('Language of your records'), url: msg('Service address'), key: msg('Key'), model: msg('Model for reading images'), text_model: msg('Model for filing'), reasoning: msg('Reasoning'), search_model: msg('Search by meaning'), search_url: msg('Search by meaning'), search_key: msg('Search by meaning'), limit: msg('Spending limit') };
+
+export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, settings, telegram, changeTelegram, syncIndex, localSearch, log }: Services) => {
   // --- Categories
   const Category = z.strictObject({ name: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
   const categories = (within: string | null = null) => listCategories(b, within);
@@ -36,6 +41,7 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
     const { documents, ...d } = validate(Category.extend({ documents: z.array(z.int()).default([]) }), req.body);
     unique(d.name);
     b.run('INSERT INTO category (name, description, position) SELECT ?, ?, coalesce(max(position), 0) + 1 FROM category WHERE built_in = 0', d.name, d.description);
+    log.info('settings', 'Category created: {name}', { params: { name: d.name } });
     // A document deleted or read again in the meantime does not block the others.
     for (const id of documents) try { ops.correct(id, { category: d.name }); } catch (e) { if (!(e instanceof Refusal)) throw e; }
     rep.code(201);
@@ -54,14 +60,17 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
     const before = exists(id), { built_in } = before;
     if (d.name !== undefined) { if (built_in && categoryByName(b, d.name)?.id !== id) throw new Refusal(409, 'This category cannot be renamed.'); unique(d.name, id); }
     b.transaction(() => renameCategory(b, id, d.name ?? before.name, d.description ?? before.description));
+    log.info('settings', 'Category changed: {name}', { params: { name: d.name ?? before.name } });
     return categories();
   });
   app.delete('/api/categories/:id', async (req) => {
     const { id } = validate(IdParams, req.params), { replacement } = validate(z.object({ replacement: z.string() }), req.query);
-    if (exists(id).built_in) throw new Refusal(409, 'This category cannot be deleted.');
+    const { built_in, name } = exists(id);
+    if (built_in) throw new Refusal(409, 'This category cannot be deleted.');
     const target = ops.categoryId(replacement);
     if (target === id) throw new Refusal(400, 'Choose a different replacement category.');
     b.transaction(() => { b.run('UPDATE document SET category_id = ? WHERE category_id = ?', target, id); b.run('DELETE FROM category WHERE id = ?', id); });
+    log.info('settings', 'Category deleted: {name}', { params: { name } });
     return categories();
   });
 
@@ -71,14 +80,15 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
   const spaceFree = (name: string, except = 0) => { const e = b.one<{ id: number }>('SELECT id FROM space WHERE name = ?', name); if (e && e.id !== except) throw new Refusal(409, 'The space “{name}” already exists.', { name }); };
   const space = (id: number) => { const e = spaces(b).find((x) => x.id === id); if (!e) throw new Refusal(404, 'This space no longer exists.'); return e; };
   app.get('/api/spaces', async () => spaceList());
-  app.post('/api/spaces', async (req, rep) => { const { name } = validate(Space, req.body); spaceFree(name); b.run('INSERT INTO space (name) VALUES (?)', name); rep.code(201); return spaceList(); });
-  app.patch('/api/spaces/:id', async (req) => { const { id } = space(validate(IdParams, req.params).id), { name } = validate(Space, req.body); spaceFree(name, id); b.run('UPDATE space SET name = ? WHERE id = ?', name, id); return spaceList(); });
+  app.post('/api/spaces', async (req, rep) => { const { name } = validate(Space, req.body); spaceFree(name); b.run('INSERT INTO space (name) VALUES (?)', name); log.info('settings', 'Space created: {name}', { params: { name } }); rep.code(201); return spaceList(); });
+  app.patch('/api/spaces/:id', async (req) => { const { id } = space(validate(IdParams, req.params).id), { name } = validate(Space, req.body); spaceFree(name, id); b.run('UPDATE space SET name = ? WHERE id = ?', name, id); log.info('settings', 'Space renamed: {name}', { params: { name } }); return spaceList(); });
   /** Its documents move to `replacement`, along with the uploads in progress and the Telegram chats that pointed to it. */
   app.delete('/api/spaces/:id', async (req) => {
-    const { id, built_in } = space(validate(IdParams, req.params).id), target = space(validate(z.object({ replacement: z.coerce.number().int() }), req.query).replacement).id;
+    const { id, built_in, name } = space(validate(IdParams, req.params).id), target = space(validate(z.object({ replacement: z.coerce.number().int() }), req.query).replacement).id;
     if (built_in) throw new Refusal(409, 'The default space cannot be deleted.');
     if (target === id) throw new Refusal(400, 'Choose a different replacement space.');
     b.transaction(() => { for (const table of ['document', 'upload', 'telegram_account']) b.run(`UPDATE ${table} SET space_id = ? WHERE space_id = ?`, target, id); b.run('DELETE FROM space WHERE id = ?', id); });
+    log.info('settings', 'Space deleted: {name}', { params: { name } });
     return spaceList();
   });
 
@@ -100,6 +110,8 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
     if (p.url !== undefined && p.url !== settings.read().OPENROUTER_URL && !p.key && settings.read().OPENROUTER_API_KEY) throw new Refusal(400, 'Also enter the key for this new service.');
     if (p.search_url && p.search_url !== settings.read().SEARCH_URL && !p.search_key) throw new Refusal(400, 'Also enter the key for this new service.');
     settings.update({ CARTAFOL_LANGUAGE: p.language, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.key, MODEL: p.model, TEXT_MODEL: p.text_model, REASONING: p.reasoning, SEARCH_MODEL: p.search_model, SEARCH_URL: p.search_url, SEARCH_API_KEY: p.search_url === '' ? null : p.search_key, MONTHLY_BUDGET: p.limit });
+    const changes = Object.entries(p).flatMap(([k, v]) => (v === undefined ? [] : [SETTINGS[k as keyof typeof SETTINGS]]));
+    if (changes.length) log.info('settings', 'Settings changed', { details: { changes: [...new Map(changes.map((m) => [m.m, m])).values()] } });
     // Before any wait: the index and the service that fills it change together.
     syncIndex();
     if (p.search_url !== undefined) await localSearch.leave();
@@ -144,7 +156,7 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
   const accounts = () => b.all<{ id: number; name: string; linked_at: string }>('SELECT chat_id id, name, linked_at FROM telegram_account ORDER BY linked_at');
   const telegramStatus = () => { const t = telegram(); return { active: !!t, ...(t?.status() ?? { status: 'stopped' as const, bot: null }), accounts: accounts(), erase: settings.read().TELEGRAM_DELETE_PHOTOS === 'yes' }; };
   app.get('/api/telegram', async () => telegramStatus());
-  app.patch('/api/telegram', async (req) => { const { erase } = validate(z.strictObject({ erase: z.boolean() }), req.body); settings.update({ TELEGRAM_DELETE_PHOTOS: erase ? 'yes' : 'no' }); return telegramStatus(); });
+  app.patch('/api/telegram', async (req) => { const { erase } = validate(z.strictObject({ erase: z.boolean() }), req.body); settings.update({ TELEGRAM_DELETE_PHOTOS: erase ? 'yes' : 'no' }); log.info('telegram', erase ? 'Photos will be erased from the chat once filed' : 'Photos will stay in the chat'); return telegramStatus(); });
   app.put('/api/telegram/token', async (req) => {
     const { token } = validate(z.strictObject({ token: z.string().trim() }), req.body), c = settings.read();
     if (token && !BOT_TOKEN.test(token)) throw new Refusal(400, 'This is not a bot token. It looks like 123456:ABC-DEF…');
@@ -155,6 +167,7 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
       if (!r.ok) throw new Refusal(400, 'Telegram answered with error {code}.', { code: r.status });
     }
     settings.update({ TELEGRAM_TOKEN: token });
+    log.info('telegram', token ? 'Telegram bot changed' : 'Telegram bot removed');
     await changeTelegram();
     return telegramStatus();
   });
@@ -166,8 +179,10 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
   });
   app.delete('/api/telegram/accounts/:id', async (req) => {
     const { id } = validate(IdParams, req.params), t = telegram();
-    if (!b.one('SELECT 1 FROM telegram_account WHERE chat_id = ?', id)) throw new Refusal(404, 'Unknown account.');
+    const account = b.one<{ name: string }>('SELECT name FROM telegram_account WHERE chat_id = ?', id);
+    if (!account) throw new Refusal(404, 'Unknown account.');
     if (t) await t.unlink(id); else b.run('DELETE FROM telegram_account WHERE chat_id = ?', id);
+    log.info('telegram', 'Telegram account removed: {name}', { params: { name: account.name } });
     return accounts();
   });
 };

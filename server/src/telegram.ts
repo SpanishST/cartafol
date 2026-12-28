@@ -13,10 +13,11 @@ import type { Database } from './database.ts';
 import type { Config } from './config.ts';
 import { spaceOrDefault, spaces, now } from './documents.ts';
 import { toText, inLanguage, t, type Key, type Language } from './i18n.ts';
+import { concerning, reasonOf, stackOf, type Log } from './log.ts';
 import { Refusal, type Operations } from './operations.ts';
 import { search, excerpt } from './search.ts';
 import type { FileStore } from './storage.ts';
-import type { Queue, Logger } from './tasks.ts';
+import type { Queue } from './tasks.ts';
 import { button, spaceButtons, card, correctKeyboard, documentKeyboard, cut, documentCount, pageCount, bold, h, inRows, question, filedIn, type Keyboard } from './telegram-messages.ts';
 
 const MAX_RECEIVED = 20 * 1024 * 1024, MAX_UPLOAD = 50 * 1024 * 1024;
@@ -31,8 +32,8 @@ const help = () => t('Send me a photo, an album or a PDF and I will file it.\nTo
 type Batch = { chat_id: number; upload_id: string; mode: 'auto' | 'folder'; status_message: number | null };
 type Tracking = { upload_id: string; chat_id: number; messages: string; compressed: number; status_message: number | null; waiting_reason: string | null };
 
-export const createTelegram = (c: { b: Database; store: FileStore; engine: Engine; queue: Queue; ops: Operations; config: Config & { TELEGRAM_TOKEN: string }; erase: () => boolean; language: () => Language; logger: Logger }) => {
-  const { b, store, engine, queue, ops, config, logger } = c;
+export const createTelegram = (c: { b: Database; store: FileStore; engine: Engine; queue: Queue; ops: Operations; config: Config & { TELEGRAM_TOKEN: string }; erase: () => boolean; language: () => Language; log: Log }) => {
+  const { b, store, engine, queue, ops, config, log } = c;
   const bot = new Bot(config.TELEGRAM_TOKEN, { client: { apiRoot: config.TELEGRAM_URL } });
   let stopped = false;
   const languageOf = (chat: number): Language => { const l = b.one<{ language: string | null }>('SELECT language FROM telegram_account WHERE chat_id = ?', chat)?.language; return isLanguage(l) ? l : c.language(); };
@@ -48,12 +49,12 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
     for (let attempt = 1; ; attempt++) {
       const r = await next(method, body, signal).catch((e: unknown) => {
         // The original message contains the address, so the token: only keep the code.
-        if (!outage && !stopped && !signal?.aborted) logger.warn({ code: (e instanceof HttpError && (e.error as { code?: string } | null)?.code) || 'unknown' }, 'Telegram cannot be reached, retrying');
+        if (!outage && !stopped && !signal?.aborted) log.warning('telegram', 'Telegram cannot be reached, retrying ({code})', { params: { code: (e instanceof HttpError && (e.error as { code?: string } | null)?.code) || '?' } });
         outage = true;
         status = 'unreachable';
         throw e;
       });
-      if (outage) { outage = false; status = 'connected'; logger.info({}, 'Telegram is answering again'); }
+      if (outage) { outage = false; status = 'connected'; log.info('telegram', 'Telegram is answering again'); }
       const pause = r.ok ? 0 : r.parameters?.retry_after ?? 0;
       if (r.ok || r.error_code !== 429 || pause > 60 || attempt === 4 || stopped) return r;
       await wait(pause * 1000);
@@ -67,12 +68,12 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
       try { await (chat === undefined ? f() : inChat(chat, f)); } catch (e) {
         if (stopped) return;
         if (chat !== undefined) await bot.api.sendMessage(chat, h(inChat(chat, () => apology(e))), { parse_mode: 'HTML' }).catch(() => {});
-        if (!(e instanceof Refusal)) logger.warn({ reason: String(e) }, 'Telegram error');
+        if (!(e instanceof Refusal)) log.warning('telegram', 'Telegram error: {reason}', { params: reasonOf(e), details: { stack: stackOf(e) } });
       }
     })().finally(() => running.delete(p));
     running.add(p);
   };
-  const apology = (e: unknown) => e instanceof Refusal ? toText(e) : e instanceof EngineUnavailable ? t('The model is not answering right now. Try again later, or use the buttons.') : t('I could not do it. Try again, the details are in the server log.');
+  const apology = (e: unknown) => e instanceof Refusal ? toText(e) : e instanceof EngineUnavailable ? t('The model is not answering right now. Try again later, or use the buttons.') : t('I could not do it. Try again, the details are on the Log page of Cartafol.');
 
   // --- Messages
   const remember = (chat: number, message: number, role: 'document' | 'split' | 'search', target: string | number) => b.run('INSERT INTO telegram_message (chat_id, message_id, role, target) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role, target = excluded.target', chat, message, role, String(target));
@@ -104,7 +105,7 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
   /** Searches the chosen spaces, all of them if none is. When there are several, buttons under the result let the user change. */
   const result = async (q: string, requested: number[]) => {
     const all = spaces(b), chosen = validSpaces(requested, all.map((e) => e.id));
-    const { results } = await search(b, engine, q, { limit: 3, spaces: ops.spaceFilter(chosen) });
+    const { results } = await search(b, engine, log, q, { limit: 3, spaces: ops.spaceFilter(chosen) });
     const filters = all.length > 1 ? inRows([button(`${chosen.length ? '' : '✓ '}${t('All spaces')}`, 'search:0'), ...spaceButtons(all, chosen, 'search')], 3) : [];
     if (!results.length) return { chosen, text: chosen.length ? h(t('I found nothing in {spaces}.', { spaces: all.filter((e) => chosen.includes(e.id)).map((e) => e.name).join(', ') })) : t('I found nothing. Try other words.'), keyboard: filters };
     const l = list(results.map((r) => { const d = ops.document(r.document); return { id: d.id, title: d.title, detail: t('{category}, page {page}', { category: [d.category, d.space].filter(Boolean).join(', '), page: r.page }), quote: excerpt(r.excerpt, q) }; }));
@@ -288,7 +289,7 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
           try { await inChat(s.chat_id, () => announceOne(s)); } catch (e) {
             // Blocked account or deleted chat: no point in insisting.
             if (e instanceof GrammyError && [400, 403].includes(e.error_code)) b.run('UPDATE telegram_upload SET announced = 1 WHERE upload_id = ?', s.upload_id); else failed = true;
-            logger.warn({ upload: s.upload_id, reason: String(e) }, 'could not send a Telegram result');
+            log.warning('telegram', 'The result could not be sent to Telegram: {reason}', { params: reasonOf(e), upload: s.upload_id, details: { stack: stackOf(e) } });
           }
         }
       } while (again && !stopped);
@@ -315,6 +316,8 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
   };
   const menu = (chat: number) => bot.api.setMyCommands(inChat(chat, commands), { scope: { type: 'chat', chat_id: chat } }).catch(() => {});
 
+  const nameOf = (chat: number) => b.one<{ name: string }>('SELECT name FROM telegram_account WHERE chat_id = ?', chat)?.name;
+
   // --- Filter: nothing gets through for a group or an unknown account, not even an answer.
   bot.use(async (ctx, next) => {
     if (ctx.chat?.type !== 'private' || ctx.from?.id !== ctx.chat.id) return;
@@ -323,12 +326,12 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
     if (code && (links.get(code) ?? 0) > Date.now()) {
       links.delete(code);
       b.run('INSERT INTO telegram_account (chat_id, name, linked_at, language) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', chat, [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '), now(), pickLanguage(ctx.from.language_code));
-      logger.info({ account: chat }, 'Telegram account linked');
+      log.info('telegram', 'Telegram account linked: {name}', { params: { name: nameOf(chat) ?? '' } });
       await menu(chat);
       await inChat(chat, () => say(chat, `${bold(t('Your account is linked.'))}\n${h(help())}`));
       return;
     }
-    if (b.one('SELECT 1 FROM telegram_account WHERE chat_id = ?', chat)) await inChat(chat, next);
+    if (b.one('SELECT 1 FROM telegram_account WHERE chat_id = ?', chat)) await concerning({ by: () => { const name = nameOf(chat); return name ? `Telegram, ${name}` : 'Telegram'; } }, () => inChat(chat, next));
   });
 
   // --- Photos and files
@@ -347,7 +350,7 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
         b.run('INSERT OR REPLACE INTO telegram_page (chat_id, message_id, name, path, compressed) VALUES (?, ?, ?, ?, ?)', chat, ctx.msgId, name, path, Number(!!photo));
       });
     } catch (e) {
-      logger.warn({ reason: String(e) }, 'Telegram file not received');
+      log.warning('telegram', 'A file could not be fetched from Telegram: {reason}', { params: reasonOf(e), details: { stack: stackOf(e) } });
       await say(chat, t('I could not fetch this file. Send it again.'), { replyTo: ctx.msgId });
     } finally { schedule(chat); }
   });
@@ -477,12 +480,12 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
     const run = actions[action] ?? (() => { toast = t('This button comes from an older version. Search for the document again.'); });
     try { await run(); } catch (e) {
       toast = cut(apology(e), 190);
-      if (!(e instanceof Refusal)) logger.warn({ reason: String(e), action }, 'Telegram button');
+      if (!(e instanceof Refusal)) log.warning('telegram', 'Telegram error: {reason}', { params: reasonOf(e), details: { stack: stackOf(e) } });
     }
     await ctx.answerCallbackQuery(toast ? { text: toast } : {}).catch(() => {});
   });
 
-  bot.catch(({ error }) => { if (!stopped) logger.warn({ reason: String(error) }, 'Telegram error'); });
+  bot.catch(({ error }) => { if (!stopped) log.warning('telegram', 'Telegram error: {reason}', { params: reasonOf(error), details: { stack: stackOf(error) } }); });
 
   /** Connects and keeps listening. A network outage or an old server still running does not stop it. */
   const listen = async (ready: () => void) => {
@@ -491,7 +494,7 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
         await bot.init(end.signal as Parameters<typeof bot.init>[0]);
         if (stopped) return;
         status = 'connected';
-        logger.info({ bot: bot.botInfo.username }, 'connected to Telegram');
+        log.info('telegram', 'Connected to Telegram: @{bot}', { params: { bot: bot.botInfo.username ?? '' } });
         ready();
         for (const { chat_id } of b.all<{ chat_id: number }>('SELECT chat_id FROM telegram_account')) await menu(chat_id);
         for (const l of b.all<Batch>('SELECT * FROM telegram_batch WHERE status_message IS NULL')) schedule(l.chat_id);
@@ -499,8 +502,8 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
         await bot.start({ allowed_updates: ['message', 'callback_query'] });
       } catch (e) {
         if (stopped) return;
-        if (e instanceof GrammyError && [401, 404].includes(e.error_code)) { status = 'refused'; logger.warn({}, 'Telegram refuses the token: check it. The bot is stopped, everything else works.'); return; }
-        logger.warn({ reason: String(e) }, 'Telegram is not answering, trying again in 10 s');
+        if (e instanceof GrammyError && [401, 404].includes(e.error_code)) { status = 'refused'; log.error('telegram', 'Telegram refuses the token: check it. The bot is stopped, everything else works.'); return; }
+        log.warning('telegram', 'Telegram is not answering, trying again in 10 s: {reason}', { params: reasonOf(e) });
         await wait(10_000, undefined, { ref: false });
       }
     }
@@ -515,7 +518,7 @@ export const createTelegram = (c: { b: Database; store: FileStore; engine: Engin
       loop = listen(() => { if (!said && !b.one('SELECT 1 FROM telegram_account')) onLink(createLink().link); said = true; });
     },
     status: () => ({ status, bot: bot.isInited() ? bot.botInfo.username : null }),
-    link() { if (!bot.isInited()) throw new Refusal(503, 'The bot is not connected to Telegram, see the server log.'); return createLink(); },
+    link() { if (!bot.isInited()) throw new Refusal(503, 'The bot is not connected to Telegram, see the Log page.'); return createLink(); },
     async unlink(chat: number) { stopTimer(chat); await closeBatch(chat); b.run('DELETE FROM telegram_account WHERE chat_id = ?', chat); await bot.api.deleteMyCommands({ scope: { type: 'chat', chat_id: chat } }).catch(() => {}); },
     async stop() {
       stopped = true;

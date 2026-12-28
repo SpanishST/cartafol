@@ -6,7 +6,12 @@ import { instructQuery } from './search.ts';
 import { TranslatableError, type Message } from './shared/i18n.ts';
 
 export type Reasoning = 'none' | 'low' | 'medium' | 'high';
-export type Call = { route: string; model: string; usage: Usage; error: string | null };
+export type Purpose = 'query' | 'document' | (string & {});
+export type Call = {
+  route: string; model: string; usage: Usage; error: string | null; /** The error, to show. */ shown: Message | null;
+  /** Name of the request, or what a text to embed is for. */ purpose: Purpose; attempt: number; /** Pause before the next attempt, null if there is none. */ retryMs: number | null;
+  /** Given by OpenRouter: who really answered, and the number to quote to its support. */ provider: string | undefined; request: string | undefined;
+};
 type Service = { url: string; key: string };
 export type Options = Service & {
   model: string;
@@ -19,10 +24,14 @@ export type Options = Service & {
   before?: () => void;
   /** Called after each request, successful or not. */
   after?: (a: Call) => void;
+  /** The model answered, but not in the requested format. `last`: no other try. */
+  refused?: (r: { purpose: Purpose; model: string; reason: Message; last: boolean }) => void;
   pauseMs?: number;
 };
 
 type Reply = {
+  id?: string;
+  provider?: string;
   error?: { code?: number; message?: string };
   choices?: { finish_reason?: string; message?: { content?: string | null }; error?: { code?: number; message?: string } }[];
   data?: { index: number; embedding: number[] }[];
@@ -40,13 +49,13 @@ const isOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(new URL(url).
 export const createOpenRouter = (o: Options): Engine => {
   const pauseMs = o.pauseMs ?? 2000;
 
-  const call = async (route: string, model: string, body: object, service: Service = o): Promise<{ r: Reply; usage: Usage }> => {
+  const call = async (purpose: Purpose, route: string, model: string, body: object, service: Service = o): Promise<{ r: Reply; usage: Usage }> => {
     const separate = service !== o;
-    if (!service.key) throw new EngineUnavailable(separate ? msg('No key for the search service: enter it in Cartafol, on the AI engine page.') : msg('No OpenRouter key: enter it in Cartafol, on the AI engine page.'));
+    if (!service.key) throw new EngineUnavailable(separate ? msg('No key for the search service: enter it in Cartafol, on the AI engine page.') : msg('No OpenRouter key: enter it in Cartafol, on the AI engine page.'), true);
     for (let attempt = 1; ; attempt++) {
       o.before?.();
       const start = performance.now();
-      let code = 0, message = '', usage = NO_USAGE, pause = pauseMs * 2 ** (attempt - 1);
+      let code = 0, message = '', provider: string | undefined, request: string | undefined, usage = NO_USAGE, pause = pauseMs * 2 ** (attempt - 1);
       try {
         const http = await fetch(service.url + route, {
           method: 'POST',
@@ -56,9 +65,10 @@ export const createOpenRouter = (o: Options): Engine => {
         });
         const r = (await http.json()) as Reply;
         usage = { cost: r.usage?.cost ?? 0, input: r.usage?.prompt_tokens ?? 0, output: r.usage?.completion_tokens ?? 0, ms: Math.round(performance.now() - start) };
+        provider = r.provider; request = r.id;
         // OpenRouter can answer 200 with an error in the body.
         const err = r.error ?? r.choices?.[0]?.error;
-        if (http.ok && !err) { o.after?.({ route, model, usage, error: null }); return { r, usage }; }
+        if (http.ok && !err) { o.after?.({ route, model, usage, error: null, shown: null, purpose, attempt, retryMs: null, provider, request }); return { r, usage }; }
         code = err?.code ?? http.status;
         message = err?.message ?? http.statusText;
         const after = Number(http.headers.get('retry-after'));
@@ -69,10 +79,11 @@ export const createOpenRouter = (o: Options): Engine => {
         message = `${e instanceof Error ? e.message : e}${cause ? ` (${cause})` : ''}`;
       }
       const error = `error ${code}: ${message}`, shown = msg(separate ? 'Search service, error {code}: {detail}' : 'OpenRouter, error {code}: {detail}', { code, detail: message });
-      o.after?.({ route, model, usage: { ...usage, ms: Math.round(performance.now() - start) }, error });
-      if (WAIT.has(code)) throw new EngineUnavailable(shown);
+      const again = RETRY.has(code) && attempt < 4;
+      o.after?.({ route, model, usage: { ...usage, ms: Math.round(performance.now() - start) }, error, shown, purpose, attempt, retryMs: again ? pause : null, provider, request });
+      if (WAIT.has(code)) throw new EngineUnavailable(shown, true);
       if (!RETRY.has(code)) throw new TranslatableError(shown);
-      if (attempt >= 4) throw new EngineUnavailable(shown);
+      if (!again) throw new EngineUnavailable(shown);
       await wait(pause);
     }
   };
@@ -86,9 +97,10 @@ export const createOpenRouter = (o: Options): Engine => {
         { role: 'system', content: prompt },
         { role: 'user', content: [{ type: 'text', text: text }, ...images.map((i) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${i.toString('base64')}` } }))] },
       ];
+      const model = images.length ? o.model : o.textModel || o.model;
       let total = NO_USAGE;
       for (let attempt = 1; ; attempt++) {
-        const { r, usage } = await call('/chat/completions', images.length ? o.model : o.textModel || o.model, {
+        const { r, usage } = await call(name, '/chat/completions', model, {
           messages,
           max_tokens: 32_000,
           reasoning: { effort: o.reasoning },
@@ -108,6 +120,7 @@ export const createOpenRouter = (o: Options): Engine => {
             error = z.prettifyError(parsed.error); shown = { m: error };
           } catch { error = "it is not valid JSON"; shown = msg('it is not valid JSON'); }
         }
+        o.refused?.({ purpose: name, model, reason: shown, last: attempt === 2 });
         if (attempt === 2) throw new InvalidReply(msg('Invalid answer after a second try: {error}', { error: shown }), total);
         messages.push({ role: 'assistant', content: raw || '(empty)' }, { role: 'user', content: `Answer refused: ${error}. Return only the complete, corrected JSON.` });
       }
@@ -121,7 +134,7 @@ export const createOpenRouter = (o: Options): Engine => {
       let total = NO_USAGE;
       for (let i = 0; i < texts.length; i += 32) {
         const batch = texts.slice(i, i + 32).map((x) => (use === 'query' ? instructQuery(x) : x));
-        const { r, usage } = await call('/embeddings', id, { input: batch, dimensions, encoding_format: 'float', ...privacy }, service);
+        const { r, usage } = await call(use ?? 'document', '/embeddings', id, { input: batch, dimensions, encoding_format: 'float', ...privacy }, service);
         total = addUsage(total, usage);
         const data = [...(r.data ?? [])].sort((a, b) => a.index - b.index);
         if (data.length !== batch.length) throw new TranslatableError(msg('Embeddings: {n} vectors received for {total} texts.', { n: data.length, total: batch.length }));
