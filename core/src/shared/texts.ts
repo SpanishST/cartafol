@@ -590,6 +590,10 @@ export const TEXTS = [
   'Change',
   'This browser',
   'Interface language',
+  'Appearance',
+  'Same as device',
+  'Light##theme',
+  'Dark',
   'Sign out',
   // ===== Mobile app =====
   // --- Shared

@@ -1,6 +1,6 @@
 /**
  * Journey through the app installed in an Android emulator, against the real server and a fake model.
- * node mobile/test/emulator.ts <apk>: the emulator must be running; SCREENSHOTS=folder keeps a picture of each screen.
+ * node mobile/test/emulator.ts <apk>: the emulator must be running; SCREENSHOTS=folder keeps a picture of each screen, NIGHT=1 plays everything in dark mode.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -42,6 +42,9 @@ const write = async (label: string, t: string) => { let n: UiNode | undefined; a
 const back = async () => { sh('input keyevent 4'); await wait(600); };
 const closeKeyboard = async () => { if (/mInputShown=true/.test(sh('dumpsys input_method'))) await back(); };
 const photo = async (name: string) => { if (!screenshots) return; await wait(500); fs.writeFileSync(path.join(screenshots, `${name}.png`), adb('exec-out', 'screencap', '-p')); };
+/** The background at the left edge, halfway up: light or dark. The raw picture starts with its width and height; the pixels are at the end. */
+const background = () => { const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), i = b.length - w * h * 4 + ((h >> 1) * w + 8) * 4; return b[i]! + b[i + 1]! + b[i + 2]! > 384 ? 'light' : 'dark'; };
+const night = (on: boolean) => { sh(`cmd uimode night ${on ? 'yes' : 'no'}`); };
 const network = (on: boolean) => { sh(`cmd connectivity airplane-mode ${on ? 'disable' : 'enable'}`); };
 const openLink = (l: string) => sh(`am start -W -a android.intent.action.VIEW -d '${l}' ${APP}`);
 /** No text of the app left in English while it runs in another language. The words of the sample documents are ignored. */
@@ -66,7 +69,7 @@ try {
   const pdf = path.join(tmp, 'warranty.pdf'); fs.writeFileSync(pdf, await pdfFromImages([papers[6]!])); adb('push', pdf, '/sdcard/Download/warranty.pdf');
   const contract = path.join(tmp, 'contract.pdf'); fs.writeFileSync(contract, await pdfFromImages([papers[7]!])); adb('push', contract, '/sdcard/Download/contract.pdf');
   if (apk) adb('install', '-r', apk);
-  sh(`pm clear ${APP}`); sh(`cmd locale set-app-locales ${APP} --user 0 --locales en-GB`); sh(`pm grant ${APP} android.permission.CAMERA`); network(true); adb('logcat', '-c');
+  sh(`pm clear ${APP}`); sh(`cmd locale set-app-locales ${APP} --user 0 --locales en-GB`); sh(`pm grant ${APP} android.permission.CAMERA`); network(true); night(!!process.env.NIGHT); adb('logcat', '-c');
   await s.api('POST', '/api/session', { password: 'drawer of papers' });
 
   await step('link by address and password', async () => {
@@ -213,6 +216,16 @@ try {
     sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await view('Derniers documents', 30_000);
     await tap('Réglages'); await tap('Français'); await view('Annuler'); await tap('English'); await view('Settings');
   });
+  await step('appearance: follow the phone, choose, keep', async () => {
+    const becomes = (f: string) => until(() => background() === f, 8000);
+    night(false); await becomes('light'); night(true); await becomes('dark'); await photo('dark-settings');
+    await tap('Light'); await becomes('light'); night(false);
+    await tap('Dark'); await becomes('dark');
+    // Home, still open behind, has changed too. The choice survives a restart.
+    await back(); await view('Latest documents'); await becomes('dark'); await photo('dark-home');
+    sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await view('Latest documents', 30_000); await becomes('dark');
+    await tap('Settings'); await tap('Same as device'); await becomes('light');
+  });
   await step('unlink from the settings', async () => {
     await tap('Unlink this phone'); await tap(/^UNLINK$/i); await view('Link this phone to your server');
     assert.equal((await s.api('GET', '/api/devices')).body.devices.length, 0);
@@ -220,4 +233,4 @@ try {
   const crashes = adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ReactNativeJS:E', 'ReactNativeJS:W').toString().split('\n').filter((l) => l && !l.startsWith('---'));
   assert.deepEqual(crashes, [], 'errors of the app');
   console.log('All passed.');
-} finally { network(true); await s.app.close(); }
+} finally { network(true); night(false); await s.app.close(); }

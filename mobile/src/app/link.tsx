@@ -9,12 +9,12 @@ import { useLanguage } from '../native/language.ts';
 import { ask, ApiError, messageOf, forgetAll } from '../native/api.ts';
 import { launch } from '../native/uploads.ts';
 import { serverLink, useServerLink } from '../native/link.ts';
-import { Button, C, LanguageChoice, Screen, Info, Logo, FONTS, TextField, Txt, Heading } from '../ui.tsx';
+import { Button, C, LanguageChoice, Screen, Info, Logo, FONTS, TextField, Txt, Heading, useTheme } from '../ui.tsx';
 
 const name = () => [Device.manufacturer, Device.modelName].filter(Boolean).join(' ').slice(0, 60) || t('Phone');
 
 /** A new link can arrive while this screen is already shown: each code starts from a fresh screen. */
-export default function LinkScreen() { useLanguage(); const p = useLocalSearchParams<{ server?: string; code?: string }>(); return <Pair key={p.code ?? ''} p={p} />; }
+export default function LinkScreen() { useLanguage(); useTheme(); const p = useLocalSearchParams<{ server?: string; code?: string }>(); return <Pair key={p.code ?? ''} p={p} />; }
 
 const Pair = ({ p }: { p: { server?: string; code?: string } }) => {
   const r = useRouter(), current = useServerLink();

@@ -9,9 +9,10 @@ import { compare, fill } from '../../logic/form.ts';
 import { useCorrect, useDocument, useCategories, useSpaces } from '../../document.ts';
 import { call, messageOf, forgetDocument } from '../../native/api.ts';
 import { SpaceChoice } from '../../space.tsx';
-import { Button, Screen, Chip, TextField, Txt, Heading, useToast, useGoBack } from '../../ui.tsx';
+import { Button, Screen, Chip, TextField, Txt, Heading, useToast, useGoBack, useTheme } from '../../ui.tsx';
 
 export default function Correct() {
+  useTheme();
   const id = Number(useLocalSearchParams<{ id: string }>().id), { data } = useDocument(id);
   return data ? <Form d={data} /> : <Screen>{null}</Screen>;
 }

@@ -11,7 +11,7 @@ import { readOrKept, messageOf } from '../native/api.ts';
 import { addPages, draft, sendPdf, useBatches } from '../native/uploads.ts';
 import { choosePdf, choosePhotos, scannerPages } from '../native/scanner.ts';
 import { useAskSpace } from '../space.tsx';
-import { Button, IconButton, C, Screen, Icon, Info, Logo, FONTS, Txt, Heading, useToast, Thumbnail } from '../ui.tsx';
+import { Button, IconButton, C, Screen, Icon, Info, Logo, FONTS, Txt, Heading, useToast, useTheme, Thumbnail } from '../ui.tsx';
 
 /** Opens the scanner, then the screen with the pages ready to send. */
 export const useAdd = () => {
@@ -29,16 +29,16 @@ export const DocumentRow = ({ d }: { d: Summary }) => { const r = useRouter(); r
   <Thumbnail page={d.first_page} /><View style={{ flex: 1 }}><Txt bold numberOfLines={1}>{d.title}</Txt><Txt size={14} muted numberOfLines={1}>{[d.category, d.space, d.sender].filter(Boolean).join(', ')}</Txt></View><Txt size={14} muted>{d.amount ?? (d.date ? formatDay(d.date) : '')}</Txt></Pressable>; };
 
 export default function Home() {
-  useLanguage();
+  useLanguage(); useTheme();
   // Ready before the first upload, and kept for offline use.
   useSpaces();
   const r = useRouter(), add = useAdd(), batches = useBatches(), b = draft(batches);
   const recent = useQuery({ queryKey: ['documents', 'recent'], queryFn: () => readOrKept<{ total: number; documents: Summary[] }>('recent', '/api/documents?limit=15'), refetchInterval: 20_000 });
   const doubts = useQuery({ queryKey: ['documents', 'doubts'], queryFn: () => readOrKept<{ total: number; documents: Summary[] }>('doubts', '/api/documents?status=to_review&limit=1'), refetchInterval: 20_000 });
   const waiting = batches.filter((l) => l.status === 'waiting'), refused = batches.filter((l) => l.status === 'refused'), n = waiting.reduce((x, l) => x + l.pages.length, 0), doubtful = doubts.data?.documents[0];
-  return <Screen back={false} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void recent.refetch(); void doubts.refetch(); }} />}>
+  return <Screen back={false} refreshControl={<RefreshControl colors={[C.accent]} progressBackgroundColor={C.surface} refreshing={false} onRefresh={() => { void recent.refetch(); void doubts.refetch(); }} />}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Logo size={34} /><Heading size={24} style={{ fontFamily: FONTS.titleBold }}>Cartafol</Heading></View><IconButton name="settings" label={t('Settings')} onPress={() => r.push('/settings')} /></View>
-    <Pressable accessibilityRole="button" accessibilityLabel={t('Scan')} accessibilityHint={t('One page, a document or a whole pile')} onPress={add.scanner} style={({ pressed }) => ({ height: 300, marginTop: 8, padding: 26, borderRadius: 24, backgroundColor: C.accent, justifyContent: 'flex-end', opacity: pressed || add.busy ? 0.85 : 1 })}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('Scan')} accessibilityHint={t('One page, a document or a whole pile')} onPress={add.scanner} style={({ pressed }) => ({ height: 300, marginTop: 8, padding: 26, borderRadius: 24, backgroundColor: C.filled, justifyContent: 'flex-end', opacity: pressed || add.busy ? 0.85 : 1 })}>
       <View style={{ position: 'absolute', top: 26, left: 26, right: 26, height: 150 }}><Corner v="top" h="left" /><Corner v="top" h="right" /><Corner v="bottom" h="left" /><Corner v="bottom" h="right" /></View>
       <Heading size={36} color="#FFFFFF">{t('Scan')}</Heading><Txt color="#FFFFFF" style={{ marginTop: 4 }}>{t('One page, a document or a whole pile')}</Txt></Pressable>
     <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}><Button small variant="outline" icon="photo" title={t('Photos')} onPress={add.photos} style={{ flex: 1 }} /><Button small variant="outline" icon="files" title="PDF" onPress={add.pdf} style={{ flex: 1 }} /></View>

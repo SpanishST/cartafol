@@ -9,8 +9,10 @@ import { typeset } from '../../core/src/shared/text.ts';
 import { t } from './logic/i18n.ts';
 import { changeLanguage, useLanguage } from './native/language.ts';
 import { image } from './native/api.ts';
+import { C, changeTheme, useThemeChoice, useTheme, type Theme } from './native/theme.ts';
 
-export const C = { background: '#EEF1F0', surface: '#FFFFFF', ink: '#14201C', grey: '#52605B', line: '#D3DBD8', border: '#7F8C87', accent: '#2438B8', accentSoft: '#E2E6FA', highlighted: '#FFE45C', dark: '#0F1513', reader: '#DCE2E0', red: '#A3261B' };
+export { C, useTheme };
+
 export const FONTS = { title: 'BricolageGrotesque_600SemiBold', titleBold: 'BricolageGrotesque_700Bold', normal: 'InstrumentSans_400Regular', medium: 'InstrumentSans_500Medium', bold: 'InstrumentSans_600SemiBold' };
 
 type T = TextProps & { bold?: boolean; muted?: boolean; size?: number; color?: string };
@@ -32,13 +34,13 @@ export const Icon = ({ name, size = 22, color = C.ink }: { name: IconName; size?
 
 const SIDE = 'M46 80L36.5 33Q35.5 16 50 16T63.5 33L54 80Z';
 /** The same drawing as web/public/icon.svg. */
-export const Logo = ({ size }: { size: number }) => <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}><Rect width={100} height={100} rx={22} fill={C.accent} /><G transform="translate(8 6.32) scale(.84)"><Path d="M12 27Q12 19 20 19H39L48 28H80Q88 28 88 36V77Q88 85 80 85H20Q12 85 12 77Z" fill="#FFFFFF" />
-  <G transform="translate(20 26.9) scale(.6)" fill={C.accent} stroke="#FFFFFF" strokeWidth={3.2} strokeLinejoin="round">{[-50, 50, -25.5, 25.5].map((r) => <Path key={r} d={SIDE} transform={`rotate(${r} 50 80)`} />)}<Path d={SIDE} fill={C.highlighted} /><Path d="M33 73H67L61 86H39Z" /></G></G></Svg>;
+export const Logo = ({ size }: { size: number }) => <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}><Rect width={100} height={100} rx={22} fill="#2438B8" /><G transform="translate(8 6.32) scale(.84)"><Path d="M12 27Q12 19 20 19H39L48 28H80Q88 28 88 36V77Q88 85 80 85H20Q12 85 12 77Z" fill="#FFFFFF" />
+  <G transform="translate(20 26.9) scale(.6)" fill="#2438B8" stroke="#FFFFFF" strokeWidth={3.2} strokeLinejoin="round">{[-50, 50, -25.5, 25.5].map((r) => <Path key={r} d={SIDE} transform={`rotate(${r} 50 80)`} />)}<Path d={SIDE} fill="#FFE45C" /><Path d="M33 73H67L61 86H39Z" /></G></G></Svg>;
 
-type B = { title: string; onPress: () => void; variant?: 'filled' | 'outline' | 'plain' | 'danger' | 'white' | 'outlineWhite'; icon?: IconName; busy?: boolean; inactive?: boolean; style?: StyleProp<ViewStyle>; small?: boolean; /** Icon only: the title is just read aloud. */ iconOnly?: boolean };
+type B = { title: string; onPress: () => void; variant?: 'filled' | 'ink' | 'outline' | 'plain' | 'danger' | 'white' | 'outlineWhite'; icon?: IconName; busy?: boolean; inactive?: boolean; style?: StyleProp<ViewStyle>; small?: boolean; /** Icon only: the title is just read aloud. */ iconOnly?: boolean };
 export const Button = ({ title, onPress, variant = 'filled', icon, busy, inactive, style, small, iconOnly }: B) => {
-  const color = variant === 'filled' || variant === 'danger' || variant === 'outlineWhite' ? '#FFFFFF' : C.ink;
-  const background = { filled: C.accent, danger: C.red, white: C.surface, outline: 'transparent', outlineWhite: 'transparent', plain: 'transparent' }[variant];
+  const color = variant === 'filled' || variant === 'danger' || variant === 'outlineWhite' ? '#FFFFFF' : variant === 'ink' ? C.onInk : C.ink;
+  const background = { filled: C.filled, ink: C.ink, danger: C.danger, white: C.surface, outline: 'transparent', outlineWhite: 'transparent', plain: 'transparent' }[variant];
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!(inactive || busy), busy: !!busy }} disabled={inactive || busy} onPress={onPress}
     style={({ pressed }) => [s.button, { minHeight: small ? 46 : 54, backgroundColor: background, opacity: inactive ? 0.5 : pressed ? 0.75 : 1 }, variant.startsWith('outline') && { borderColor: color }, style]}>
     {busy ? <ActivityIndicator color={color} /> : icon && <Icon name={icon} color={color} />}{!iconOnly && <Text style={[{ fontFamily: FONTS.bold, fontSize: small ? 15 : 16, color: color, textAlign: 'center', flexShrink: 1 }, variant === 'plain' && { textDecorationLine: 'underline' }]}>{title}</Text>}</Pressable>;
@@ -60,13 +62,13 @@ export const Thumbnail = ({ page, w = 36, h = 48 }: { page: number; w?: number; 
 
 export const TextField = ({ label, error, help, style, ...p }: { label: string; error?: string | null | undefined; help?: string; style?: StyleProp<TextStyle> } & TextInputProps) => <View style={{ gap: 6 }}>
   <Txt bold size={15} accessible={false} importantForAccessibility="no">{label}</Txt>
-  <TextInput accessibilityLabel={label} placeholderTextColor={C.grey} {...p} style={[s.input, error ? { borderColor: C.red } : null, style]} />
+  <TextInput accessibilityLabel={label} placeholderTextColor={C.grey} {...p} style={[s.input, { borderColor: C.border, backgroundColor: C.surface, color: C.ink }, error ? { borderColor: C.red } : null, style]} />
   {error ? <Txt size={14} color={C.red} accessibilityLiveRegion="polite">{typeset(error)}</Txt> : help ? <Txt size={14} muted>{typeset(help)}</Txt> : null}</View>;
-export const Chip = ({ title, active, onPress }: { title: string; active: boolean; onPress: () => void }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[s.chip, active && { backgroundColor: C.ink, borderColor: C.ink }]}><Text style={{ fontFamily: FONTS.medium, fontSize: 15, color: active ? '#FFFFFF' : C.ink }}>{title}</Text></Pressable>;
+export const Chip = ({ title, active, onPress }: { title: string; active: boolean; onPress: () => void }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[s.chip, active ? { backgroundColor: C.ink, borderColor: C.ink } : { borderColor: C.border }]}><Text style={{ fontFamily: FONTS.medium, fontSize: 15, color: active ? C.onInk : C.ink }}>{title}</Text></Pressable>;
 /** A question asked on top of the screen. Touching beside it means giving up. */
 export const Question = ({ open, title, close, children }: { open: boolean; title: string; close: () => void; children: ReactNode }) => <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
   <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(15,21,19,0.55)' }}><Pressable accessible={false} importantForAccessibility="no" onPress={close} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
-    <View accessibilityViewIsModal style={{ maxHeight: '80%', padding: 22, gap: 16, borderRadius: 20, backgroundColor: C.background }}><Heading size={22}>{title}</Heading>
+    <View accessibilityViewIsModal style={{ maxHeight: '80%', padding: 22, gap: 16, borderRadius: 20, backgroundColor: C.dialog }}><Heading size={22}>{title}</Heading>
       <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10 }}>{children}</ScrollView>
       <Button variant="plain" small title={t('Cancel')} onPress={close} /></View></View>
 </Modal>;
@@ -76,9 +78,13 @@ export const LanguageChoice = () => {
   return <><Button variant="outline" small title={LANGUAGES[l].name} onPress={() => setOpen(true)} style={{ alignSelf: 'flex-start' }} />
     <Question open={open} title={t('Language')} close={() => setOpen(false)}>{LANGUAGE_MENU.map(({ code, name }) => <Button key={code} variant={code === l ? 'filled' : 'outline'} title={name} onPress={() => { setOpen(false); changeLanguage(code); }} />)}</Question></>;
 };
+export const ThemeChoice = () => {
+  const choice = useThemeChoice(), names: Record<Theme, string> = { auto: t('Same as device'), light: t('Light##theme'), dark: t('Dark') };
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{(Object.keys(names) as Theme[]).map((c) => <Chip key={c} title={names[c]} active={c === choice} onPress={() => changeTheme(c)} />)}</View>;
+};
 /** Places elements in a translated sentence: <e>…</e> goes through `elements.e`. */
 export const rich = (text: string, elements: Record<string, (content: string) => ReactNode>) => splitTags(text).map((x, i) => <Fragment key={i}>{x.tag ? elements[x.tag]!(x.t) : x.t}</Fragment>);
-export const Info = ({ children, tone = 'info' }: { children: string; tone?: 'info' | 'error' }) => <View style={{ padding: 14, borderRadius: 12, marginVertical: 12, backgroundColor: tone === 'error' ? '#FBE9E7' : C.accentSoft }}><Txt size={15} color={tone === 'error' ? '#7A1B12' : C.ink} accessibilityLiveRegion="polite">{typeset(children)}</Txt></View>;
+export const Info = ({ children, tone = 'info' }: { children: string; tone?: 'info' | 'error' }) => <View style={{ padding: 14, borderRadius: 12, marginVertical: 12, backgroundColor: tone === 'error' ? C.failedBackground : C.accentSoft }}><Txt size={15} color={tone === 'error' ? C.failed : C.ink} accessibilityLiveRegion="polite">{typeset(children)}</Txt></View>;
 export const Progress = ({ value, label }: { value: number; label: string }) => <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }} style={{ height: 6, borderRadius: 3, backgroundColor: C.accentSoft, marginTop: 10, overflow: 'hidden' }}><View style={{ width: `${Math.round(value * 100)}%`, height: 6, borderRadius: 3, backgroundColor: C.accent }} /></View>;
 
 // --- Short message at the bottom of the screen
@@ -87,9 +93,10 @@ const Context = createContext<(a: Toast) => void>(() => {});
 export const useToast = () => useContext(Context);
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const [toast, set] = useState<(Toast & { n: number }) | null>(null), n = useRef(0), m = useSafeAreaInsets();
+  useTheme();
   useEffect(() => { if (!toast) return; const m = setTimeout(() => set(null), toast.action ? 8000 : 5000); return () => clearTimeout(m); }, [toast]);
   return <Context.Provider value={(a) => set({ ...a, n: ++n.current })}>{children}
-    {toast && <View accessibilityLiveRegion="polite" style={[s.toast, { bottom: m.bottom + 92 }]}><Txt color="#FFFFFF" size={15} style={{ flex: 1 }}>{typeset(toast.text)}</Txt><Pressable accessibilityRole="button" hitSlop={12} onPress={() => { toast.action?.run(); set(null); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 }}><Txt bold color="#FFFFFF" size={15} style={{ textDecorationLine: 'underline' }}>{toast.action?.title ?? t('Close')}</Txt></Pressable></View>}
+    {toast && <View accessibilityLiveRegion="polite" style={[s.toast, { bottom: m.bottom + 92, backgroundColor: C.ink }]}><Txt color={C.onInk} size={15} style={{ flex: 1 }}>{typeset(toast.text)}</Txt><Pressable accessibilityRole="button" hitSlop={12} onPress={() => { toast.action?.run(); set(null); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 }}><Txt bold color={C.onInk} size={15} style={{ textDecorationLine: 'underline' }}>{toast.action?.title ?? t('Close')}</Txt></Pressable></View>}
   </Context.Provider>;
 };
 
@@ -97,7 +104,7 @@ const s = StyleSheet.create({
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 14, borderWidth: 1.5, borderColor: 'transparent' },
   round: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginHorizontal: -12 },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingHorizontal: 24 },
-  input: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1.5, borderColor: C.border, borderRadius: 14, backgroundColor: C.surface, fontFamily: FONTS.normal, fontSize: 16, color: C.ink },
-  chip: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderWidth: 1.5, borderColor: C.border, borderRadius: 22 },
-  toast: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: C.ink },
+  input: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1.5, borderRadius: 14, fontFamily: FONTS.normal, fontSize: 16 },
+  chip: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderWidth: 1.5, borderRadius: 22 },
+  toast: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 12, paddingVertical: 6, borderRadius: 14 },
 });

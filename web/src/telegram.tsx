@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { call, read, type Telegram as Status } from './api.ts';
 import { Notice, Field, Icon, messageOf, useToast, usePage } from './common.tsx';
 import { LanguageChoice, rich, t } from './i18n.tsx';
+import { ThemeChoice } from './theme.tsx';
 import { formatTime, formatDay } from '../../core/src/shared/text.ts';
 
 const STATUSES: Record<Status['status'], string> = { stopped: '', connecting: t('Connecting to Telegram…'), connected: '', unreachable: t('Telegram cannot be reached from this server. Retrying.'), refused: t('Telegram refuses this token. Paste a new one.') };
@@ -45,5 +46,5 @@ export const Account = () => {
   const change = async (e: FormEvent) => { e.preventDefault(); setFailure(null); try { await call('PATCH', '/api/account', { current, next }); setCurrent(''); setNext(''); toast({ text: t('Password changed. Other browsers are signed out, phones stay linked.') }); } catch (x) { setFailure(messageOf(x)); } };
   return <div className="narrow"><h1>{t('Account')}</h1>
     <form className="card stack" onSubmit={change}><h2>{t('Change password')}</h2><div className="grid"><Field label={t('Current password')}>{(p) => <input {...p} type="password" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />}</Field><Field label={t('New password')} help={t('At least 8 characters')}>{(p) => <input {...p} type="password" required minLength={8} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />}</Field></div>{failure && <Notice>{failure}</Notice>}<div><button className="button filled">{t('Change')}</button></div></form>
-    <section><h2>{t('This browser')}</h2><div className="grid single"><Field label={t('Interface language')}>{(p) => <LanguageChoice id={p.id} />}</Field></div><button type="button" className="button outline" onClick={() => void call('DELETE', '/api/session').then(() => { client.clear(); location.assign('/'); }).catch((e) => toast({ text: messageOf(e), error: true }))}>{t('Sign out')}</button></section></div>;
+    <section><h2>{t('This browser')}</h2><div className="grid single"><Field label={t('Interface language')}>{(p) => <LanguageChoice id={p.id} />}</Field><Field label={t('Appearance')}>{(p) => <ThemeChoice id={p.id} />}</Field></div><button type="button" className="button outline" onClick={() => void call('DELETE', '/api/session').then(() => { client.clear(); location.assign('/'); }).catch((e) => toast({ text: messageOf(e), error: true }))}>{t('Sign out')}</button></section></div>;
 };

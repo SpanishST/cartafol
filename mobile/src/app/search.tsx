@@ -8,10 +8,11 @@ import { toggleSpace, validSpaces } from '../../../core/src/shared/spaces.ts';
 import { useCategories, useSpaces } from '../document.ts';
 import { t } from '../logic/i18n.ts';
 import { call, messageOf } from '../native/api.ts';
-import { IconButton, C, Screen, Info, FONTS, Chip, rich, Txt, Heading, useGoBack, Thumbnail } from '../ui.tsx';
+import { IconButton, C, Screen, Info, FONTS, Chip, rich, Txt, Heading, useGoBack, useTheme, Thumbnail } from '../ui.tsx';
 import { DocumentRow } from './index.tsx';
 
 export default function Search() {
+  useTheme();
   const goBack = useGoBack(), r = useRouter(), [typed, setTyped] = useState(''), [q, setQ] = useState(''), [category, setCategory] = useState<string | null>(null), categories = useCategories();
   const spaces = useSpaces(), [wanted, setWanted] = useState<number[]>([]), numbers = spaces.map((e) => e.id), chosen = validSpaces(wanted, numbers), within = chosen.join();
   const filter: Record<string, string> = { ...(category ? { category } : {}), ...(within ? { spaces: within } : {}) };

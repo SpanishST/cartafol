@@ -388,6 +388,26 @@ try {
     await p.setViewportSize({ width: 1440, height: 960 });
   });
 
+  await step('appearance: choose, keep, follow the device', async () => {
+    const [light, dark] = ['rgb(238, 241, 240)', 'rgb(15, 21, 19)'], background = (x: Page = p) => x.evaluate(() => getComputedStyle(document.body).backgroundColor), bar = () => p.evaluate(() => [...document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]')].find((m) => matchMedia(m.media).matches)!.content);
+    await p.getByRole('link', { name: 'Account' }).click();
+    const choice = p.getByLabel('Appearance');
+    assert.deepEqual([await choice.inputValue(), await background(), await bar()], ['auto', light, '#EEF1F0']);
+    await choice.selectOption({ label: 'Dark' });
+    assert.deepEqual([await background(), await bar()], [dark, '#0F1513']);
+    // Another open tab follows, and the page starts dark from its first display, before the rest of the code.
+    const other = await context.newPage(); await other.goto(`${address}/account`); assert.equal(await background(other), dark);
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    await p.route('**/assets/*.js', async (r) => { await held; await r.continue(); });
+    await p.reload({ waitUntil: 'commit' }); await p.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(15, 21, 19)' && !document.querySelector('#root > *'));
+    release(); await choice.waitFor(); await p.unroute('**/assets/*.js');
+    assert.equal(await choice.inputValue(), 'dark');
+    await choice.selectOption({ label: 'Light' }); await p.emulateMedia({ colorScheme: 'dark' });
+    assert.equal(await background(), light); await until(async () => (await background(other)) === light); await other.close();
+    await choice.selectOption({ label: 'Same as device' }); assert.equal(await background(), dark);
+    await p.emulateMedia({ colorScheme: 'light' }); assert.equal(await background(), light);
+  });
+
   await step('account: password, expired session, sign-in', async () => {
     await p.getByRole('link', { name: 'Account' }).click();
     await p.getByLabel('Current password').fill('wrong');

@@ -11,9 +11,10 @@ import { t } from '../../logic/i18n.ts';
 import { parseContent, type Segment } from '../../logic/content.ts';
 import { useDocument } from '../../document.ts';
 import { image, messageOf, downloadPdf } from '../../native/api.ts';
-import { Button, IconButton, C, Screen, Info, FONTS, Txt, Heading, useToast, useGoBack } from '../../ui.tsx';
+import { Button, IconButton, C, Screen, Info, FONTS, Txt, Heading, useToast, useGoBack, useTheme } from '../../ui.tsx';
 
 export default function Reading() {
+  useTheme();
   const p = useLocalSearchParams<{ id: string; page?: string; quote?: string }>(), { data: d, error } = useDocument(Number(p.id)), goBack = useGoBack(), toast = useToast();
   const [page, setPage] = useState(Math.max(1, Number(p.page) || 1)), [view, setView] = useState<'page' | 'content'>(p.quote ? 'content' : 'page'), [busy, setBusy] = useState(false);
   const n = d?.content.length ?? 1, c = d?.content[Math.min(page, n) - 1], i = Math.min(page, n);
@@ -21,7 +22,7 @@ export default function Reading() {
   return <Screen dark back={false} scrolls={false} footer={<View style={{ flexDirection: 'row', gap: 12 }}>{n > 1 && <><Button small iconOnly variant="outlineWhite" icon="arrow" title={t('Previous page')} inactive={i === 1} onPress={() => setPage(i - 1)} style={{ width: 64 }} /><Button small iconOnly variant="outlineWhite" icon="next" title={t('Next page')} inactive={i === n} onPress={() => setPage(i + 1)} style={{ width: 64 }} /></>}<Button small variant="white" title={t('Share')} busy={busy} inactive={!!d?.offline} onPress={() => void share()} style={{ flex: 1 }} /></View>}>
     <StatusBar style="light" />
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24 }}><IconButton name="close" label={t('Close')} color="#FFFFFF" onPress={goBack} /><Txt color="#FFFFFF">{t('{page} of {total}', { page: i, total: n })}</Txt></View>
-    <View style={{ flexDirection: 'row', gap: 4, marginTop: 6, marginHorizontal: 24, padding: 4, borderRadius: 14, backgroundColor: '#2A3330' }}>{(['page', 'content'] as const).map((v) => <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: view === v }} onPress={() => setView(v)} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: view === v ? C.surface : 'transparent' }}><Txt bold color={view === v ? C.ink : '#FFFFFF'}>{v === 'page' ? t('Page') : t('Text')}</Txt></Pressable>)}</View>
+    <View style={{ flexDirection: 'row', gap: 4, marginTop: 6, marginHorizontal: 24, padding: 4, borderRadius: 14, backgroundColor: '#2A3330' }}>{(['page', 'content'] as const).map((v) => <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: view === v }} onPress={() => setView(v)} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: view === v ? '#FFFFFF' : 'transparent' }}><Txt bold color={view === v ? '#14201C' : '#FFFFFF'}>{v === 'page' ? t('Page') : t('Text')}</Txt></Pressable>)}</View>
     {error && <View style={{ padding: 24 }}><Info tone="error">{messageOf(error)}</Info></View>}
     {c && (view === 'page' ? <PageZoom key={c.id} id={c.id} n={i} /> : <Content key={c.id} text={c.content} quote={i === Number(p.page) ? p.quote : undefined} />)}
   </Screen>;

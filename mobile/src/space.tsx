@@ -5,7 +5,7 @@ import type { Space } from '../../core/src/shared/contract.ts';
 import { SPACES_QUERY } from './document.ts';
 import { t } from './logic/i18n.ts';
 import { rememberSpace } from './native/api.ts';
-import { Button, Chip, Question, Txt } from './ui.tsx';
+import { Button, Chip, Question, Txt, useTheme } from './ui.tsx';
 
 /** The spaces to tap, in the "pages ready" screen and when correcting. */
 export const SpaceChoice = ({ spaces, chosen, choose }: { spaces: Space[]; chosen: number | null; choose: (id: number) => void }) => <View style={{ gap: 8 }}><Txt bold size={15}>{t('Space')}</Txt>
@@ -16,6 +16,7 @@ const Context = createContext<() => Promise<Reply>>(async () => ({ space: null }
 /** Asks for the space of an upload that leaves without going through a screen. Returns null if the user gives up; asks nothing if there is only one space. */
 export const useAskSpace = () => useContext(Context);
 export const SpaceProvider = ({ children }: { children: ReactNode }) => {
+  useTheme();
   const client = useQueryClient(), [question, setQuestion] = useState<{ spaces: Space[]; reply: (r: Reply) => void } | null>(null);
   const ask = async (): Promise<Reply> => {
     // Silent server and nothing in memory: the upload must not wait, it will go to the default space.

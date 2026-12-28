@@ -72,6 +72,10 @@ Chaque langue tient dans un seul fichier de `core/src/shared/locales` : textes, 
 
 La langue apparaît alors dans l'interface web, l'app, Telegram et les consignes de l'IA. Une traduction partielle marche : ce qui manque s'affiche en anglais. `npm run languages` montre l'avancement de chaque langue, et `npm run languages -- pt` ce qui manque. Les régions comme `pt-BR` sont acceptées. Les langues écrites de droite à gauche ne le sont pas encore : il faudrait d'abord adapter les écrans.
 
+## Mode sombre
+
+Le web et l'app suivent l'appareil. Pour choisir soi-même clair ou sombre : page « Compte » sur le web, « Réglages » dans l'app. Le choix ne vaut que pour ce navigateur ou ce téléphone. Les documents gardent leurs vraies couleurs.
+
 ## App Android
 
 1. Compiler l’APK (voir plus bas), le copier sur le téléphone et l’ouvrir. Android demande d'autoriser l'installation depuis cette source.

@@ -7,10 +7,11 @@ import { describeReason } from '../../../../core/src/shared/text.ts';
 import { toText, t } from '../../logic/i18n.ts';
 import { call, messageOf } from '../../native/api.ts';
 import { queue, launch, useBatches } from '../../native/uploads.ts';
-import { Progress, Button, C, Screen, Icon, Info, Txt, Heading, useToast, Thumbnail } from '../../ui.tsx';
+import { Progress, Button, C, Screen, Icon, Info, Txt, Heading, useToast, useTheme, Thumbnail } from '../../ui.tsx';
 import { useAdd } from '../index.tsx';
 
 export default function UploadTracking() {
+  useTheme();
   const { id } = useLocalSearchParams<{ id: string }>(), r = useRouter(), add = useAdd(), toast = useToast(), client = useQueryClient(), l = useBatches().find((x) => x.id === id);
   // Once received, the server tells the rest of the story.
   const q = useQuery({ queryKey: ['upload', id], queryFn: () => call<Upload>('GET', `/api/uploads/${id}`), enabled: !l || (l.status === 'received' && l.tracked), refetchInterval: (x) => (x.state.data?.status === 'done' || x.state.data?.status === 'failed' ? false : 1500) }), e = q.data;

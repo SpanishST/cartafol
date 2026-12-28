@@ -72,6 +72,10 @@ Each language is a single file in `core/src/shared/locales`: texts, plurals, num
 
 The language then appears in the web interface, the app, Telegram and the AI prompts. A partial translation works: missing texts are shown in English. `npm run languages` shows the progress of each language, and `npm run languages -- pt` lists what is missing. Regions such as `pt-BR` are supported. Right-to-left languages are not: the screens would need work first.
 
+## Dark mode
+
+The web interface and the app follow the device. To choose light or dark yourself: “Account” page on the web, “Settings” in the app. The choice applies to that browser or phone only. Documents keep their real colours.
+
 ## Android app
 
 1. Build the APK (see below), copy it to the phone and open it. Android asks you to allow installation from this source.

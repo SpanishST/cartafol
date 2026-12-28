@@ -10,9 +10,10 @@ import { t } from '../../logic/i18n.ts';
 import { parseDate } from '../../logic/form.ts';
 import { useCorrect, useDocument } from '../../document.ts';
 import { call, ApiError, image, messageOf, downloadPdf } from '../../native/api.ts';
-import { Button, C, Screen, Info, TextField, Txt, Heading, useToast } from '../../ui.tsx';
+import { Button, C, Screen, Info, TextField, Txt, Heading, useToast, useTheme } from '../../ui.tsx';
 
 export default function DocumentScreen() {
+  useTheme();
   const p = useLocalSearchParams<{ id: string; check?: string }>(), id = Number(p.id), r = useRouter(), toast = useToast(), { data: d, error } = useDocument(id), [busy, setBusy] = useState(false), { correct, apply } = useCorrect(id);
   const rest = useQuery({ queryKey: ['documents', 'to_review'], queryFn: () => call<{ documents: Summary[] }>('GET', '/api/documents?status=to_review&limit=200'), enabled: !!p.check });
   // The pages of an open document stay readable offline.
@@ -27,12 +28,12 @@ export default function DocumentScreen() {
     footer={<View style={{ flexDirection: 'row', gap: 12 }}><Button variant="outline" title={t('Correct')} inactive={!!d.offline} onPress={() => r.push(`/edit/${id}`)} style={{ flex: 1 }} /><Button icon="share" title={t('Share')} busy={busy} inactive={!!d.offline} onPress={() => void share()} style={{ flex: 1 }} /></View>}>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Read the document')} onPress={() => r.push(`/read/${id}`)} style={{ height: 230, marginHorizontal: -24, paddingTop: 20, alignItems: 'center', backgroundColor: C.reader, overflow: 'hidden' }}>
       <Image source={image(d.first_page)} style={{ width: 256, height: 360, backgroundColor: C.surface }} contentFit="cover" contentPosition="top" cachePolicy="disk" />
-      <View style={{ position: 'absolute', right: 16, bottom: 14, minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 22, backgroundColor: C.ink }}><Txt bold size={15} color="#FFFFFF">{t('Read')}</Txt></View></Pressable>
+      <View style={{ position: 'absolute', right: 16, bottom: 14, minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 22, backgroundColor: C.ink }}><Txt bold size={15} color={C.onInk}>{t('Read')}</Txt></View></Pressable>
     {d.offline && <Info>{t('Offline. Here is the copy kept on this phone.')}</Info>}
     <Heading size={26} style={{ marginTop: 18 }}>{typeset(d.title)}</Heading>
     <Txt muted style={{ marginTop: 6 }}>{d.sender ? t('{sender}, filed in {category}', { sender: d.sender, category: place }) : t('Filed in {category}', { category: place })}</Txt>
     {!!d.description && <Txt style={{ marginTop: 12 }}>{typeset(d.description)}</Txt>}
-    {d.question && !d.offline ? <Doubt key={`${d.question.kind}${d.question.field}`} q={d.question} id={id} correct={correct} apply={apply} /> : p.check && d.status === 'filed' && <View style={{ marginTop: 18, padding: 18, gap: 12, borderRadius: 16, backgroundColor: '#DDF1E6' }}><Txt bold>{t('Document reviewed')}</Txt>{next ? <Button small title={t('Next document')} onPress={() => r.replace(`/document/${next.id}?check=1`)} /> : <Txt>{t('That was the last one.')}</Txt>}</View>}
+    {d.question && !d.offline ? <Doubt key={`${d.question.kind}${d.question.field}`} q={d.question} id={id} correct={correct} apply={apply} /> : p.check && d.status === 'filed' && <View style={{ marginTop: 18, padding: 18, gap: 12, borderRadius: 16, backgroundColor: C.goodBackground }}><Txt bold>{t('Document reviewed')}</Txt>{next ? <Button small title={t('Next document')} onPress={() => r.replace(`/document/${next.id}?check=1`)} /> : <Txt>{t('That was the last one.')}</Txt>}</View>}
     <View style={{ marginTop: 18, borderBottomWidth: 1, borderColor: C.line }}>
       <Row k={t('Document date')} v={d.date ? formatDay(d.date) : t('No date')} />
       {d.fields.map((c) => <Row key={c.id} k={capitalize(c.key)} doubt={!!c.problem} v={c.kind === 'amount' && Number.isFinite(Number(c.value)) ? formatAmount(c.value, c.quote) : c.kind === 'date' && parseDate(c.value) ? formatDay(c.value) : c.value}
@@ -50,7 +51,7 @@ const Doubt = ({ q, id, correct, apply }: { q: Question; id: number } & Pick<Ret
   const validate = () => { const v = q.kind === 'date' ? parseDate(typed) : isAmount ? parseAmount(typed) : typed.trim(); if (!v) setError(q.kind === 'date' ? t('Write the date like 2026-03-18.') : isAmount ? t('Write an amount, for example 84.20.') : t('Write an answer.')); else void reply(v); };
   const choiceButton = (title: string, onPress: () => void) => <Button key={title} small variant="white" title={typeset(title)} inactive={busy} onPress={onPress} style={{ borderColor: C.ink }} />, link = (title: string, onPress: () => void) => <Button key={title} small variant="plain" title={title} inactive={busy} onPress={onPress} />;
   return <View style={{ marginTop: 20, padding: 20, borderRadius: 16, backgroundColor: C.highlighted }}><Heading size={20}>{typeset(q.question)}</Heading>{!!q.detail && <Txt style={{ marginTop: 6 }}>{typeset(q.detail)}</Txt>}
-    {free ? <View style={{ marginTop: 14, gap: 12 }}><TextField label={type} autoFocus value={typed} onChangeText={setTyped} error={error} onSubmitEditing={validate} keyboardType={isAmount ? 'decimal-pad' : 'default'} {...(q.kind === 'date' ? { placeholder: t('2026-03-18') } : {})} /><View style={{ flexDirection: 'row', gap: 10 }}><Button small title={t('Confirm')} busy={busy} onPress={validate} style={{ flex: 1, backgroundColor: C.ink }} />{link(t('Cancel'), () => setFree(false))}</View></View>
+    {free ? <View style={{ marginTop: 14, gap: 12 }}><TextField label={type} autoFocus value={typed} onChangeText={setTyped} error={error} onSubmitEditing={validate} keyboardType={isAmount ? 'decimal-pad' : 'default'} {...(q.kind === 'date' ? { placeholder: t('2026-03-18') } : {})} /><View style={{ flexDirection: 'row', gap: 10 }}><Button small variant="ink" title={t('Confirm')} busy={busy} onPress={validate} style={{ flex: 1 }} />{link(t('Cancel'), () => setFree(false))}</View></View>
       : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
         {q.choices.map((c) => choiceButton(c.label, () => void reply(c.value)))}
         {q.kind === 'classification' && choiceButton(t('Try again'), () => void run(() => call<Details>('POST', `/api/documents/${id}/reclassify`).then(apply).catch((e) => toast({ text: messageOf(e) }))))}

@@ -602,6 +602,10 @@ export default {
     'Change': 'Changer',
     'This browser': 'Ce navigateur',
     'Interface language': 'Langue de l’interface',
+    'Appearance': 'Apparence',
+    'Same as device': 'Comme l’appareil',
+    'Light##theme': 'Clair',
+    'Dark': 'Sombre',
     'Sign out': 'Se déconnecter',
     // ===== Mobile app =====
     // --- Spaces

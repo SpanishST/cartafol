@@ -1,4 +1,4 @@
-/** All the screens of the web in French: no English text left over, nothing overflows, no accessibility defect. */
+/** All the screens of the web in French, and in dark mode: no English text left over, nothing overflows, no accessibility defect. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { translate, type Key } from '@cartafol/core/shared/i18n.ts';
@@ -15,7 +15,7 @@ const dir = tempDir(), model = fakeModel(), tg = await fakeTelegram();
 const s = await start(dir, model, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
 const address = await s.app.listen({ host: '127.0.0.1', port: 0 });
 const browser = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
-const p = await (await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'fr-FR' })).newPage(), defects: string[] = [];
+const p = await (await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'fr-FR', colorScheme: 'dark' })).newPage(), defects: string[] = [];
 p.setDefaultTimeout(8000);
 p.on('pageerror', (e) => defects.push(String(e)));
 
@@ -42,6 +42,7 @@ try {
     await p.goto(address);
     await p.getByRole('heading', { name: t('Choose a password') }).waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.lang), 'fr');
+    assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(15, 21, 19)', 'the theme of the device is followed');
     await inspect('welcome');
     await p.getByLabel(t('Password'), { exact: true }).fill('drawer of papers'); await p.getByLabel(t('The same again, to check')).fill('drawer of papers');
     await button(t('Continue')).click();
