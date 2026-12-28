@@ -2,9 +2,20 @@
 
 # Telegram
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/telegram-fr-dark.webp">
+  <img src="../images/telegram-fr-light.webp" alt="Trois discussions Telegram avec Cartafol : une facture photographiée et rangée toute seule, une question sur une date peu lisible, et une recherche qui retrouve une garantie">
+</picture>
+
+Le bot marche de partout, sans VPN ni port ouvert : c'est votre serveur qui appelle Telegram, jamais l'inverse. Le navigateur et l'app Android, eux, doivent pouvoir joindre votre serveur.
+
+## Relier le bot
+
 1. Dans Telegram, écrire à [@BotFather](https://t.me/BotFather), envoyer `/newbot` et choisir un nom.
 2. Dans Cartafol, page « Telegram », coller le jeton reçu.
 3. Afficher le code et le scanner avec le téléphone. Il sert une seule fois, pendant une heure.
+
+## Dans la conversation
 
 | Dans la conversation | Effet |
 | --- | --- |
@@ -20,4 +31,4 @@ Tous les comptes reliés voient tous les documents. La page « Telegram » les l
 
 Si le journal dit « Telegram est injoignable », vérifier la connexion du serveur à Internet et la présence d'un proxy.
 
-Le serveur interroge Telegram : aucun port à ouvrir. Telegram garde les messages 24 heures si le serveur est éteint, et limite les fichiers reçus à 20 Mo.
+Telegram garde les messages 24 heures si le serveur est éteint, et limite les fichiers reçus à 20 Mo.

@@ -2,9 +2,20 @@
 
 # Telegram
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/telegram-en-dark.webp">
+  <img src="../images/telegram-en-light.webp" alt="Three Telegram chats with Cartafol: a photographed bill filed by itself, a question about a date that is hard to read, and a search that finds a warranty">
+</picture>
+
+The bot works from anywhere, without a VPN or an open port: your server calls Telegram, never the other way round. The browser and the Android app, on the other hand, must be able to reach your server.
+
+## Link the bot
+
 1. In Telegram, write to [@BotFather](https://t.me/BotFather), send `/newbot` and choose a name.
 2. In Cartafol, on the “Telegram” page, paste the token you receive.
 3. Show the code and scan it with your phone. It works once, for one hour.
+
+## In the chat
 
 | In the chat | Effect |
 | --- | --- |
@@ -20,4 +31,4 @@ The French commands work too, whatever the language. Every linked account sees e
 
 If the log says “Telegram cannot be reached”, check the server’s Internet connection and whether it goes through a proxy.
 
-The server polls Telegram, so there is no port to open. Telegram keeps messages for 24 hours when the server is off, and limits received files to 20 MB.
+Telegram keeps messages for 24 hours when the server is off, and limits received files to 20 MB.

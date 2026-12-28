@@ -20,6 +20,10 @@ Le code, ses commentaires et ses messages sont en anglais. Les autres langues se
 
 Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android démarré, `node build.mjs --emulator` et `node test/emulator.ts cartafol-1.2.1-emulator.apk`.
 
+## Images du README
+
+`node web/test/showcase.ts` les refait à partir de la vraie interface web et de la vraie app, avec des papiers inventés. L'émulateur Android doit être démarré, avec l'app installée : les données de l'app sont effacées. `node web/test/showcase-telegram.ts` fait de même pour les discussions Telegram, sans l'émulateur : les messages sont ceux du vrai bot.
+
 ## Compiler l'APK
 
 Il faut le JDK 17 et le SDK Android, avec `JAVA_HOME` et `ANDROID_HOME` définis.

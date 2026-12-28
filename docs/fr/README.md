@@ -4,6 +4,11 @@
 
 **Shoot and forget : une photo, et c'est rangé.**
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/cartafol-fr-dark.webp">
+  <img src="../images/cartafol-fr-light.webp" alt="Cartafol dans un navigateur, avec les documents en grille, et l'app Android">
+</picture>
+
 Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA lit chaque page, donne un titre au document, relève l'émetteur, les dates et les montants, le classe et le rend facile à retrouver. Il n'y a rien à nommer, à étiqueter ni à remplir.
 
 - **Photographier :** une page ou toute une pile, avec l'app Android ou dans une discussion Telegram. L'IA trouve où commence et où finit chaque document. On peut aussi déposer des fichiers dans le navigateur.
@@ -14,6 +19,21 @@ Cartafol garde vos papiers personnels sur votre propre serveur. Un modèle d'IA 
 « Cartafol » veut dire « dossier » en galicien. Tout existe en français, anglais, espagnol, galicien, italien et allemand.
 
 Pour commencer : [Installation](installation.md).
+
+## Tout depuis Telegram, où que vous soyez
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/telegram-fr-dark.webp">
+  <img src="../images/telegram-fr-light.webp" alt="Trois discussions Telegram avec Cartafol : une facture photographiée et rangée toute seule, une question sur une date peu lisible, et une recherche qui retrouve une garantie">
+</picture>
+
+Envoyez une photo, le document est rangé. Demandez-le avec vos mots, le PDF revient.
+
+- **Ni VPN, ni Tailscale, ni port à ouvrir.** C'est votre serveur qui appelle Telegram, jamais l'inverse : le bot marche de partout, même si Cartafol n'est joignable qu'à la maison.
+- **Rien à installer.** À la maison, tous ceux qui ont déjà Telegram peuvent s'en servir.
+- **Seulement pour vous.** Le bot ignore tous les comptes que vous n'avez pas reliés.
+
+Créez le bot avec @BotFather, collez son jeton dans Cartafol, scannez un code : voir [Telegram](telegram.md). Les messages passent par les serveurs de Telegram, sans chiffrement de bout en bout : pour les papiers les plus sensibles, préférer le navigateur ou l'app Android.
 
 ## Les pages
 

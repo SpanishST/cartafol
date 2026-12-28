@@ -4,6 +4,11 @@
 
 **Shoot and forget.** Take a photo of a paper, and you are done. [Documentation](docs/en/README.md) · [Documentation en français](docs/fr/README.md)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/cartafol-en-dark.webp">
+  <img src="docs/images/cartafol-en-light.webp" alt="Cartafol in a browser, with the documents shown as a grid, and the Android app">
+</picture>
+
 Cartafol is a self-hosted home for your personal documents. An AI model reads each page, gives the document a title, finds the sender, dates and amounts, files it and makes it searchable. You have nothing to name, tag or fill in.
 
 - **Shoot:** one page or a whole pile, with the Android app or in a Telegram chat. The AI works out where each document starts and ends. You can also drop files in the browser.
@@ -14,6 +19,21 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 “Cartafol” means “folder” in Galician. Everything is available in English, French, Spanish, Galician, Italian and German.
 
 <a href="https://buymeacoffee.com/spanishst"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="45" alt="Buy me a coffee"></a>
+
+## Everything from Telegram, wherever you are
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/telegram-en-dark.webp">
+  <img src="docs/images/telegram-en-light.webp" alt="Three Telegram chats with Cartafol: a photographed bill filed by itself, a question about a date that is hard to read, and a search that finds a warranty">
+</picture>
+
+Send a photo, and the document is filed. Ask for it in your own words, and the PDF comes back.
+
+- **No VPN, no Tailscale, no port to open.** Your server calls Telegram, never the other way round: the bot works from anywhere, even if Cartafol is only reachable at home.
+- **Nothing to install.** Anyone at home who already has Telegram can use it.
+- **Only for you.** The bot ignores every account you have not linked.
+
+Create the bot with @BotFather, paste its token in Cartafol, scan a code: see [Telegram](docs/en/telegram.md). The messages go through Telegram’s servers, without end-to-end encryption: for your most sensitive papers, use the browser or the Android app.
 
 ## Install with Docker
 
