@@ -9,7 +9,7 @@ import { assemble, classificationFailed, likelySenders, saveClassification, page
 import { msg } from '@cartafol/core/messages.ts';
 import { inLanguage, type Language } from './i18n.ts';
 import { concerning, reasonOf, stackOf, type Log } from './log.ts';
-import type { FileStore } from './storage.ts';
+import { FilesUnavailable, type FileStore } from './storage.ts';
 
 type Task = { id: number; type: 'extraction' | 'classification' | 'indexing'; target: string; attempts: number; waits: number };
 /** Runs once the result is saved. */
@@ -96,7 +96,7 @@ export const createQueue = (b: Database, store: FileStore, engine: Engine, log: 
     } catch (e) {
       if (stopped) return;
       const reason = e instanceof Error ? e.message : String(e), message = errorMessage(e);
-      const unavailable = e instanceof EngineUnavailable, params = { step: STEPS[t.type], reason: message }, stack = stackOf(e), attempt = t.attempts + 1;
+      const unavailable = e instanceof EngineUnavailable || e instanceof FilesUnavailable, params = { step: STEPS[t.type], reason: message }, stack = stackOf(e), attempt = t.attempts + 1;
       if (!unavailable && (e instanceof UnsupportedFormat || attempt >= MAX_ATTEMPTS)) { b.transaction(() => giveUp(t, reason, message)); log.error('documents', '{step}: given up. {reason}', { params, details: { attempt, stack } }); return; }
       const delay = Math.min(delayMs * 2 ** (unavailable ? t.waits : t.attempts), 15 * 60_000);
       const details = { retry: Math.round(delay / 100) / 10, stack, ...(unavailable ? {} : { attempt }) };

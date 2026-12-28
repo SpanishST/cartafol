@@ -22,7 +22,7 @@ import { DOCUMENT, present, Refusal, type Row, type Operations } from './operati
 import { nextQuestion } from './questions.ts';
 import { search, excerpt, similar } from './search.ts';
 import type { Sessions } from './sessions.ts';
-import type { FileStore } from './storage.ts';
+import { FilesUnavailable, type FileStore } from './storage.ts';
 
 /** Refused data. The explanation is written at the end, in the language of the request. */
 class InvalidData extends Error { statusCode = 400; detail: z.ZodError; constructor(detail: z.ZodError) { super('Refused data.'); this.detail = detail; } }
@@ -89,12 +89,12 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
     if (!PUBLIC.has(pathname) && !(req.method === 'POST' && pathname === '/api/devices') && !sessions.valid(sessionToken(req))) throw new Refusal(401, 'Please sign in.');
   });
   app.setErrorHandler((e: Error & { statusCode?: number }, req, rep) => {
-    const code = e.statusCode ?? 500;
+    const away = e instanceof FilesUnavailable, code = away ? 503 : e.statusCode ?? 500;
     if (code >= 500 && !(e instanceof Refusal)) log.error('system', 'Internal error: {reason}', { params: reasonOf(e), details: { request: `${req.method} ${req.routeOptions.url ?? ''}`, stack: stackOf(e) } });
     else if (code === 413) log.warning('documents', 'File refused. {reason}', { params: { reason: msg('File too large.') } });
     // "Please sign in.": a session that expired, nothing to report.
     else if (e instanceof Refusal && [401, 403, 429].includes(code) && e.content.m !== 'Please sign in.') log.warning('access', 'Access refused to {address}. {reason}', { params: { address: req.ip, ...reasonOf(e) }, details: { request: `${req.method} ${req.routeOptions.url ?? ''}` } });
-    inLanguage(req.language, () => rep.code(code).send({ error: code >= 500 && !(e instanceof Refusal) ? t('Internal error, see the Log page.') : e instanceof InvalidData ? explain(e.detail) : toText(e) }));
+    inLanguage(req.language, () => rep.code(code).send({ error: code >= 500 && !away && !(e instanceof Refusal) ? t('Internal error, see the Log page.') : e instanceof InvalidData ? explain(e.detail) : toText(e) }));
   });
 
   // --- Web interface

@@ -8,6 +8,8 @@ import { LOCAL_IDS, RECOMMENDED } from './local-models.ts';
 export const root = path.resolve(import.meta.dirname, '../..');
 const Env = z.object({
   CARTAFOL_DATA: z.string().default(path.join(root, 'data')),
+  /** Where the documents themselves are kept: a network share, for example. Absent: with the database, in the data folder. */
+  CARTAFOL_FILES: z.string().optional(),
   CARTAFOL_TOKEN: z.string().min(16, 'at least 16 characters').optional(),
   /** Language of the titles and descriptions written by the AI. If it is not set here, Cartafol asks after the first password. */
   CARTAFOL_LANGUAGE: z.enum(CODES).optional(),

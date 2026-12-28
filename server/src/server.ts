@@ -59,6 +59,9 @@ export type LocalChoice = { models: () => (LocalModel & LocalState)[]; /** Downl
 
 export const createServer = async (config: Config, o: { engine?: Engine; print?: (line: string) => void; onLink?: (link: string) => void; delayMs?: number; pauseMs?: number; localSearch?: { models: LocalModel[]; worker: string } } = {}) => {
   const b = openDatabase(config.CARTAFOL_DATA);
+  const store = createFileStore(config.CARTAFOL_FILES ?? config.CARTAFOL_DATA);
+  // Before anything is written: without its documents, Cartafol would start again in an empty folder.
+  if (config.CARTAFOL_FILES) try { await store.check(b.all<{ path: string }>('SELECT path FROM file ORDER BY id DESC LIMIT 20').map((f) => f.path)); } catch (e) { b.close(); throw e; }
   const settings = createSettings(b, config);
   // French used to be the default language of the records: a database from that time keeps it.
   if (b.wasFrench && !settings.read().CARTAFOL_LANGUAGE) settings.update({ CARTAFOL_LANGUAGE: 'fr' });
@@ -76,7 +79,6 @@ export const createServer = async (config: Config, o: { engine?: Engine; print?:
   const localOf = (id: LocalModel['id']) => locals.find((l) => l.model.id === id)!, local = () => localOf(settings.read().SEARCH_LOCAL_MODEL);
   const syncIndex = (force = false) => { const c = settings.read(); if (b.matchIndex(c.SEARCH_URL === 'local' ? { id: local().model.id, dimensions: local().model.dimensions } : { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, force)) log.info('search', 'The search index is being rebuilt'); };
   syncIndex();
-  const store = createFileStore(config.CARTAFOL_DATA);
   const remote = o.engine ?? configuredEngine(settings, b, log, o.pauseMs);
   const embedHere: Engine['embed'] = async (texts, use = 'document') => {
     const l = local(), start = performance.now(), r = await l.embed(texts, use);

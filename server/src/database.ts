@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { TranslatableError } from '@cartafol/core/shared/i18n.ts';
+import { msg } from '@cartafol/core/messages.ts';
 import { LOCALES } from '@cartafol/core/shared/translations.ts';
 import { INDEX_TABLES } from '@cartafol/core/search.ts';
 import * as sqliteVec from 'sqlite-vec';
@@ -75,7 +76,13 @@ export const openDatabase = (dir: string) => {
   const db = new DatabaseSync(path.join(dir, 'cartafol.db'), { allowExtension: true });
   sqliteVec.load(db);
   db.enableLoadExtension(false);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  try { db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;'); }
+  catch (e) {
+    db.close();
+    // 5: SQLITE_BUSY. Network shares often refuse the locks SQLite needs, even with every permission granted.
+    if (((e as { errcode?: number }).errcode ?? 0) % 256 === 5) throw new TranslatableError(msg('The database in {folder} is locked. Either another Cartafol is using it, or this folder is on a network share: keep it on a disk of this machine, and only put the documents on the share, with CARTAFOL_FILES.', { folder: dir }));
+    throw e;
+  }
 
   const one = <T>(sql: string, ...p: SQLInputValue[]) => db.prepare(sql).get(...p) as T | undefined;
   const all = <T>(sql: string, ...p: SQLInputValue[]) => db.prepare(sql).all(...p) as T[];

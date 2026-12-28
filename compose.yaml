@@ -12,6 +12,7 @@ services:
       CARTAFOL_HOST: 0.0.0.0
       PORT: 8080
     ports: ["8080:8080"]
+    # To keep the documents elsewhere, on a NAS for example, see "Documents on a NAS" in the README.
     volumes: ["data:/data"]
 volumes:
   data:

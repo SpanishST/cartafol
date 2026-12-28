@@ -30,7 +30,13 @@ The price of this simplicity: by default your pages are sent to an online model,
 
 ## Getting started
 
-You need Node.js 24 or later, or [Docker](#docker).
+With Docker, a single command, then go to step 3 (more in [Docker](#docker)):
+
+```sh
+docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
+```
+
+Without Docker, you need Node.js 24 or later and a copy of this repository:
 
 1. Install: `npm install`
 2. Start: `npm start`
@@ -163,11 +169,43 @@ The address is `/mcp`, over Streamable HTTP, with the header `Authorization: Bea
 
 ## Docker
 
-Run `docker compose up -d --build`, then open http://server-address:8080. There is no file to prepare. Everything lives in the `data` volume.
+The image is on Docker Hub: [`spanishst/cartafol:beta`](https://hub.docker.com/r/spanishst/cartafol). It runs on 64-bit Intel and AMD machines, not on ARM yet. The `beta` tag moves with each published version. With Docker Compose, put this in a `compose.yaml` file:
 
-Forgotten password: `docker compose exec cartafol node server/src/cli.ts forget`. To read the API access token: `docker compose exec cartafol cat /data/token.txt`.
+```yaml
+services:
+  cartafol:
+    image: spanishst/cartafol:beta
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["data:/data"]
+volumes:
+  data:
+```
+
+Run `docker compose up -d`, then open http://server-address:8080. Everything lives in the `data` volume: back it up before each update. To update: `docker compose pull`, then `docker compose up -d`.
+
+To build the image yourself, for example on ARM, run `docker compose up -d --build` in a copy of this repository.
+
+Forgotten password: `docker compose exec cartafol node server/src/cli.ts forget`. To read the API access token: `docker compose exec cartafol cat /data/token.txt`. If you started it with `docker run`, write `docker exec` instead of `docker compose exec`.
 
 Port 8080 is plain HTTP: do not expose it to the Internet without HTTPS in front.
+
+### Documents on a NAS
+
+The database must stay on a disk of the server: on a network share, it fails with “database is locked”. The documents can live elsewhere. Mount the share on the server, then give its folder to Cartafol with `CARTAFOL_FILES`:
+
+```sh
+docker run -d --name cartafol -p 8080:8080 --restart unless-stopped \
+  -v cartafol_data:/data \
+  -v /mnt/nas/documents:/documents -e CARTAFOL_FILES=/documents \
+  spanishst/cartafol:beta
+```
+
+In `-v`, the left side is the server and the right side is the container. The container writes as user 1000, who needs write access to the share. The files are named by Cartafol, not by title: do not rename or move them.
+
+- **The NAS is off:** Cartafol refuses to start rather than begin again in an empty folder. If it goes off while running, reading waits and resumes by itself.
+- **Backups:** the documents and the `cartafol_data` volume go together. One without the other is not enough.
+- **Already have documents?** Stop Cartafol and move the folders `originals`, `pages` and `inbox` from the data folder to the new one before adding the setting.
 
 ## Benchmark
 
