@@ -7,7 +7,7 @@
 Une seule commande, rien à préparer :
 
 ```sh
-docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
+docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:latest
 ```
 
 Ouvrir ensuite http://adresse-du-serveur:8080 et suivre les [premiers pas](#premiers-pas). L'image est sur Docker Hub : [`spanishst/cartafol`](https://hub.docker.com/r/spanishst/cartafol). Elle tourne sur les machines Intel et AMD 64 bits (`linux/amd64`) et ARM 64 bits (`linux/arm64`), comme un Raspberry Pi avec un système 64 bits.
@@ -17,7 +17,7 @@ Ou avec Docker Compose : mettre ceci dans un fichier `compose.yaml`, puis lancer
 ```yaml
 services:
   cartafol:
-    image: spanishst/cartafol:beta
+    image: spanishst/cartafol:latest
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["data:/data"]
@@ -35,7 +35,7 @@ La base de données doit rester sur un disque du serveur : sur un partage résea
 docker run -d --name cartafol -p 8080:8080 --restart unless-stopped \
   -v cartafol_data:/data \
   -v /mnt/nas/documents:/documents -e CARTAFOL_FILES=/documents \
-  spanishst/cartafol:beta
+  spanishst/cartafol:latest
 ```
 
 Dans `-v`, la gauche est le serveur et la droite le conteneur. Le conteneur écrit avec l'utilisateur 1000, qui doit avoir le droit d'écrire sur le partage. Les fichiers portent un nom choisi par Cartafol, pas leur titre : ne pas les renommer ni les déplacer.
@@ -46,7 +46,7 @@ Dans `-v`, la gauche est le serveur et la droite le conteneur. Le conteneur écr
 
 ### Mises à jour, sauvegardes, mot de passe
 
-- **Mettre à jour :** `docker compose pull`, puis `docker compose up -d`. Avec `docker run` : `docker pull spanishst/cartafol:beta`, `docker rm -f cartafol`, puis la même commande `docker run`. Dans Portainer : « Recreate », avec « Re-pull image ». Le tag `beta` avance à chaque version publiée.
+- **Mettre à jour :** `docker compose pull`, puis `docker compose up -d`. Avec `docker run` : `docker pull spanishst/cartafol:latest`, `docker rm -f cartafol`, puis la même commande `docker run`. Dans Portainer : « Recreate », avec « Re-pull image ». Le tag `latest` avance à chaque version publiée. Pour rester sur une version et choisir quand en changer, utiliser son numéro, comme `1.5.0`. Le tag `beta` reçoit les changements avant qu'ils ne soient publiés en version.
 - **Sauvegarder** tout le volume de données avant chaque mise à jour, Cartafol arrêté. Il contient la base, les documents, les clés et le modèle de recherche local. Seul le dossier `models` peut être laissé de côté : il se retélécharge.
 - **Mot de passe oublié :** `docker exec cartafol node server/src/cli.ts forget`, puis recharger la page. Jeton d'accès à l'API : `docker exec cartafol cat /data/token.txt`. Avec Docker Compose, écrire `docker compose exec` au lieu de `docker exec`.
 - **HTTPS :** le port 8080 est en HTTP simple. Ne l'exposez pas sur Internet sans HTTPS devant.

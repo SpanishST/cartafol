@@ -28,7 +28,7 @@ For the app: `npm run types` in `mobile`, then, with an Android emulator running
 
 The server, the web interface and the Android app share one number, such as `1.5.0`: the last figure changes for fixes, the middle one for new features, the first one when an update needs something from you. It appears at the bottom of the menu, in the settings of the app and in the first line of the log.
 
-`npm version minor --no-git-tag-version` (or `patch`, `major`) changes it everywhere, including the version code Android needs. Each version is published under the tag `v1.5.0` on GitHub and `1.5.0` on Docker Hub.
+`npm version minor --no-git-tag-version` (or `patch`, `major`) changes it everywhere, including the version code Android needs. Each version is published under the tag `v1.5.0` on GitHub and `1.5.0` on Docker Hub, where `latest` follows it.
 
 ## Building the APK
 

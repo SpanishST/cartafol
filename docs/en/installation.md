@@ -7,7 +7,7 @@
 One command, nothing to prepare:
 
 ```sh
-docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
+docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:latest
 ```
 
 Then open http://server-address:8080 and follow the [first steps](#first-steps). The image is on Docker Hub: [`spanishst/cartafol`](https://hub.docker.com/r/spanishst/cartafol). It runs on 64-bit Intel and AMD machines (`linux/amd64`) and on 64-bit ARM ones (`linux/arm64`), such as a Raspberry Pi with a 64-bit system.
@@ -17,7 +17,7 @@ Or with Docker Compose: put this in a `compose.yaml` file, then run `docker comp
 ```yaml
 services:
   cartafol:
-    image: spanishst/cartafol:beta
+    image: spanishst/cartafol:latest
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["data:/data"]
@@ -35,7 +35,7 @@ The database must stay on a disk of the server: on a network share, it fails wit
 docker run -d --name cartafol -p 8080:8080 --restart unless-stopped \
   -v cartafol_data:/data \
   -v /mnt/nas/documents:/documents -e CARTAFOL_FILES=/documents \
-  spanishst/cartafol:beta
+  spanishst/cartafol:latest
 ```
 
 In `-v`, the left side is the server and the right side is the container. The container writes as user 1000, who needs write access to the share. The files are named by Cartafol, not by title: do not rename or move them.
@@ -46,7 +46,7 @@ In `-v`, the left side is the server and the right side is the container. The co
 
 ### Updates, backups, password
 
-- **Update:** `docker compose pull`, then `docker compose up -d`. With `docker run`: `docker pull spanishst/cartafol:beta`, `docker rm -f cartafol`, then the same `docker run` command again. In Portainer: “Recreate”, with “Re-pull image”. The `beta` tag moves with each published version.
+- **Update:** `docker compose pull`, then `docker compose up -d`. With `docker run`: `docker pull spanishst/cartafol:latest`, `docker rm -f cartafol`, then the same `docker run` command again. In Portainer: “Recreate”, with “Re-pull image”. The `latest` tag moves with each published version. To stay on one and choose when to change, use its number, such as `1.5.0`. The `beta` tag gets the changes before they are published as a version.
 - **Back up** the whole data volume before each update, with Cartafol stopped. It holds the database, the documents, the keys and the local search model. Only the `models` folder can be left out: it is downloaded again.
 - **Forgotten password:** `docker exec cartafol node server/src/cli.ts forget`, then reload the page. API access token: `docker exec cartafol cat /data/token.txt`. With Docker Compose, write `docker compose exec` instead of `docker exec`.
 - **HTTPS:** port 8080 is plain HTTP. Do not expose it to the Internet without HTTPS in front.

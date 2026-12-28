@@ -28,7 +28,7 @@ Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android dé
 
 Le serveur, l'interface web et l'app Android partagent un seul numéro, comme `1.5.0` : le dernier chiffre change pour des corrections, celui du milieu pour des nouveautés, le premier quand une mise à jour vous demande quelque chose. Il s'affiche en bas du menu, dans les réglages de l'app et dans la première ligne du journal.
 
-`npm version minor --no-git-tag-version` (ou `patch`, `major`) le change partout, y compris le code de version dont Android a besoin. Chaque version est publiée sous l'étiquette `v1.5.0` sur GitHub et `1.5.0` sur Docker Hub.
+`npm version minor --no-git-tag-version` (ou `patch`, `major`) le change partout, y compris le code de version dont Android a besoin. Chaque version est publiée sous l'étiquette `v1.5.0` sur GitHub et `1.5.0` sur Docker Hub, où `latest` la suit.
 
 ## Compiler l'APK
 

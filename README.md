@@ -54,7 +54,7 @@ The “AI agents” page prepares the text to paste into each application: see [
 One command, nothing to prepare:
 
 ```sh
-docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
+docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:latest
 ```
 
 1. Open http://server-address:8080 (or http://localhost:8080 on the same machine) and choose a password. **Whoever opens the page first chooses it**, so do it right away. Then pick the filing language: categories, starting space, titles.
@@ -69,7 +69,7 @@ Put this in a `compose.yaml` file, then run `docker compose up -d`.
 ```yaml
 services:
   cartafol:
-    image: spanishst/cartafol:beta
+    image: spanishst/cartafol:latest
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["data:/data"]
