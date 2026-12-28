@@ -42,9 +42,10 @@ const visiter = async (nav: Browser, papiers: Awaited<ReturnType<typeof dessiner
     await bouton('Pages mal séparées').click(); await p.locator('.coupes li').first().waitFor(); await voir('08-split'); await p.keyboard.press('Escape');
     await bouton('Supprimer').click(); await p.getByRole('dialog').waitFor(); await voir('09-delete'); await p.keyboard.press('Escape');
     await p.goto(`${adresse}/search?q=garantie`); await p.locator('.resultats li').first().waitFor(); await voir('10-search');
-    for (const [nom, chemin, titre] of [['11-categories', 'domains', 'Domaines'], ['12-spaces', 'spaces', 'Espaces'], ['13-engine', 'engine', 'Qui lit vos documents ?'], ['14-phones', 'phones', 'Relier un téléphone'], ['15-telegram', 'telegram', 'Utiliser Cartafol depuis Telegram'], ['16-account', 'account', 'Compte'], ['17-not-found', 'nulle-part', 'Cette page n’existe pas']] as [string, string, Cle][]) {
+    for (const [nom, chemin, titre] of [['11-categories', 'domains', 'Domaines'], ['12-spaces', 'spaces', 'Espaces'], ['13-engine', 'engine', 'Qui lit vos documents ?'], ['14-phones', 'phones', 'Relier un téléphone'], ['15-telegram', 'telegram', 'Utiliser Cartafol depuis Telegram'], ['16-agents', 'agents', 'Relier un agent IA'], ['17-account', 'account', 'Compte'], ['18-not-found', 'nulle-part', 'Cette page n’existe pas']] as [string, string, Cle][]) {
       await p.goto(`${adresse}/${chemin}`); await p.getByRole('heading', { name: t(titre), exact: true }).first().waitFor(); await p.waitForLoadState('networkidle'); await voir(nom);
     }
+    await p.goto(`${adresse}/agents`); await p.getByLabel(t('Nom de l’agent')).fill('Claude'); await bouton('Créer l’accès').click(); await p.locator('.code').waitFor(); await p.getByLabel(t('Votre application')).selectOption('Claude Desktop'); await voir('19-agent-access');
     console.log(`✔ ${LANGUES[l].nom}`);
   } catch (e) { defauts.push(`${l} : ${e}`); if (captures) await p.screenshot({ path: `${captures}/${l}-echec.png` }); } finally { await p.context().close(); await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); }
   return defauts;
