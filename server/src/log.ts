@@ -4,7 +4,7 @@ import { errorMessage, locale, serializeMessage, TranslatableError, type Message
 import { describeReason, dollars } from '@cartafol/core/shared/text.ts';
 import type { Database } from './database.ts';
 import { now } from './documents.ts';
-import { inLanguage, t, toText, type Key, type Language } from './i18n.ts';
+import { inLanguage, t, toText, type Key } from './i18n.ts';
 
 /** What the page shows under an event. Never the content of a document, nor a key. */
 export type Details = {
@@ -35,7 +35,7 @@ export const redact = (text: string, known: string[]) => [...known.filter((s) =>
 
 export type Log = ReturnType<typeof createLog>;
 /** The log of the application: kept in the database for the web interface, and printed for `docker logs`. Writing to it never makes the caller fail. */
-export const createLog = (b: Database, o: { days: number; language: () => Language; secrets: () => (string | undefined)[]; print?: ((line: string) => void) | undefined }) => {
+export const createLog = (b: Database, o: { days: number; secrets: () => (string | undefined)[]; print?: ((line: string) => void) | undefined }) => {
   const purge = () => { b.run('DELETE FROM event WHERE last_at < ? OR id <= (SELECT max(id) FROM event) - ?', new Date(Date.now() - o.days * 86_400_000).toISOString(), MAX_EVENTS); };
 
   const write = (level: LogLevel, area: LogArea, m: Key, a: About = {}) => {
@@ -46,7 +46,8 @@ export const createLog = (b: Database, o: { days: number; language: () => Langua
       const author = by === null ? null : clean(typeof by === 'string' ? { m: by } : by);
       const upload = a.upload ?? c.upload ?? null, document = a.document ?? c.document ?? null;
       const row = { at, last_at: at, times: 1, level, area, message, author, upload_id: upload, document_id: document, details };
-      o.print?.(inLanguage(o.language(), () => line(row)));
+      // Always in English, whatever the language of the interface: it is read next to the output of other programs, and quoted in bug reports.
+      o.print?.(inLanguage('en', () => line(row)));
       // A problem that lasts is a single event that counts its repetitions, until something works again.
       const same = level === 'info' ? undefined : b.one<{ id: number }>(`SELECT id FROM event e WHERE message = ?1 AND level = ?2 AND area = ?3 AND author IS ?4 AND upload_id IS ?5 AND document_id IS ?6 AND last_at > ?7
         AND NOT EXISTS (SELECT 1 FROM event n WHERE n.id > e.id AND n.level = 'info' AND n.area = e.area AND n.upload_id IS e.upload_id AND n.document_id IS e.document_id) ORDER BY id DESC LIMIT 1`, message, level, area, author, upload, document, new Date(Date.now() - 86_400_000).toISOString());

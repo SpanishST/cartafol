@@ -14,7 +14,7 @@ import { openDatabase, type Database } from './database.ts';
 import type { Config } from './config.ts';
 import { translateStart } from './default-categories.ts';
 import { now } from './documents.ts';
-import { systemLanguage, type Key } from './i18n.ts';
+import type { Key } from './i18n.ts';
 import { concerning, createLog, reasonOf, type Log } from './log.ts';
 import { LOCAL_MODELS, type LocalModel } from './local-models.ts';
 import { createLocalSearch, type LocalState } from './local-search.ts';
@@ -67,7 +67,7 @@ export const createServer = async (config: Config, o: { engine?: Engine; print?:
   if (b.wasFrench && !settings.read().CARTAFOL_LANGUAGE) settings.update({ CARTAFOL_LANGUAGE: 'fr' });
   const { token, file } = readToken(config);
   /** Printed in the language of the records, not in that of the person who triggered the event. */
-  const log = createLog(b, { days: config.LOG_DAYS, language: () => settings.read().CARTAFOL_LANGUAGE ?? systemLanguage(), secrets: () => { const c = settings.read(); return [token, c.OPENROUTER_API_KEY, c.SEARCH_API_KEY, c.TELEGRAM_TOKEN]; }, print: o.print });
+  const log = createLog(b, { days: config.LOG_DAYS, secrets: () => { const c = settings.read(); return [token, c.OPENROUTER_API_KEY, c.SEARCH_API_KEY, c.TELEGRAM_TOKEN]; }, print: o.print });
   log.purge();
   // Still there: the last run did not end by itself.
   if (b.one("SELECT 1 FROM setting WHERE key = 'running'")) log.warning('system', 'Cartafol had stopped without warning: power cut, crash or forced stop. What was in progress starts again.');

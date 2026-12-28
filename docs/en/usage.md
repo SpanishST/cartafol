@@ -35,7 +35,7 @@ The web interface and the app follow the device. To choose light or dark yoursel
 
 The **Log** page, under “Settings”, tells everything Cartafol does as it happens: files received, pages read, where each document was filed and why there is a doubt, every call to the AI model with its duration, tokens and cost, searches, sign-ins, phones, AI agents and settings. What goes wrong is marked: a *warning* sorts itself out, an *error* needs you, and the menu counts the ones you have not seen. A problem that lasts is a single line that counts its repetitions.
 
-Each document has its own **History**. The log can be downloaded to be attached to a bug report. It is kept for 90 days (`LOG_DAYS`) and holds file names and titles, but never the content of a document, the words you search for, or a key. The same lines appear in `docker compose logs`.
+Each document has its own **History**. The log can be downloaded to be attached to a bug report. It is kept for 90 days (`LOG_DAYS`) and holds file names and titles, but never the content of a document, the words you search for, or a key. The same lines appear in `docker compose logs`, always in English.
 
 ## Command line
 

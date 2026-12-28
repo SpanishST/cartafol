@@ -35,7 +35,7 @@ Le web et l'app suivent l'appareil. Pour choisir soi-même clair ou sombre : pag
 
 La page **Journal**, dans « Réglages », raconte tout ce que fait Cartafol, au fur et à mesure : fichiers reçus, pages lues, où chaque document a été rangé et pourquoi il y a un doute, chaque appel au modèle d'IA avec sa durée, ses jetons et son coût, les recherches, les connexions, les téléphones, les agents IA et les réglages. Ce qui se passe mal est signalé : *attention* se règle tout seul, une *erreur* a besoin de vous, et le menu compte celles que vous n'avez pas vues. Un problème qui dure tient sur une seule ligne, qui compte ses répétitions.
 
-Chaque document a son **Historique**. Le journal se télécharge, pour le joindre à un rapport de bug. Il est gardé 90 jours (`LOG_DAYS`) et contient des noms de fichiers et des titres, mais jamais le contenu d'un document, les mots que vous cherchez, ni une clé. Les mêmes lignes apparaissent dans `docker compose logs`.
+Chaque document a son **Historique**. Le journal se télécharge, pour le joindre à un rapport de bug. Il est gardé 90 jours (`LOG_DAYS`) et contient des noms de fichiers et des titres, mais jamais le contenu d'un document, les mots que vous cherchez, ni une clé. Les mêmes lignes apparaissent dans `docker compose logs`, toujours en anglais.
 
 ## Ligne de commande
 

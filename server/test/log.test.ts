@@ -160,7 +160,7 @@ test('a database without a log gets one, and keeps the rest', () => {
 });
 
 test('repetitions: counted while it lasts, a new event once it had worked again', () => {
-  const dir = tempDir(), b = openDatabase(dir), log = createLog(b, { days: 90, language: () => 'en', secrets: () => [] });
+  const dir = tempDir(), b = openDatabase(dir), log = createLog(b, { days: 90, secrets: () => [] });
   cleanup.push(() => { b.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const fail = (upload: string) => log.warning('telegram', 'File refused. {reason}', { upload, params: { reason: 'x' } });
   fail('a'); fail('a'); fail('b'); fail('a');
@@ -172,6 +172,15 @@ test('repetitions: counted while it lasts, a new event once it had worked again'
   b.run('DROP TABLE event');
   const said = console.error; console.error = () => {};
   try { log.info('system', 'Cartafol started'); } finally { console.error = said; }
+});
+
+test('what the server prints stays in English, the web page follows its reader', async () => {
+  const dir = tempDir(), printed: string[] = [];
+  const s = await createServer(readConfig({ CARTAFOL_DATA: dir, CARTAFOL_LANGUAGE: 'fr', SEARCH_DIMENSIONS: String(DIM) }), { engine: fakeEngine(), print: (l) => printed.push(l) });
+  cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  assert.match(printed.join('\n'), /INFO +system +Cartafol started/);
+  const page = (await s.app.inject({ url: '/api/events', headers: { authorization: `Bearer ${s.token}`, 'accept-language': 'fr' } })).json() as LogPage;
+  assert.ok(texts(page).includes('Cartafol a démarré'), JSON.stringify(page));
 });
 
 test('secrets are removed even when they are not in the settings', () => {
