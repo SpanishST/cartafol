@@ -13,6 +13,8 @@ const configure = (url: string, token: string) => {
     'Claude Desktop': { where: t('Add this to {file}, which opens from the application’s settings, on the developer page. Node.js must be installed.', { file: 'claude_desktop_config.json' }), text: json({ mcpServers: { cartafol: { command: 'npx', args: ['-y', 'mcp-remote', url, ...(url.startsWith('http://') ? ['--allow-http'] : []), '--header', 'Authorization:${CARTAFOL}'], env: { CARTAFOL: `Bearer ${token}` } } } }) },
     Codex: { where: within('~/.codex/config.toml'), text: `[mcp_servers.cartafol]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }` },
     Cursor: { where: within('~/.cursor/mcp.json'), text: json({ mcpServers: { cartafol: { url, headers: { Authorization: `Bearer ${token}` } } } }) },
+    OpenClaw: { where: t('Run this in a terminal:'), text: `openclaw mcp set cartafol '${JSON.stringify({ url, transport: 'streamable-http', headers: { Authorization: `Bearer ${token}` } })}'` },
+    Hermes: { where: within('~/.hermes/config.yaml'), text: `mcp_servers:\n  cartafol:\n    url: "${url}"\n    headers:\n      Authorization: "Bearer ${token}"` },
     [t('Another application')]: { where: t('MCP server address (Streamable HTTP), and header to send:'), text: `${url}\nAuthorization: Bearer ${token}` },
   } as Record<string, { where: string; text: string }>;
 };

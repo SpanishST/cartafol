@@ -31,6 +31,9 @@ test('access: token only for /mcp, kept as a hash, revocable, web page never ser
   const s = await setup(), a = await s.link(), post = (token?: string) => fetch(`${s.address}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: '{}' });
   for (const j of [undefined, 'invented', s.token]) { const r = await post(j); assert.equal(r.status, 401); assert.equal(r.headers.get('www-authenticate'), 'Bearer'); }
   assert.equal((await fetch(`${s.address}/api/documents`, { headers: { authorization: `Bearer ${a.token}` } })).status, 401, 'an agent token does not open the API');
+  const head = await fetch(`${s.address}/mcp`, { method: 'HEAD', headers: { authorization: `Bearer ${a.token}` } });
+  assert.deepEqual([head.status, head.headers.get('content-type')?.split(';')[0]], [405, 'application/json']);
+  assert.equal(s.db.one("SELECT 1 FROM event WHERE level = 'error'"), undefined, 'an agent that tries the address first is not an error');
   for (const u of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server/mcp', '/mcp/x']) assert.equal((await fetch(s.address + u)).status, 404, u);
   assert.doesNotMatch(JSON.stringify(s.db.all('SELECT * FROM agent')), new RegExp(a.token));
   const [seen] = (await s.api('GET', '/api/agents')).body;

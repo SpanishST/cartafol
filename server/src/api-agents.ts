@@ -46,6 +46,8 @@ export const agentRoutes = (app: FastifyInstance, c: Services & { store: FileSto
       if (!req.agent) { rep.header('WWW-Authenticate', 'Bearer'); throw new Refusal(401, 'Missing or invalid token.'); }
     },
     handler: async (req, rep) => {
+      // Fastify also sends HEAD here. Some agents, such as Hermes, try the address that way before they connect.
+      if (req.raw.method === 'HEAD') return rep.code(405).header('Allow', 'POST').type('application/json').send();
       const address = addressOf(req), agent = req.agent!;
       const headers = Object.entries(req.headers).flatMap(([k, v]): [string, string][] => (typeof v === 'string' && k !== 'content-length' ? [[k, v]] : []));
       return rep.send(await mcp.fetch(new Request(`${address}/mcp`, { method: req.method, headers }), { ...(req.body === undefined ? {} : { parsedBody: req.body }), authInfo: { token: '', clientId: String(agent.id), scopes: [], extra: { agent, address } } }));

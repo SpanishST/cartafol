@@ -387,7 +387,7 @@ try {
     await button('Create access').click();
     await p.getByText('Waiting for its first connection').waitFor();
     await inspect('agents-setup');
-    for (const app of ['Claude Desktop', 'Codex', 'Cursor', 'Another application']) { await p.getByLabel('Your application').selectOption(app); assert.match((await p.locator('.code').textContent())!, /Bearer cartafol_[\w-]{43}/); }
+    for (const app of ['Claude Desktop', 'Codex', 'Cursor', 'OpenClaw', 'Hermes', 'Another application']) { await p.getByLabel('Your application').selectOption(app); assert.match((await p.locator('.code').textContent())!, /Bearer cartafol_[\w-]{43}/); }
     await button('Copy').click();
     await toast('Copied.');
     const [url, header] = (await p.locator('.code').textContent())!.split('\n');

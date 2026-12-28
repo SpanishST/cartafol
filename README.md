@@ -14,7 +14,7 @@ Cartafol is a self-hosted home for your personal documents. An AI model reads ea
 - **Shoot:** one page or a whole pile, with the Android app or in a Telegram chat. The AI works out where each document starts and ends. You can also drop files in the browser.
 - **Forget:** without a network, the app keeps the pages and sends them later. Cartafol only asks you something when it has a doubt, such as a date that is hard to read.
 - **Find:** search with your own words. “Broken washing machine” can bring up the warranty, even if the paper never says “broken”.
-- **Ask:** Claude, Codex or another [AI agent](docs/en/ai-agents.md) can search, read, file and add documents for you.
+- **Ask:** Claude, OpenClaw, Hermes or another [AI agent](docs/en/ai-agents.md) can search, read, file and add documents for you.
 
 “Cartafol” means “folder” in Galician. Everything is available in English, French, Spanish, Galician, Italian and German.
 
@@ -34,6 +34,20 @@ Send a photo, and the document is filed. Ask for it in your own words, and the P
 - **Only for you.** The bot ignores every account you have not linked.
 
 Create the bot with @BotFather, paste its token in Cartafol, scan a code: see [Telegram](docs/en/telegram.md). The messages go through Telegram’s servers, without end-to-end encryption: for your most sensitive papers, use the browser or the Android app.
+
+## A document memory for your AI assistants
+
+Cartafol is an [MCP](https://modelcontextprotocol.io) server. Link Claude, Codex, Cursor, [OpenClaw](https://openclaw.ai) or [Hermes](https://hermes-agent.nousresearch.com), and your assistant can look things up in your papers instead of asking you:
+
+> **You:** The washing machine is leaking. Is it still covered?
+>
+> **Your assistant:** Yes, until 3 September 2028. The warranty from Verdier Stores covers parts and labour for 24 months, certificate 40-218. Here is the PDF.
+
+- **It finds** documents by meaning, reads the text and the values, and gives you the PDF.
+- **It files** too, if you allow it: adding a document, correcting a date, changing a category.
+- **You stay in control.** Each assistant has its own access, read-only if you prefer, which you can remove at any time. None of them can delete a document.
+
+The “AI agents” page prepares the text to paste into each application: see [AI agents](docs/en/ai-agents.md). What an assistant reads is sent to the AI service that runs it.
 
 ## Install with Docker
 
@@ -102,7 +116,7 @@ In [English](docs/en/README.md) and in [French](docs/fr/README.md).
 | [Privacy](docs/en/privacy.md) | What leaves your server, and how to limit it |
 | [Android app](docs/en/android.md) | Installing the app and linking a phone |
 | [Telegram](docs/en/telegram.md) | Creating the bot and what it can do |
-| [AI agents (MCP)](docs/en/ai-agents.md) | Linking Claude, Codex or Cursor |
+| [AI agents (MCP)](docs/en/ai-agents.md) | Linking Claude, Codex, Cursor, OpenClaw or Hermes |
 | [Development](docs/en/development.md) | Project layout, tests, building the APK, adding a language, comparing models |
 
 ## License
