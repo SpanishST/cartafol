@@ -2,7 +2,7 @@ import type { Locale } from '../i18n.ts';
 
 /**
  * English is the reference and the fallback: its texts are the keys written in the code, listed in ../texts.ts. Only its rules are here.
- * To add a language, copy another file of this folder and follow "Add a language" in the README.
+ * To add a language, copy another file of this folder and follow "Add a language" in docs/en/development.md.
  */
 export default {
   plural: (n) => (n === 1 ? 0 : 1),
