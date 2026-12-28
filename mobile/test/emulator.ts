@@ -142,8 +142,8 @@ try {
   await step('a long list: the rest arrives on the way down', async () => {
     const remove = addOldPapers(s.db, 120);
     await tap('What are you looking for?'); await closeKeyboard(); await view(`${ds.length + 121} documents`);
-    // More than the first two batches: the oldest is in the third.
-    for (let i = 0; !screen().some((n) => matches(n, 'Old paper 1')); i++) { assert.ok(i < 60, 'the end of the list never comes'); for (let k = 0; k < 3; k++) sh('input swipe 540 2000 540 500 120'); }
+    // More than the first two batches: the oldest is in the third. The pauses matter: the server lives in this process, and adb blocks it.
+    for (let i = 0; !screen().some((n) => matches(n, 'Old paper 1')); i++) { assert.ok(i < 60, 'the end of the list never comes'); for (let k = 0; k < 3; k++) { sh('input swipe 540 2000 540 500 120'); await wait(500); } }
     await photo('long-list'); remove(); await back();
   });
   await step('search', async () => {
