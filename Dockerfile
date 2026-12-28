@@ -19,7 +19,10 @@ COPY core/package.json core/
 COPY server/package.json server/
 COPY web/package.json web/
 COPY bench/package.json bench/
-RUN npm ci --omit=dev -w core -w server && npm cache clean --force
+# Search on this server only uses the processor: no CUDA, and nothing for other systems.
+RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --omit=dev -w core -w server && npm cache clean --force \
+  && cd node_modules/onnxruntime-node/bin/napi-v6 && find . -mindepth 1 -maxdepth 1 ! -name linux -exec rm -rf {} + \
+  && find linux -mindepth 1 -maxdepth 1 ! -name "$(node -p process.arch)" -exec rm -rf {} +
 COPY core/src core/src
 COPY server/src server/src
 COPY --from=web /app/web/dist web/dist

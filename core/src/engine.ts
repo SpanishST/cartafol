@@ -16,8 +16,12 @@ export class InvalidReply extends TranslatableError {
 
 export type EngineRequest<T> = { name: string; schema: z.ZodType<T>; prompt: string; text: string; images?: Buffer[] };
 
+/** Search models do not prepare a question and a document in the same way. */
+export type Use = 'query' | 'document';
+
 /** The contract shared by all engines: an OpenAI-compatible API today, Claude Code and Codex later. */
 export type Engine = {
   ask<T>(d: EngineRequest<T>): Promise<{ value: T; usage: Usage }>;
-  embed(texts: string[]): Promise<{ vectors: Float32Array[]; usage: Usage }>;
+  /** `document` by default. */
+  embed(texts: string[], use?: Use): Promise<{ vectors: Float32Array[]; usage: Usage }>;
 };

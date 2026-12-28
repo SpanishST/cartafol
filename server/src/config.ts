@@ -18,10 +18,12 @@ const Env = z.object({
   TEXT_MODEL: z.string().default(''),
   REASONING: z.enum(['none', 'low', 'medium', 'high']).default('none'),
   SEARCH_MODEL: z.string().default('qwen/qwen3-embedding-8b'),
-  /** Embedding service. Absent or empty: the same as for the model, with its key. */
-  SEARCH_URL: z.url().optional(),
+  /** Embedding service. Absent or empty: the same as for the model, with its key. `local`: computed on this server. */
+  SEARCH_URL: z.literal('local').or(z.url()).optional(),
   SEARCH_API_KEY: z.string().default(''),
   SEARCH_DIMENSIONS: z.coerce.number().int().positive().default(1024),
+  /** Where the local search model is downloaded from. */
+  HF_ENDPOINT: z.url().default('https://huggingface.co'),
   MONTHLY_BUDGET: z.coerce.number().nonnegative().default(5),
   TELEGRAM_TOKEN: z.string().regex(/^\d+:[\w-]{30,}$/, 'copy the token given by @BotFather, it looks like 123456:ABC…').optional(),
   TELEGRAM_URL: z.url().default('https://api.telegram.org'),

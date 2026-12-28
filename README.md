@@ -207,6 +207,8 @@ Pages, the text read and searches are sent to the AI service you choose. Two goo
 
 The embedding model can use a different service, with its own address and key: “AI engine” page, “Search by meaning”, “Another service”. By default it uses the same one as reading. That service receives the text of your documents and your searches, never the images.
 
+With “On this server”, search by meaning needs no service and no key: Cartafol downloads [EmbeddingGemma](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) once (219 MB, under the [Gemma terms](https://ai.google.dev/gemma/terms)) into its data folder and runs it on the processor, with about 450 MB of memory. The usage reports that ONNX Runtime sends to Microsoft are turned off. In 65 test searches among invented papers, the right document came first 59 times, against 63 with the default online model. Reading documents still uses the model you chose above.
+
 With OpenRouter, Cartafol already asks for this on each request: it only accepts providers that declare they retain no data (`zdr`) and collect none (`data_collection: deny`). These are commitments from the providers, not a technical guarantee: for your most sensitive papers, use a local model.
 
 A chat with a Telegram bot goes through Telegram’s servers, without end-to-end encryption. A setting on the “Telegram” page deletes your photos from the chat once they are filed.

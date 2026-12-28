@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { addUsage, type Engine, type Usage } from '@cartafol/core/engine.ts';
-import { fuse, toBytes, instructQuery, ftsQuery, INDEX_TABLES, type Passage } from '@cartafol/core/search.ts';
+import { fuse, toBytes, ftsQuery, INDEX_TABLES, type Passage } from '@cartafol/core/search.ts';
 import * as sqliteVec from 'sqlite-vec';
 import { config, type Search } from './config.ts';
 
@@ -12,7 +12,7 @@ export const evaluate = async (engine: Engine, passages: (Passage & { document: 
     sqliteVec.load(db);
     db.exec(`CREATE TABLE passage (id INTEGER PRIMARY KEY, document TEXT NOT NULL); ${INDEX_TABLES(config.models.embeddings.dimensions)}`);
     const index = await engine.embed(passages.map((p) => p.text));
-    const questions = await engine.embed(searches.map((r) => instructQuery(r.query)));
+    const questions = await engine.embed(searches.map((r) => r.query), 'query');
     const p1 = db.prepare('INSERT INTO passage (id, document) VALUES (?, ?)');
     const p2 = db.prepare('INSERT INTO words (rowid, text) VALUES (?, ?)');
     const p3 = db.prepare('INSERT INTO meaning (id, v) VALUES (?, ?)');

@@ -45,6 +45,7 @@ const visit = async (browser: Browser, papers: Awaited<ReturnType<typeof draw>>,
     await p.goto(`${address}/search?q=warranty`); await p.locator('.results li').first().waitFor(); await view('10-search');
     for (const [name, path, title] of [['11-categories', 'categories', 'Categories'], ['12-spaces', 'spaces', 'Spaces'], ['13-engine', 'engine', 'Who reads your documents?'], ['14-phones', 'phones', 'Link a phone'], ['15-telegram', 'telegram', 'Use Cartafol from Telegram'], ['16-agents', 'agents', 'Link an AI agent'], ['17-account', 'account', 'Account'], ['18-not-found', 'nowhere', 'This page does not exist']] as [string, string, Key][]) {
       await p.goto(`${address}/${path}`); await p.getByRole('heading', { name: t(title), exact: true }).first().waitFor(); await p.waitForLoadState('networkidle'); await view(name);
+      if (path === 'engine') { await p.getByLabel(t('Service'), { exact: true }).selectOption('local'); await button('Install and test').waitFor(); await view(`${name}-local`); }
     }
     await p.goto(`${address}/agents`); await p.getByLabel(t('Agent name')).fill('Claude'); await button('Create access').click(); await p.locator('.code').waitFor(); await p.getByLabel(t('Your application')).selectOption('Claude Desktop'); await view('19-agent-access');
     console.log(`✔ ${LANGUAGES[l].name}`);

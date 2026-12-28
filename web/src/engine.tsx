@@ -4,11 +4,11 @@ import { call, read, type EngineTest, type Settings } from './api.ts';
 import { Notice, Field, Icon, messageOf, useToast, usePage } from './common.tsx';
 import { locale, type Language } from '../../core/src/shared/i18n.ts';
 import { dollars, parseAmount } from '../../core/src/shared/text.ts';
-import { LanguageList, t } from './i18n.tsx';
+import { LanguageList, rich, t } from './i18n.tsx';
 
 export const Engine = () => {
   usePage(t('AI engine'));
-  const { data, error } = useQuery({ queryKey: ['settings'], queryFn: read<Settings>('/api/settings'), refetchInterval: (q) => (q.state.data && q.state.data.index.done < q.state.data.index.total ? 3000 : false) });
+  const { data, error } = useQuery({ queryKey: ['settings'], queryFn: read<Settings>('/api/settings'), refetchInterval: (q) => (q.state.data?.local_search.state === 'installing' ? 1000 : q.state.data && q.state.data.index.done < q.state.data.index.total ? 3000 : false) });
   return <div className="narrow"><h1>{t('Who reads your documents?')}</h1><p className="lead">{t('The pages, then their text, are sent to the service you choose. This is the only setting you need to get started.')}</p>
     {error && <Notice>{messageOf(error)}</Notice>}
     {!!data?.to_reenter.length && <Notice>{t('The server’s encryption key has changed: enter your keys and tokens again.')}</Notice>}
@@ -53,28 +53,43 @@ const RecordsLanguage = ({ r }: { r: Settings }) => {
     <div className="grid single"><Field label={t('Titles and descriptions in')}>{(p) => <LanguageList {...p} value={r.language} choose={(l) => void choose(l)} />}</Field></div></section>;
 };
 
+/** Measured in the Docker image, while indexing. */
+const LOCAL_MEMORY = 450, GEMMA_TERMS = 'https://ai.google.dev/gemma/terms', mb = (n: number) => Math.round(n / 1e6).toLocaleString(locale());
+
 const Search = ({ r }: { r: Settings }) => {
   const client = useQueryClient(), save = useSave(), toast = useToast(), ready = r.index.done >= r.index.total;
-  const [m, setM] = useState(r.search_model), [separate, setSeparate] = useState(!!r.search_url), [url, setUrl] = useState(r.search_url), [key, setKey] = useState('');
+  const [m, setM] = useState(r.search_model), local = r.local_search, installing = local.state === 'installing', [where, setWhere] = useState<'same' | 'other' | 'local'>(installing || r.search_url === 'local' ? 'local' : r.search_url ? 'other' : 'same'), separate = where === 'other', [url, setUrl] = useState(r.search_url === 'local' ? '' : r.search_url), [key, setKey] = useState('');
   const [busy, setBusy] = useState(false), [test, setTest] = useState<{ error: string | null; saved: boolean } | null>(null);
   const validate = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setTest(null);
     let saved = false;
     try {
-      const n = await save({ search_model: m, search_url: separate ? url : '', ...(separate && key ? { search_key: key } : {}) });
-      saved = true; setUrl(n.search_url); setKey('');
+      if (where === 'local') {
+        let n = await call<Settings>('POST', '/api/settings/local-search');
+        for (; n.local_search.state === 'installing'; n = await read<Settings>('/api/settings')()) { client.setQueryData(['settings'], n); await new Promise((f) => setTimeout(f, 700)); }
+        client.setQueryData(['settings'], n);
+        if (n.local_search.error) throw new Error(n.local_search.error);
+        // Another choice was made elsewhere during the download.
+        if (n.search_url !== 'local') { setBusy(false); return; }
+        saved = true;
+      } else { const n = await save({ search_model: m, search_url: separate ? url : '', ...(separate && key ? { search_key: key } : {}) }); saved = true; setUrl(n.search_url); }
+      setKey('');
       setTest({ ...await call<{ error: string | null }>('POST', '/api/settings/test-search'), saved }); void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (x) { setTest({ error: messageOf(x), saved }); }
     setBusy(false);
   };
+  const indexState = !r.index.total ? t('No documents to index.') : ready ? t('{n} passage indexed.|{n} passages indexed.', { n: r.index.total }) : t('Indexing: {done} passages out of {total}.', { done: r.index.done, total: r.index.total });
   const rebuild = async () => { try { client.setQueryData(['settings'], await call<Settings>('POST', '/api/settings/index')); toast({ text: t('The index is being rebuilt.') }); } catch (e) { toast({ text: messageOf(e), error: true }); } };
   return <section aria-labelledby="t-meaning"><h2 id="t-meaning">{t('Search by meaning')}</h2><p className="muted">{t('It finds a document described in words other than its own. Changing the model rebuilds the whole index.')}</p>
     <form className="stack" onSubmit={validate}><div className="grid">
-      <Field label={t('Service')} help={separate ? t('It receives the text of the documents and your searches.') : r.url}>{(p) => <select {...p} value={separate ? 'other' : 'same'} onChange={(e) => setSeparate(e.target.value === 'other')}><option value="same">{t('Same as for reading documents')}</option><option value="other">{t('Another service')}</option></select>}</Field>
+      <Field label={t('Service')} help={where === 'local' ? t('Your searches and the text of the documents stay on this server for this step.') : separate ? t('It receives the text of the documents and your searches.') : r.url}>{(p) => <select {...p} value={where} disabled={busy} onChange={(e) => { setWhere(e.target.value as typeof where); setTest(null); }}><option value="same">{t('Same as for reading documents')}</option><option value="other">{t('Another service')}</option><option value="local">{t('On this server')}</option></select>}</Field>
       {separate && <><Field label={t('Service address')}>{(p) => <input {...p} type="url" required placeholder="https://api.openai.com/v1" value={url} onChange={(e) => setUrl(e.target.value)} />}</Field>
         <Field label={t('Key')} help={r.search_key ? t('A key is saved, it ends in {end}.', { end: r.search_key }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.search_key} placeholder={r.search_key ? t('Leave empty to keep it') : t('Paste your key')} value={key} onChange={(e) => setKey(e.target.value)} />}</Field></>}
-      <Field label={t('Model')} help={!r.index.total ? t('No documents to index.') : ready ? t('{n} passage indexed.|{n} passages indexed.', { n: r.index.total }) : t('Indexing: {done} passages out of {total}.', { done: r.index.done, total: r.index.total })}>{(p) => <input {...p} required value={m} onChange={(e) => setM(e.target.value)} />}</Field>
-    </div><div className="row"><button className="button outline" disabled={busy}>{busy ? t('Testing…') : t('Save and test')}</button><button type="button" className="button plain" disabled={!r.index.total} onClick={() => void rebuild()}>{t('Rebuild the index')}</button></div>
+      {where !== 'local' && <Field label={t('Model')} help={indexState}>{(p) => <input {...p} required value={m} onChange={(e) => setM(e.target.value)} />}</Field>}
+    </div>
+    {where === 'local' && <><p>{t('The EmbeddingGemma model is downloaded once from Hugging Face ({size} MB). It then runs on the processor of this server, with about {memory} MB of memory, and finds a little less well than the default online model.', { size: mb(local.total), memory: LOCAL_MEMORY })} {local.state !== 'ready' && rich(t('By installing it, you accept the <a>Gemma terms of use</a>.'), { a: (x) => <a href={GEMMA_TERMS} target="_blank" rel="noreferrer">{x}</a> })}</p>
+      {installing ? <div className="stack tight"><progress max={local.total} value={local.done} aria-labelledby="t-download" /><span id="t-download" className="muted">{t('Downloading: {done} of {total} MB.', { done: mb(local.done), total: mb(local.total) })}</span></div> : r.search_url === 'local' && <p className="muted">{indexState}</p>}</>}
+    <div className="row"><button className="button outline" disabled={busy || installing}>{busy && !installing ? t('Testing…') : where === 'local' && local.state !== 'ready' ? t('Install and test') : t('Save and test')}</button><button type="button" className="button plain" disabled={!r.index.total} onClick={() => void rebuild()}>{t('Rebuild the index')}</button></div>
     {test && (test.error === null ? <Notice tone="good">{t('Settings saved, search by meaning works.')}</Notice> : <Notice>{test.saved ? t('Settings saved, but the test fails. {error}', { error: test.error }) : test.error}</Notice>)}</form></section>;
 };
 

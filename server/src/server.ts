@@ -13,6 +13,7 @@ import type { Config } from './config.ts';
 import { translateStart } from './default-categories.ts';
 import { now } from './documents.ts';
 import { toText, inLanguage, systemLanguage, t, type Key } from './i18n.ts';
+import { createLocalSearch, type LocalModel, type LocalSearch } from './local-search.ts';
 import { createOperations } from './operations.ts';
 import { createSettings, type SettingsStore } from './settings.ts';
 import { createSessions } from './sessions.ts';
@@ -33,15 +34,17 @@ const configuredEngine = (settings: SettingsStore, b: Database, pauseMs?: number
     const c = settings.read();
     return createOpenRouter({
       url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY, model: c.MODEL, textModel: c.TEXT_MODEL, reasoning: c.REASONING,
-      embeddings: { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS, service: c.SEARCH_URL ? { url: c.SEARCH_URL, key: c.SEARCH_API_KEY } : undefined }, ...(pauseMs === undefined ? {} : { pauseMs }),
+      embeddings: { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS, service: c.SEARCH_URL && c.SEARCH_URL !== 'local' ? { url: c.SEARCH_URL, key: c.SEARCH_API_KEY } : undefined }, ...(pauseMs === undefined ? {} : { pauseMs }),
       before: () => { const { MONTHLY_BUDGET: max } = settings.read(); if (monthlySpending(b) >= max) throw new BudgetReached({ m: 'Monthly limit of ${max} reached. You can change it in Cartafol, on the AI engine page.' satisfies Key, p: { max } }); },
       after: (a) => { b.run('INSERT INTO api_call (called_at, route, model, cost, input_tokens, output_tokens, ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', now(), a.route, a.model, a.usage.cost, a.usage.input, a.usage.output, a.usage.ms, a.error); },
     });
   };
-  return { ask: (d) => current().ask(d), embed: (t) => current().embed(t) };
+  return { ask: (d) => current().ask(d), embed: (t, use) => current().embed(t, use) };
 };
 
-export const createServer = async (config: Config, o: { engine?: Engine; logger?: boolean | Logger; onLink?: (link: string) => void; delayMs?: number; pauseMs?: number } = {}) => {
+export type LocalChoice = { state: LocalSearch['state']; /** Downloads the model if needed, then uses it. */ choose: () => void; /** Stops using it, and deletes it. */ leave: () => Promise<void> };
+
+export const createServer = async (config: Config, o: { engine?: Engine; logger?: boolean | Logger; onLink?: (link: string) => void; delayMs?: number; pauseMs?: number; localSearch?: { model: LocalModel; worker: string } } = {}) => {
   const b = openDatabase(config.CARTAFOL_DATA);
   const settings = createSettings(b, config);
   // French used to be the default language of the records: a database from that time keeps it.
@@ -51,14 +54,27 @@ export const createServer = async (config: Config, o: { engine?: Engine; logger?
   const logger: Logger = typeof o.logger === 'object' ? o.logger : o.logger ? { info: write(console.log), warn: write(console.warn) } : { info() {}, warn() {} };
   if (config.CARTAFOL_LANGUAGE) translateStart(b, settings.read().CARTAFOL_LANGUAGE!);
   if (settings.unreadable().length) logger.warn({ settings: settings.unreadable() }, 'secrets cannot be read, the key has changed: enter them again in the web interface');
-  const syncIndex = (force = false) => { const c = settings.read(); b.matchIndex({ id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, force); };
+  const local = createLocalSearch(config.CARTAFOL_DATA, { source: config.HF_ENDPOINT, ...o.localSearch });
+  const syncIndex = (force = false) => { const c = settings.read(); b.matchIndex(c.SEARCH_URL === 'local' ? { id: local.model.id, dimensions: local.model.dimensions } : { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, force); };
   syncIndex();
   const { token, file } = readToken(config);
   const store = createFileStore(config.CARTAFOL_DATA);
-  const engine = o.engine ?? configuredEngine(settings, b, o.pauseMs);
+  const remote = o.engine ?? configuredEngine(settings, b, o.pauseMs);
+  const engine: Engine = { ask: (d) => remote.ask(d), embed: (texts, use) => (settings.read().SEARCH_URL === 'local' ? local : remote).embed(texts, use) };
   const recordsLanguage = () => settings.read().CARTAFOL_LANGUAGE ?? 'en';
   const queue = createQueue(b, store, engine, logger, { recordsLanguage, ...(o.delayMs === undefined ? {} : { delayMs: o.delayMs }) });
   const ops = createOperations(b, store, queue);
+
+  /** The previous service keeps answering during the download, and the index is only rebuilt once the model is there. */
+  let wantLocal = false;
+  const localSearch: LocalChoice = {
+    state: local.state,
+    choose() {
+      wantLocal = true;
+      local.install().then(() => { if (!wantLocal || closed) return; settings.update({ SEARCH_URL: 'local', SEARCH_API_KEY: null }); syncIndex(); queue.resume(); }, (e: Error) => { if (wantLocal && !closed) logger.warn({ reason: e.message }, 'search model not downloaded'); });
+    },
+    async leave() { wantLocal = false; await local.remove(); },
+  };
 
   let telegram: Telegram | null = null, closed = false;
   const openTelegram = () => {
@@ -75,9 +91,9 @@ export const createServer = async (config: Config, o: { engine?: Engine; logger?
   let switching = Promise.resolve();
   const changeTelegram = () => (switching = switching.then(async () => { await telegram?.stop(); openTelegram(); }));
 
-  const app = await createApi({ b, store, engine, queue, ops, settings, sessions: createSessions(b), devices: createDevices(b), agents: createAgents(b), port: config.PORT, telegram: () => telegram, changeTelegram, syncIndex, token, logger: o.logger === true });
+  const app = await createApi({ b, store, engine, queue, ops, settings, sessions: createSessions(b), devices: createDevices(b), agents: createAgents(b), port: config.PORT, telegram: () => telegram, changeTelegram, syncIndex, localSearch, token, logger: o.logger === true });
   queue.start();
   await tidyInbox(store);
   openTelegram();
-  return { app, db: b, token, tokenFile: file, settings, async close() { closed = true; queue.stop(); await switching; await telegram?.stop(); await app.close(); b.close(); } };
+  return { app, db: b, token, tokenFile: file, settings, async close() { closed = true; queue.stop(); await switching; await telegram?.stop(); await local.stop(); await app.close(); b.close(); } };
 };

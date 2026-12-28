@@ -2,9 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { classify, extract } from '@cartafol/core/harness.ts';
 import { EngineUnavailable, InvalidReply, type Engine } from '@cartafol/core/engine.ts';
-import { instructQuery } from '@cartafol/core/search.ts';
 import { chooseFor, type Summary } from '@cartafol/core/sorting.ts';
-import { CODES, errorMessage } from '@cartafol/core/shared/i18n.ts';
+import { CODES, errorMessage, TranslatableError } from '@cartafol/core/shared/i18n.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Spaces, IdParams, validate } from './api.ts';
@@ -15,16 +14,17 @@ import { toText, t } from './i18n.ts';
 import { draw } from './link.ts';
 import { Refusal, type Operations } from './operations.ts';
 import { searchByMeaning } from './search.ts';
+import type { LocalChoice } from './server.ts';
 import type { SettingsStore } from './settings.ts';
 import type { Queue } from './tasks.ts';
 import type { Telegram } from './telegram.ts';
 
-export type Services = { b: Database; engine: Engine; queue: Queue; ops: Operations; settings: SettingsStore; telegram: () => Telegram | null; changeTelegram: () => Promise<void>; syncIndex: (force?: boolean) => void };
+export type Services = { b: Database; engine: Engine; queue: Queue; ops: Operations; settings: SettingsStore; telegram: () => Telegram | null; changeTelegram: () => Promise<void>; syncIndex: (force?: boolean) => void; localSearch: LocalChoice };
 export const monthlySpending = (b: Database) => b.one<{ s: number }>('SELECT coalesce(sum(cost), 0) s FROM api_call WHERE called_at >= ?', new Date().toISOString().slice(0, 7))!.s;
 
 const BOT_TOKEN = /^\d+:[\w-]{30,}$/;
 
-export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, settings, telegram, changeTelegram, syncIndex }: Services) => {
+export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, settings, telegram, changeTelegram, syncIndex, localSearch }: Services) => {
   // --- Categories
   const Category = z.strictObject({ name: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
   const categories = (within: string | null = null) => listCategories(b, within);
@@ -43,7 +43,7 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
   /** Documents already filed elsewhere that would fit better in the described category. Nothing is moved. */
   app.post('/api/categories/candidates', async (req) => {
     const d = validate(Category, req.body);
-    const ids = await searchByMeaning(b, engine, instructQuery(`${d.name}: ${d.description}`), 20);
+    const ids = await searchByMeaning(b, engine, `${d.name}: ${d.description}`, 20);
     const summaries = ids.map((id) => { const { title, description, sender, category } = ops.document(id); return { id, title, description, sender, category } satisfies Summary; });
     const chosen = await chooseFor(engine, d, summaries);
     return chosen.map((id) => { const { title, sender, category, first_page } = ops.document(id); return { id, title, sender, category, first_page }; });
@@ -83,8 +83,8 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
 
   // --- AI engine
   const view = () => {
-    const c = settings.read(), i = b.one<{ total: number; done: number }>('SELECT count(*) total, coalesce(sum(indexed), 0) done FROM passage')!;
-    return { language: c.CARTAFOL_LANGUAGE ?? 'en' as const, url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, model: c.MODEL, text_model: c.TEXT_MODEL, reasoning: c.REASONING, search_model: c.SEARCH_MODEL, search_url: c.SEARCH_URL ?? '', search_key: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, limit: c.MONTHLY_BUDGET, spent: monthlySpending(b), index: i, to_reenter: settings.unreadable() };
+    const c = settings.read(), i = b.one<{ total: number; done: number }>('SELECT count(*) total, coalesce(sum(indexed), 0) done FROM passage')!, l = localSearch.state();
+    return { language: c.CARTAFOL_LANGUAGE ?? 'en' as const, url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, model: c.MODEL, text_model: c.TEXT_MODEL, reasoning: c.REASONING, search_model: c.SEARCH_MODEL, search_url: c.SEARCH_URL ?? '', search_key: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, limit: c.MONTHLY_BUDGET, spent: monthlySpending(b), index: i, local_search: { ...l, error: l.error && toText(new TranslatableError(l.error)) }, to_reenter: settings.unreadable() };
   };
   app.get('/api/settings', async () => view());
   app.patch('/api/settings', async (req) => {
@@ -99,13 +99,17 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
     if (p.url !== undefined && p.url !== settings.read().OPENROUTER_URL && !p.key && settings.read().OPENROUTER_API_KEY) throw new Refusal(400, 'Also enter the key for this new service.');
     if (p.search_url && p.search_url !== settings.read().SEARCH_URL && !p.search_key) throw new Refusal(400, 'Also enter the key for this new service.');
     settings.update({ CARTAFOL_LANGUAGE: p.language, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.key, MODEL: p.model, TEXT_MODEL: p.text_model, REASONING: p.reasoning, SEARCH_MODEL: p.search_model, SEARCH_URL: p.search_url, SEARCH_API_KEY: p.search_url === '' ? null : p.search_key, MONTHLY_BUDGET: p.limit });
-    if (p.language) translateStart(b, p.language);
+    // Before any wait: the index and the service that fills it change together.
     syncIndex();
+    if (p.search_url !== undefined) await localSearch.leave();
+    if (p.language) translateStart(b, p.language);
     queue.resume();
     return view();
   });
   app.post('/api/settings/index', async () => { syncIndex(true); queue.resume(); return view(); });
-  const testSearch = () => engine.embed(['test']).then(() => null, (e: Error) => toText(e));
+  /** Answers at once: the download is followed in `local_search`, and the change applies when it ends. */
+  app.post('/api/settings/local-search', async () => { localSearch.choose(); await Promise.resolve(); return view(); });
+  const testSearch = () => engine.embed(['test'], 'query').then(() => null, (e: Error) => toText(e));
   app.post('/api/settings/test-search', async () => ({ error: await testSearch() }));
   /** Reads the sample invoice with the saved settings, without keeping anything. */
   app.post('/api/settings/test', async () => {

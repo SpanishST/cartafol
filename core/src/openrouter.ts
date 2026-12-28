@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import { addUsage, EngineUnavailable, InvalidReply, NO_USAGE, type EngineRequest, type Engine, type Usage } from './engine.ts';
 import { msg } from './messages.ts';
+import { instructQuery } from './search.ts';
 import { TranslatableError, type Message } from './shared/i18n.ts';
 
 export type Reasoning = 'none' | 'low' | 'medium' | 'high';
@@ -112,14 +113,14 @@ export const createOpenRouter = (o: Options): Engine => {
       }
     },
 
-    async embed(texts) {
+    async embed(texts, use) {
       const { id, dimensions, service } = o.embeddings;
       // "provider" is specific to OpenRouter: other services, such as OpenAI, refuse an unknown parameter.
       const privacy = !service || isOpenRouter(service.url) ? { provider: PRIVATE } : {};
       const vectors: Float32Array[] = [];
       let total = NO_USAGE;
       for (let i = 0; i < texts.length; i += 32) {
-        const batch = texts.slice(i, i + 32);
+        const batch = texts.slice(i, i + 32).map((x) => (use === 'query' ? instructQuery(x) : x));
         const { r, usage } = await call('/embeddings', id, { input: batch, dimensions, encoding_format: 'float', ...privacy }, service);
         total = addUsage(total, usage);
         const data = [...(r.data ?? [])].sort((a, b) => a.index - b.index);

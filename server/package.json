@@ -6,9 +6,11 @@
     "@cartafol/core": "*",
     "@fastify/multipart": "^10.1.10",
     "@fastify/static": "^11.0.0",
+    "@huggingface/tokenizers": "^0.3.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "fastify": "^5.12.10",
     "grammy": "^1.48.1",
+    "onnxruntime-node": "^1.31.1",
     "qrcode": "^1.5.4",
     "sqlite-vec": "0.1.9",
     "zod": "^4.6.7"

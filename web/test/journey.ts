@@ -9,6 +9,7 @@ import { pdfFromImages } from '@cartafol/core/pdf.ts';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { chromium, type Page } from 'playwright-core';
 import { fakeTelegram, TOKEN } from '../../server/test/fake-telegram.ts';
+import { fakeModelSite } from '../../server/test/fake-model.ts';
 import { start, tempDir, until } from '../../server/test/helpers.ts';
 import { createInspector } from './inspect.ts';
 import { draw, fakeModel } from './papers.ts';
@@ -16,7 +17,8 @@ import { draw, fakeModel } from './papers.ts';
 const screenshots = process.env.SCREENSHOTS;
 if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
 const dir = tempDir(), model = fakeModel(), tg = await fakeTelegram();
-const s = await start(dir, model, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
+const hub = await fakeModelSite();
+const s = await start(dir, model, 8, { ...hub.env, TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' }, undefined, hub.localSearch);
 const address = await s.app.listen({ host: '127.0.0.1', port: 0 });
 const browser = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'en-GB' });
@@ -296,6 +298,16 @@ try {
     await by_meaning.getByText('search by meaning works').waitFor();
     await by_meaning.getByText('ends in 5678').waitFor();
     await inspect('engine-search');
+    let release = () => {}; hub.site.hold = new Promise<void>((f) => { release = f; });
+    await by_meaning.getByLabel('Service', { exact: true }).selectOption('local');
+    await by_meaning.getByText('Gemma terms of use').waitFor(); await inspect('engine-local');
+    await by_meaning.getByRole('button', { name: 'Install and test' }).click();
+    await by_meaning.getByText(/^Downloading/).waitFor(); await inspect('engine-local-download');
+    await p.reload(); await by_meaning.getByText(/^Downloading/).waitFor();
+    release(); await by_meaning.getByText(/passages? indexed|No documents to index/).waitFor();
+    await by_meaning.getByRole('button', { name: 'Save and test' }).click();
+    await by_meaning.getByText('search by meaning works').waitFor(); await inspect('engine-local-ready');
+    assert.equal((await s.api('GET', '/api/settings')).body.search_url, 'local');
     await by_meaning.getByLabel('Service', { exact: true }).selectOption('same');
     await by_meaning.getByRole('button', { name: 'Save and test' }).click();
     await by_meaning.getByText('search by meaning works').waitFor();
@@ -432,6 +444,6 @@ try {
     await p.getByRole('heading', { name: 'Please sign in' }).waitFor();
   });
 } catch (e) { console.error(e); process.exitCode = 1; } finally {
-  await browser.close(); await s.close(); tg.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await browser.close(); await s.close(); tg.close(); hub.close(); fs.rmSync(dir, { recursive: true, force: true });
 }
 for (const [title, list] of [['Errors in the console', alerts], ['Defects', defects]] as const) if (list.length) { process.exitCode = 1; console.log(`\n${title}:\n${[...new Set(list)].join('\n')}`); }
