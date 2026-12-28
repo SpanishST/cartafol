@@ -2,7 +2,7 @@
 
 # Android app
 
-1. [Build the APK](development.md#building-the-apk), copy it to the phone and open it. Android asks you to allow installation from this source.
+1. On the phone, download the APK from the [latest release](https://github.com/SpanishST/cartafol/releases/latest) and open it. You can also [build it](development.md#building-the-apk). Android asks you to allow installation from this source.
 2. In Cartafol, on the “Phones” page, check the server address, then show the code.
 3. Scan the code with the app. It works once, for ten minutes.
 

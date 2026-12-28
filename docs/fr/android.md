@@ -2,7 +2,7 @@
 
 # App Android
 
-1. [Compiler l'APK](development.md#compiler-lapk), le copier sur le téléphone et l’ouvrir. Android demande d'autoriser l'installation depuis cette source.
+1. Sur le téléphone, télécharger l'APK de la [dernière version](https://github.com/SpanishST/cartafol/releases/latest) et l'ouvrir. On peut aussi [le compiler](development.md#compiler-lapk). Android demande d'autoriser l'installation depuis cette source.
 2. Dans Cartafol, page « Téléphones », vérifier l'adresse du serveur puis afficher le code.
 3. Viser le code avec l'app. Il sert une seule fois, pendant dix minutes.
 

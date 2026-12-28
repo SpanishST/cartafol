@@ -10,7 +10,7 @@ Une seule commande, rien à préparer :
 docker run -d --name cartafol -p 8080:8080 -v cartafol_data:/data --restart unless-stopped spanishst/cartafol:beta
 ```
 
-Ouvrir ensuite http://adresse-du-serveur:8080 et suivre les [premiers pas](#premiers-pas). L'image est sur Docker Hub : [`spanishst/cartafol`](https://hub.docker.com/r/spanishst/cartafol). Elle est faite pour les machines Intel et AMD 64 bits (`linux/amd64`).
+Ouvrir ensuite http://adresse-du-serveur:8080 et suivre les [premiers pas](#premiers-pas). L'image est sur Docker Hub : [`spanishst/cartafol`](https://hub.docker.com/r/spanishst/cartafol). Elle tourne sur les machines Intel et AMD 64 bits (`linux/amd64`) et ARM 64 bits (`linux/arm64`), comme un Raspberry Pi avec un système 64 bits.
 
 Ou avec Docker Compose : mettre ceci dans un fichier `compose.yaml`, puis lancer `docker compose up -d`.
 

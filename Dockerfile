@@ -1,5 +1,5 @@
-# The interface is built separately: its tools do not end up in the final image.
-FROM node:24-slim AS web
+# The interface is built separately: its tools do not end up in the final image. It is the same for every processor, so it is built once, on the machine that builds.
+FROM --platform=$BUILDPLATFORM node:24-slim AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY core/package.json core/

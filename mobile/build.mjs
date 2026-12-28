@@ -27,7 +27,8 @@ const password = readFileSync(secret, 'utf8').trim();
 launch(process.execPath, [path.join(here, 'node_modules/expo/bin/cli'), 'prebuild', '--platform', 'android', '--no-install'], { env: { ...process.env, CI: '1' } });
 const android = path.join(here, 'android'), g = (n) => `ORG_GRADLE_PROJECT_android.injected.signing.${n}`;
 const env = { ...process.env, NODE_ENV: 'production', [g('store.file')]: keystore, [g('store.password')]: password, [g('key.alias')]: 'cartafol', [g('key.password')]: password };
-launch(win ? 'cmd.exe' : './gradlew', [...(win ? ['/c', '.\\gradlew.bat'] : []), 'assembleRelease', '--build-cache', `-PreactNativeArchitectures=arm64-v8a${emulator ? ',x86_64' : ''}`, '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g', '--console=plain', '--no-daemon'], { cwd: android, env });
+// Without reactNativeDevServerIp, React Native writes the local address of this computer in the APK.
+launch(win ? 'cmd.exe' : './gradlew', [...(win ? ['/c', '.\\gradlew.bat'] : []), 'assembleRelease', '--build-cache', '-PreactNativeDevServerIp=127.0.0.1', `-PreactNativeArchitectures=arm64-v8a${emulator ? ',x86_64' : ''}`, '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g', '--console=plain', '--no-daemon'], { cwd: android, env });
 const { version } = JSON.parse(readFileSync(path.join(here, 'app.json'), 'utf8')).expo, output = path.join(here, `cartafol-${version}${emulator ? '-emulator' : ''}.apk`);
 copyFileSync(path.join(android, 'app/build/outputs/apk/release/app-release.apk'), output);
 console.log(`APK ready: ${output}`);
