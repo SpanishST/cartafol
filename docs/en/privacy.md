@@ -9,7 +9,7 @@ Pages, the text read and searches are sent to the AI service you choose. Two goo
 - **A local model:** nothing is sent to an AI provider. See [AI engine](ai-engine.md#a-model-on-your-own-machine).
 - **A service such as OpenRouter, with strict ZDR (zero data retention):** in your workspace, set the default [guardrail](https://openrouter.ai/workspaces/default/guardrails) to enforce ZDR for all model groups and choose “ZDR only”, so that no safety retention is allowed either. The rule then applies to every request, whatever the application.
 
-With OpenRouter, Cartafol already asks for this on each request: it only accepts providers that declare they retain no data (`zdr`) and collect none (`data_collection: deny`). These are commitments from the providers, not a technical guarantee: for your most sensitive papers, use a local model.
+Cartafol does not filter the providers: this setting is yours to make. Zero retention is a commitment from the providers, not a technical guarantee: for your most sensitive papers, use a local model.
 
 ## Telegram
 

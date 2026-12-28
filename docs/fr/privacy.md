@@ -9,7 +9,7 @@ Les pages, le texte lu et les recherches sont envoyés au service d'IA que vous 
 - **Un modèle local :** rien n'est envoyé à un fournisseur d'IA. Voir [Moteur IA](ai-engine.md#un-modèle-sur-votre-machine).
 - **Un service comme OpenRouter, en ZDR strict (zero data retention, aucune conservation des données) :** dans votre workspace, régler le [guardrail](https://openrouter.ai/workspaces/default/guardrails) par défaut pour imposer le ZDR à tous les groupes de modèles, et choisir « ZDR only » pour refuser aussi la conservation à des fins de sécurité. La règle vaut alors pour toutes les demandes, quelle que soit l'application.
 
-Avec OpenRouter, Cartafol le demande déjà à chaque envoi : il n'accepte que les fournisseurs déclarés sans conservation des données (`zdr`) et sans collecte (`data_collection: deny`). Ce sont des engagements des fournisseurs, pas une garantie technique : pour les papiers les plus sensibles, préférer un modèle local.
+Cartafol ne filtre pas les fournisseurs : c'est à vous de faire ce réglage. Ne pas conserver les données est un engagement des fournisseurs, pas une garantie technique : pour les papiers les plus sensibles, préférer un modèle local.
 
 ## Telegram
 

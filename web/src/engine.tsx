@@ -29,7 +29,7 @@ const Key = ({ r }: { r: Settings }) => {
     try { const n = await save({ url, model, text_model: text, reasoning, ...(key ? { key } : {}) }); setUrl(n.url); setKey(''); setTest(await call<EngineTest>('POST', '/api/settings/test')); void client.invalidateQueries({ queryKey: ['settings'] }); } catch (x) { setError(messageOf(x)); }
     setBusy(false);
   };
-  return <form className="card stack" onSubmit={validate}><h2>{t('API key')}</h2><p className="muted">{t('OpenRouter, or a service compatible with the OpenAI API. For these requests, OpenRouter only accepts providers that declare they keep no data.')}</p>
+  return <form className="card stack" onSubmit={validate}><h2>{t('API key')}</h2><p className="muted">{t('OpenRouter, or a service compatible with the OpenAI API. What it keeps of your documents depends on that service and on the settings of your account there.')}</p>
     <div className="grid">
       <Field label={t('Service address')}>{(p) => <input {...p} type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label={t('Key')} help={r.key ? t('A key is saved, it ends in {end}.', { end: r.key }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.key} placeholder={r.key ? t('Leave empty to keep it') : t('Paste your key')} value={key} onChange={(e) => setKey(e.target.value)} />}</Field>

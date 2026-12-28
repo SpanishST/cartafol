@@ -200,7 +200,7 @@ test('settings: search can go through another service, with its own key', async 
   let v = (await api('GET', '/api/settings')).body;
   assert.deepEqual([v.search_url, v.search_key], ['', null]);
   assert.equal(await probe(), null);
-  assert.deepEqual([reading.received.at(-1)!.url, reading.received.at(-1)!.body.provider.zdr, searchService.received.length], ['/embeddings', true, 0]);
+  assert.deepEqual([reading.received.at(-1)!.url, reading.received.at(-1)!.body.provider, searchService.received.length], ['/embeddings', undefined, 0]);
 
   assert.equal((await api('PATCH', '/api/settings', { search_url: searchService.url })).code, 400, 'the reading key is not used elsewhere');
   assert.equal((await api('PATCH', '/api/settings', { search_url: 'file:///etc', search_key: 'x' })).code, 400);

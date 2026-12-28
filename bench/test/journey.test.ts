@@ -85,12 +85,12 @@ test('full journey', async (t) => {
     assert.ok(requested.length <= 12, `${requested.length} calls`);
     cost = 0.001;
   });
-  await t.test('read: privacy, second tries, then resume without paying again', async () => {
+  await t.test('read: second tries, then resume without paying again', async () => {
     requested = []; outage = 2;
     const r = await bench('read');
     assert.equal(r.code, 0, r.output);
     assert.doesNotMatch(r.output, /FAILED/);
-    assert.ok(requested.every((d) => d.provider.zdr === true && d.provider.data_collection === 'deny'));
+    assert.ok(requested.every((d) => !('zdr' in (d.provider ?? {})) && !('data_collection' in (d.provider ?? {}))), 'which providers are allowed is set in the OpenRouter account');
     const chat = requested.find((d) => d.route === '/chat/completions');
     assert.equal(chat.provider.require_parameters, true);
     assert.doesNotMatch(JSON.stringify(chat.response_format), /minimum|maximum|\$schema/);

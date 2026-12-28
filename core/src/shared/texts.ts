@@ -460,7 +460,7 @@ export const TEXTS = [
   'The pages, then their text, are sent to the service you choose. This is the only setting you need to get started.',
   'The server’s encryption key has changed: enter your keys and tokens again.',
   'API key',
-  'OpenRouter, or a service compatible with the OpenAI API. For these requests, OpenRouter only accepts providers that declare they keep no data.',
+  'OpenRouter, or a service compatible with the OpenAI API. What it keeps of your documents depends on that service and on the settings of your account there.',
   'Service address',
   'Key',
   'A key is saved, it ends in {end}.',

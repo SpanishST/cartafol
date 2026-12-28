@@ -98,7 +98,7 @@ The price of this simplicity: by default your pages are sent to an online model,
 
 Cartafol runs on your server and keeps your documents there. To be read, the pages are sent to the AI service you choose:
 
-- **With OpenRouter,** Cartafol only accepts providers that declare they keep no data. It is their commitment, not a technical guarantee.
+- **With an online service** such as OpenRouter, what is kept depends on the service and on your account. Cartafol blocks nothing: on OpenRouter, set your [guardrails](https://openrouter.ai/workspaces/default/guardrails) to accept only providers that keep no data.
 - **With a local model,** nothing is sent to an AI provider.
 - **Search by meaning** can be computed on your server, whatever the model that reads.
 

@@ -477,7 +477,7 @@ export default {
     'The pages, then their text, are sent to the service you choose. This is the only setting you need to get started.': 'Las páginas, y después su texto, se envían al servicio elegido. Es el único ajuste necesario para empezar.',
     'The server’s encryption key has changed: enter your keys and tokens again.': 'La clave de cifrado del servidor ha cambiado: vuelve a escribir tus claves y tokens.',
     'API key': 'Clave API',
-    'OpenRouter, or a service compatible with the OpenAI API. For these requests, OpenRouter only accepts providers that declare they keep no data.': 'OpenRouter, o un servicio compatible con la API de OpenAI. Para estas peticiones, OpenRouter solo acepta proveedores que declaran no conservar los datos.',
+    'OpenRouter, or a service compatible with the OpenAI API. What it keeps of your documents depends on that service and on the settings of your account there.': 'OpenRouter, o un servicio compatible con la API de OpenAI. Lo que conserva de tus documentos depende de ese servicio y de los ajustes de tu cuenta en él.',
     'Service address': 'Dirección del servicio',
     'Key': 'Clave',
     'A key is saved, it ends in {end}.': 'Hay una clave guardada, termina en {end}.',

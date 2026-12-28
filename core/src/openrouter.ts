@@ -42,9 +42,6 @@ const RETRY = new Set([408, 429, 500, 502, 503, 504, 529]);
 /** Account, key, credit or setting to fix: the document is not to blame. */
 const WAIT = new Set([401, 402, 403, 404]);
 
-// Only providers that declare they keep no data.
-const PRIVATE = { zdr: true, data_collection: 'deny' };
-const isOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(new URL(url).hostname);
 
 export const createOpenRouter = (o: Options): Engine => {
   const pauseMs = o.pauseMs ?? 2000;
@@ -106,7 +103,7 @@ export const createOpenRouter = (o: Options): Engine => {
           reasoning: { effort: o.reasoning },
           response_format: { type: 'json_schema', json_schema: { name: name, strict: true, schema: json } },
           // Without require_parameters, a provider can silently ignore the schema.
-          provider: { ...PRIVATE, require_parameters: true },
+          provider: { require_parameters: true },
         });
         total = addUsage(total, usage);
         const choice = r.choices?.[0];
@@ -128,13 +125,11 @@ export const createOpenRouter = (o: Options): Engine => {
 
     async embed(texts, use) {
       const { id, dimensions, service } = o.embeddings;
-      // "provider" is specific to OpenRouter: other services, such as OpenAI, refuse an unknown parameter.
-      const privacy = !service || isOpenRouter(service.url) ? { provider: PRIVATE } : {};
       const vectors: Float32Array[] = [];
       let total = NO_USAGE;
       for (let i = 0; i < texts.length; i += 32) {
         const batch = texts.slice(i, i + 32).map((x) => (use === 'query' ? instructQuery(x) : x));
-        const { r, usage } = await call(use ?? 'document', '/embeddings', id, { input: batch, dimensions, encoding_format: 'float', ...privacy }, service);
+        const { r, usage } = await call(use ?? 'document', '/embeddings', id, { input: batch, dimensions, encoding_format: 'float' }, service);
         total = addUsage(total, usage);
         const data = [...(r.data ?? [])].sort((a, b) => a.index - b.index);
         if (data.length !== batch.length) throw new TranslatableError(msg('Embeddings: {n} vectors received for {total} texts.', { n: data.length, total: batch.length }));
