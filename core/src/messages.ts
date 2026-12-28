@@ -1,4 +1,4 @@
-import type { Cle, Message, Parametres } from './shared/i18n.ts';
+import type { Key, Message, Params } from './shared/i18n.ts';
 
-/** Un message de ce dossier, dont la traduction est vérifiée par les types. */
-export const msg = (m: Cle, p?: Parametres): Message => ({ m, ...(p ? { p } : {}) });
+/** A message from this folder, whose translation is checked by the types. */
+export const msg = (m: Key, p?: Params): Message => ({ m, ...(p ? { p } : {}) });

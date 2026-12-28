@@ -3,8 +3,8 @@ const path = require('node:path');
 const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
 
 /**
- * Un serveur à la maison est souvent en HTTP simple, ou en HTTPS avec un certificat fait soi-même.
- * Android refuse les deux par défaut : on accepte le HTTP, et les certificats que l'utilisateur a installés sur son téléphone.
+ * A home server often uses plain HTTP, or HTTPS with a self-signed certificate.
+ * Android refuses both by default: accept HTTP, and the certificates the user has installed on the phone.
  */
 const XML = `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>

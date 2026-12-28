@@ -3,62 +3,62 @@ import * as Device from 'expo-device';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
-import { lireAdresse, lireCode } from '../logic/link.ts';
+import { parseAddress, parseCode } from '../logic/link.ts';
 import { t } from '../logic/i18n.ts';
-import { useLangue } from '../native/language.ts';
-import { demander, Erreur, messageDe, toutOublier } from '../native/api.ts';
-import { lancer } from '../native/uploads.ts';
-import { liaison, useLiaison } from '../native/link.ts';
-import { Bouton, C, ChoixLangue, Ecran, Info, Logo, P, Saisie, Texte, Titre } from '../ui.tsx';
+import { useLanguage } from '../native/language.ts';
+import { ask, ApiError, messageOf, forgetAll } from '../native/api.ts';
+import { launch } from '../native/uploads.ts';
+import { serverLink, useServerLink } from '../native/link.ts';
+import { Button, C, LanguageChoice, Screen, Info, Logo, FONTS, TextField, Txt, Heading } from '../ui.tsx';
 
-const nom = () => [Device.manufacturer, Device.modelName].filter(Boolean).join(' ').slice(0, 60) || t('Téléphone');
+const name = () => [Device.manufacturer, Device.modelName].filter(Boolean).join(' ').slice(0, 60) || t('Phone');
 
-/** Un nouveau lien peut arriver alors que cet écran est déjà affiché : chaque code repart d'un écran neuf. */
-export default function EcranRelier() { useLangue(); const p = useLocalSearchParams<{ serveur?: string; code?: string }>(); return <Relier key={p.code ?? ''} p={p} />; }
+/** A new link can arrive while this screen is already shown: each code starts from a fresh screen. */
+export default function LinkScreen() { useLanguage(); const p = useLocalSearchParams<{ server?: string; code?: string }>(); return <Pair key={p.code ?? ''} p={p} />; }
 
-const Relier = ({ p }: { p: { serveur?: string; code?: string } }) => {
-  const r = useRouter(), actuelle = useLiaison();
-  // Lien ouvert depuis une autre app : montrer le serveur avant de lui confier quoi que ce soit.
-  const [propose, setPropose] = useState(() => (p.serveur && p.code ? lireCode(`cartafol://link?serveur=${encodeURIComponent(p.serveur)}&code=${encodeURIComponent(p.code)}`) : null));
-  const [droit, demanderDroit] = useCameraPermissions(), [saisie, setSaisie] = useState(''), [mdp, setMdp] = useState(''), [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState(false), pris = useRef(false), ignore = useRef({ code: '', jusqua: 0 });
+const Pair = ({ p }: { p: { server?: string; code?: string } }) => {
+  const r = useRouter(), current = useServerLink();
+  // Link opened from another app: show the server before trusting it with anything.
+  const [suggested, setSuggested] = useState(() => (p.server && p.code ? parseCode(`cartafol://link?server=${encodeURIComponent(p.server)}&code=${encodeURIComponent(p.code)}`) : null));
+  const [permission, askPermission] = useCameraPermissions(), [input, setInput] = useState(''), [password, setPassword] = useState(''), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), taken = useRef(false), ignore = useRef({ code: '', until: 0 });
 
-  const relier = async (serveur: string, preuve: { code: string } | { motdepasse: string }) => {
-    if (pris.current) return;
-    pris.current = true; setOccupe(true); setErreur(null);
+  const pair = async (server: string, credentials: { code: string } | { password: string }) => {
+    if (taken.current) return;
+    taken.current = true; setBusy(true); setError(null);
     try {
-      const x = await demander('POST', `${serveur}/api/appareils`, { ...preuve, nom: nom() }, 15_000);
-      if (x.code !== 201 || !x.corps?.jeton) throw new Erreur(x.code, x.corps?.erreur ?? t('Cette adresse ne répond pas comme un serveur Cartafol.'));
-      if (actuelle && actuelle.serveur !== serveur) toutOublier();
-      liaison.poser({ serveur, jeton: x.corps.jeton, id: x.corps.id });
-      lancer();
+      const x = await ask('POST', `${server}/api/devices`, { ...credentials, name: name() }, 15_000);
+      if (x.code !== 201 || !x.body?.token) throw new ApiError(x.code, x.body?.error ?? t('This address does not answer like a Cartafol server.'));
+      if (current && current.server !== server) forgetAll();
+      serverLink.set({ server, token: x.body.token, id: x.body.id });
+      launch();
       r.replace('/');
-    } catch (e) { setErreur(e instanceof Erreur && e.code === 0 ? t('Le serveur {serveur} ne répond pas. Ce téléphone est-il sur le même réseau ?', { serveur }) : messageDe(e)); setPropose(null);
-      // Le code reste souvent devant l'appareil photo : ne pas le renvoyer en boucle. Refusé, il ne servira plus.
-      if ('code' in preuve) ignore.current = { code: preuve.code, jusqua: e instanceof Erreur && e.code >= 400 && e.code < 500 ? Infinity : Date.now() + 5000 };
+    } catch (e) { setError(e instanceof ApiError && e.code === 0 ? t('The server {server} is not answering. Is this phone on the same network?', { server }) : messageOf(e)); setSuggested(null);
+      // The code often stays in front of the camera: do not send it over and over. Once refused, it will not work again.
+      if ('code' in credentials) ignore.current = { code: credentials.code, until: e instanceof ApiError && e.code >= 400 && e.code < 500 ? Infinity : Date.now() + 5000 };
     }
-    pris.current = false; setOccupe(false);
+    taken.current = false; setBusy(false);
   };
-  const scanne = (lu: string) => { if (pris.current) return; const c = lireCode(lu); if (c && c.code === ignore.current.code && Date.now() < ignore.current.jusqua) return; if (c) void relier(c.serveur, { code: c.code }); else setErreur(t('Ce code ne vient pas de Cartafol. Affichez celui de la page « Téléphones ».')); };
-  const parAdresse = () => { const a = lireAdresse(saisie); if (!a) { setErreur(t('Écrivez l’adresse du serveur, par exemple 192.168.1.20:8080')); return; } if (!mdp) { setErreur(t('Écrivez aussi le mot de passe de Cartafol.')); return; } void relier(a, { motdepasse: mdp }); };
+  const scanned = (text: string) => { if (taken.current) return; const c = parseCode(text); if (c && c.code === ignore.current.code && Date.now() < ignore.current.until) return; if (c) void pair(c.server, { code: c.code }); else setError(t('This code is not from Cartafol. Show the one on the “Phones” page.')); };
+  const byAddress = () => { const a = parseAddress(input); if (!a) { setError(t('Write the server address, for example 192.168.1.20:8080')); return; } if (!password) { setError(t('Also write the Cartafol password.')); return; } void pair(a, { password: password }); };
 
-  if (propose) return <Ecran retour={false} pied={<><Bouton titre={t('Relier ce téléphone')} occupe={occupe} onPress={() => void relier(propose.serveur, { code: propose.code })} /><Bouton genre="contour" titre={t('Annuler')} onPress={() => { setPropose(null); if (actuelle) r.replace('/'); }} /></>}>
-    <Titre style={{ marginTop: 24 }}>{t('Relier à ce serveur ?')}</Titre><Texte gras taille={18} style={{ marginTop: 20 }}>{propose.serveur}</Texte><Texte discret style={{ marginTop: 12 }}>{t('Vos documents lui seront envoyés. Continuez seulement si c’est bien votre serveur.')}</Texte>
-    {actuelle && <Info>{t('Ce téléphone est déjà relié à {serveur}. Ce serveur sera remplacé.', { serveur: actuelle.serveur })}</Info>}</Ecran>;
-  return <Ecran retour={!!actuelle}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Logo taille={32} /><Titre taille={22} style={{ fontFamily: P.titreGras }}>Cartafol</Titre></View>
-    <Titre style={{ marginTop: 24 }}>{t('Reliez ce téléphone à votre serveur')}</Titre>
-    <Texte discret style={{ marginTop: 12 }}>{t('Sur l’ordinateur, ouvrez Cartafol, page « Téléphones », puis visez le code affiché.')}</Texte>
-    <View style={{ height: 264, marginTop: 24, borderRadius: 20, overflow: 'hidden', backgroundColor: C.lecteur, alignItems: 'center', justifyContent: 'center' }}>
-      {droit?.granted ? <CameraView style={{ width: '100%', height: '100%' }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => scanne(data)} />
-        : droit && <View style={{ padding: 24, gap: 14 }}><Texte style={{ textAlign: 'center' }}>{droit.canAskAgain ? t('L’appareil photo sert à lire le code et à scanner vos papiers.') : t('L’appareil photo est refusé. Autorisez-le dans les réglages du téléphone.')}</Texte><Bouton titre={droit.canAskAgain ? t('Viser le code') : t('Ouvrir les réglages')} onPress={() => void (droit.canAskAgain ? demanderDroit() : Linking.openSettings())} /></View>}
+  if (suggested) return <Screen back={false} footer={<><Button title={t('Link this phone')} busy={busy} onPress={() => void pair(suggested.server, { code: suggested.code })} /><Button variant="outline" title={t('Cancel')} onPress={() => { setSuggested(null); if (current) r.replace('/'); }} /></>}>
+    <Heading style={{ marginTop: 24 }}>{t('Link to this server?')}</Heading><Txt bold size={18} style={{ marginTop: 20 }}>{suggested.server}</Txt><Txt muted style={{ marginTop: 12 }}>{t('Your documents will be sent to it. Continue only if this really is your server.')}</Txt>
+    {current && <Info>{t('This phone is already linked to {server}. That server will be replaced.', { server: current.server })}</Info>}</Screen>;
+  return <Screen back={!!current}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Logo size={32} /><Heading size={22} style={{ fontFamily: FONTS.titleBold }}>Cartafol</Heading></View>
+    <Heading style={{ marginTop: 24 }}>{t('Link this phone to your server')}</Heading>
+    <Txt muted style={{ marginTop: 12 }}>{t('On your computer, open Cartafol, go to the “Phones” page, then point at the code shown.')}</Txt>
+    <View style={{ height: 264, marginTop: 24, borderRadius: 20, overflow: 'hidden', backgroundColor: C.reader, alignItems: 'center', justifyContent: 'center' }}>
+      {permission?.granted ? <CameraView style={{ width: '100%', height: '100%' }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => scanned(data)} />
+        : permission && <View style={{ padding: 24, gap: 14 }}><Txt style={{ textAlign: 'center' }}>{permission.canAskAgain ? t('The camera is used to read the code and scan your papers.') : t('The camera is not allowed. Allow it in the phone settings.')}</Txt><Button title={permission.canAskAgain ? t('Scan the code') : t('Open settings')} onPress={() => void (permission.canAskAgain ? askPermission() : Linking.openSettings())} /></View>}
     </View>
-    {erreur && <Info ton="erreur">{erreur}</Info>}
+    {error && <Info tone="error">{error}</Info>}
     <View style={{ gap: 14, marginTop: 28 }}>
-      <Titre taille={19}>{t('Ou sans le code')}</Titre>
-      <Saisie label={t('Adresse du serveur')} placeholder="192.168.1.20:8080" value={saisie} onChangeText={setSaisie} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
-      <Saisie label={t('Mot de passe de Cartafol')} value={mdp} onChangeText={setMdp} secureTextEntry autoCapitalize="none" autoComplete="current-password" onSubmitEditing={parAdresse} />
-      <Bouton titre={t('Relier')} occupe={occupe} onPress={parAdresse} />
-      <Texte taille={14} discret>{t('Une adresse en http n’est pas chiffrée : gardez-la pour votre réseau, à la maison.')}</Texte>
-      <View style={{ marginTop: 10 }}><ChoixLangue /></View>
-    </View></Ecran>;
+      <Heading size={19}>{t('Or without the code')}</Heading>
+      <TextField label={t('Server address')} placeholder="192.168.1.20:8080" value={input} onChangeText={setInput} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+      <TextField label={t('Cartafol password')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="current-password" onSubmitEditing={byAddress} />
+      <Button title={t('Link')} busy={busy} onPress={byAddress} />
+      <Txt size={14} muted>{t('An http address is not encrypted: keep it for your home network.')}</Txt>
+      <View style={{ marginTop: 10 }}><LanguageChoice /></View>
+    </View></Screen>;
 };

@@ -1,9 +1,9 @@
 import QRCode from 'qrcode';
 import { t } from './i18n.ts';
 
-export const dessiner = (lien: string) => QRCode.toString(lien, { type: 'svg', margin: 0 });
+export const draw = (link: string) => QRCode.toString(link, { type: 'svg', margin: 0 });
 
-/** Lien de liaison Telegram, à toucher ou à scanner avec le téléphone. */
-export const montrerLien = async (lien: string) => {
-  console.log(`\n${t('Pour relier votre compte Telegram, scannez ce code ou ouvrez ce lien. Il sert une seule fois, pendant une heure.')}\n\n${await QRCode.toString(lien, { type: 'utf8' })}\n${lien}\n`);
+/** Link to connect a Telegram account, to tap or to scan with the phone. */
+export const showLink = async (link: string) => {
+  console.log(`\n${t('To link your Telegram account, scan this code or open this link. It works once, for one hour.')}\n\n${await QRCode.toString(link, { type: 'utf8' })}\n${link}\n`);
 };

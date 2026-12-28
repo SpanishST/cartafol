@@ -1,7 +1,7 @@
-import type { Espace } from '../../../core/src/shared/contract.ts';
+import type { Space } from '../../../core/src/shared/contract.ts';
 
-/** L'espace à proposer : le premier candidat qui existe encore, sinon celui par défaut. Null s'il n'y a rien à choisir. */
-export const espaceChoisi = (espaces: readonly Espace[], ...candidats: (number | null | undefined)[]): number | null => {
-  if (espaces.length < 2) return null;
-  return candidats.find((c) => espaces.some((e) => e.id === c)) ?? espaces.find((e) => e.protege)?.id ?? null;
+/** The space to suggest: the first candidate that still exists, otherwise the default one. Null if there is nothing to choose. */
+export const chosenSpace = (spaces: readonly Space[], ...candidates: (number | null | undefined)[]): number | null => {
+  if (spaces.length < 2) return null;
+  return candidates.find((c) => spaces.some((e) => e.id === c)) ?? spaces.find((e) => e.built_in)?.id ?? null;
 };

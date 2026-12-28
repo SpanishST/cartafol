@@ -1,112 +1,113 @@
-import type en from './locales/en.ts';
-import fr from './locales/fr.ts';
+import en from './locales/en.ts';
+import type { TEXTS } from './texts.ts';
 
 /**
- * Langues de l'interface, partagées par le serveur, le web et l'app. Sans aucune dépendance.
- * Le texte français écrit dans le code sert de clé. Tout ce qui dépend d'une langue tient dans son fichier, locales/xx.ts.
- * Le code peut porter une région, « pt-BR » par exemple. `nom` : comme ses lecteurs l'écrivent.
+ * Languages of the interface, shared by the server, the web and the app. No dependencies.
+ * The English text written in the code is the key, listed in texts.ts. Everything that depends on a language is in its file, locales/xx.ts.
+ * The code can carry a region, "pt-BR" for example. `name`: as its readers write it.
  */
-export const LANGUES = {
-  fr: { nom: 'Français', locale: 'fr-FR' },
-  en: { nom: 'English', locale: 'en-GB' },
-  es: { nom: 'Español', locale: 'es-ES' },
-  gl: { nom: 'Galego', locale: 'gl-ES' },
-  it: { nom: 'Italiano', locale: 'it-IT' },
-  de: { nom: 'Deutsch', locale: 'de-DE' },
+export const LANGUAGES = {
+  en: { name: 'English', locale: 'en-GB' },
+  fr: { name: 'Français', locale: 'fr-FR' },
+  es: { name: 'Español', locale: 'es-ES' },
+  gl: { name: 'Galego', locale: 'gl-ES' },
+  it: { name: 'Italiano', locale: 'it-IT' },
+  de: { name: 'Deutsch', locale: 'de-DE' },
 } as const;
-export type Langue = keyof typeof LANGUES;
-export const CODES = Object.keys(LANGUES) as [Langue, ...Langue[]];
-export const estLangue = (l: unknown): l is Langue => typeof l === 'string' && Object.hasOwn(LANGUES, l);
-/** Pour les listes de choix, dans l'ordre alphabétique. */
-export const MENU_LANGUES = CODES.map((code) => ({ code, nom: LANGUES[code].nom as string })).sort((a, b) => a.nom.localeCompare(b.nom));
+export type Language = keyof typeof LANGUAGES;
+export const CODES = Object.keys(LANGUAGES) as [Language, ...Language[]];
+export const isLanguage = (l: unknown): l is Language => typeof l === 'string' && Object.hasOwn(LANGUAGES, l);
+/** For lists of choices, in alphabetical order. */
+export const LANGUAGE_MENU = CODES.map((code) => ({ code, name: LANGUAGES[code].name as string })).sort((a, b) => a.name.localeCompare(b.name));
 
-type Domaine = [nom: string, description: string];
-/** Ce qui change d'une langue à l'autre, en dehors des textes. */
-export type Regles = {
-  /** Numéro de la forme à prendre dans « une page|des pages », en partant de 0. Il peut y en avoir une seule, ou plus de deux. */
-  pluriel: (n: number) => number;
-  montant: (nombre: string, signe: string) => string;
-  /** Entre jour, mois et année quand on saisit une date dans cet ordre. null : seulement 2026-03-18, car 03/04/2026 est en mars ou en avril selon les pays. */
-  separateurDate: '/' | '.' | '-' | null;
-  /** Retouche une date écrite en toutes lettres. */
-  jour?: (date: string) => string;
-  /** Typographie des textes affichés sur un écran. */
-  typo?: (texte: string) => string;
-  /** Créés au premier démarrage. Les domaines sont dans le même ordre pour chaque langue ; le dernier reçoit ce qui n'entre nulle part. */
-  depart: { espace: string; domaines: [Domaine, Domaine, Domaine, Domaine, Domaine, Domaine, Domaine, Domaine, Domaine] };
-  /** Pour les consignes de l'IA, écrites en français : `langue` y est donc nommée en français, le reste est dans la langue. */
-  redaction: { langue: string; illisible: string; titre: string; types: string; cles: [string, string] };
+type Category = [name: string, description: string];
+/** What changes from one language to another, apart from the texts. */
+export type Rules = {
+  /** Number of the form to use in "one page|several pages", starting from 0. There can be only one, or more than two. */
+  plural: (n: number) => number;
+  formatAmount: (number: string, sign: string) => string;
+  /** Between day, month and year when a date is typed in that order. null: only 2026-03-18, because 03/04/2026 is in March or in April depending on the country. */
+  dateSeparator: '/' | '.' | '-' | null;
+  /** Adjusts a date written in words. */
+  formatDay?: (date: string) => string;
+  /** Typography of the texts shown on a screen. */
+  typeset?: (text: string) => string;
+  /** Created on first start. The categories are in the same order in every language; the last one takes whatever fits nowhere else. */
+  start: { space: string; categories: [Category, Category, Category, Category, Category, Category, Category, Category, Category] };
+  /** Local names of the bot commands, next to the English ones, which always work. Telegram only accepts unaccented lowercase letters. */
+  commands?: { search: string; add: string; recent: string; review: string; language: string; help: string };
+  /** For the AI prompts, written in English: `language` is therefore the English name of the language, the rest is in the language itself. */
+  writing: { language: string; illegible: string; title: string; types: string; keys: [string, string] };
 };
-export type Anglais = Regles & { textes: Record<string, string> };
-export type Cle = keyof typeof en.textes;
-/** Un texte pas encore traduit s'affiche en anglais. « npm run languages » dit ce qui manque. */
-export type Fichier = Regles & { textes: { readonly [C in Cle]?: string } };
-export type Fichiers = { fr: Fichier } & { [L in Langue]?: Fichier };
+export type Key = (typeof TEXTS)[number];
+/** A text that is not translated yet is shown in English. "npm run languages" says what is missing. */
+export type Locale = Rules & { texts: { readonly [C in Key]?: string } };
+export type Locales = { en: Locale } & { [L in Language]?: Locale };
 
 /**
- * La première langue connue d'une liste comme « fr-CA, en;q=0.8 ». La région compte si elle est connue, sinon une autre région convient.
- * L'anglais sert à qui n'en a aucune. Rend null si rien n'est demandé.
+ * The first known language of a list such as "fr-CA, en;q=0.8". The region counts if it is known, otherwise another region will do.
+ * English if none of them is known. Returns null if nothing is requested.
  */
-export const choisirLangue = <L extends string = Langue>(demandees: string | readonly string[] | null | undefined, codes: readonly L[] = CODES as readonly string[] as readonly L[]): L | 'en' | null => {
+export const pickLanguage = <L extends string = Language>(requested: string | readonly string[] | null | undefined, codes: readonly L[] = CODES as readonly string[] as readonly L[]): L | 'en' | null => {
   const base = (c: string) => c.split('-')[0]!;
-  const l = (typeof demandees === 'string' ? demandees.split(',') : demandees ?? []).map((x) => x.trim().toLowerCase().split(/[;.@]/)[0]!.replaceAll('_', '-')).filter((x) => /^[a-z]{2,3}(-|$)/.test(x));
+  const l = (typeof requested === 'string' ? requested.split(',') : requested ?? []).map((x) => x.trim().toLowerCase().split(/[;.@]/)[0]!.replaceAll('_', '-')).filter((x) => /^[a-z]{2,3}(-|$)/.test(x));
   for (const x of l) {
-    const trouve = codes.find((c) => c.toLowerCase() === x) ?? codes.find((c) => c === base(x)) ?? codes.find((c) => base(c) === base(x));
-    if (trouve) return trouve;
+    const found = codes.find((c) => c.toLowerCase() === x) ?? codes.find((c) => c === base(x)) ?? codes.find((c) => base(c) === base(x));
+    if (found) return found;
   }
   return l.length ? 'en' : null;
 };
 
-let source: () => Langue = () => 'fr', charges: Fichiers = { fr };
-/** Dit où lire la langue du moment : choix du navigateur, du téléphone, ou de la demande en cours sur le serveur. Et donne les langues chargées. */
-export const brancherLangue = (f: () => Langue, fichiers: Fichiers) => { source = f; charges = fichiers; };
-export const langue = () => source();
-export const locale = () => LANGUES[source()].locale;
-export const regles = (): Regles => charges[source()] ?? charges.en ?? charges.fr;
+let source: () => Language = () => 'en', loaded: Locales = { en };
+/** Says where to read the current language: choice of the browser, of the phone, or of the request being handled on the server. And gives the loaded languages. */
+export const connectLanguage = (f: () => Language, files: Locales) => { source = f; loaded = files; };
+export const language = () => source();
+export const locale = () => LANGUAGES[source()].locale;
+export const rules = (): Rules => loaded[source()] ?? loaded.en;
 
-/** Un paramètre peut être lui-même un message à traduire. */
-export type Parametres = { [nom: string]: string | number | Message };
-export type Message = { m: string; p?: Parametres };
+/** A parameter can itself be a message to translate. */
+export type Params = { [name: string]: string | number | Message };
+export type Message = { m: string; p?: Params };
 
-export const typo = (t: string) => regles().typo?.(t) ?? t;
+export const typeset = (t: string) => rules().typeset?.(t) ?? t;
 
 /**
- * « {nom} » est remplacé par le paramètre. « {n} page|{n} pages » choisit selon n, avec la règle de la langue.
- * « Annuler##correction » s'affiche « Annuler » : la précision sépare deux sens qu'une autre langue dit autrement.
- * Un texte absent s'affiche en anglais, sinon en français. `insecable` colle les nombres au mot qui suit.
+ * "{name}" is replaced by the parameter. "{n} page|{n} pages" picks a form from n, with the rule of the language.
+ * "Search##title" is shown as "Search": the hint separates two meanings that another language says differently.
+ * A missing text is shown in English. `nonBreaking` keeps numbers attached to the word that follows.
  */
-export const traduire = (l: Langue, cle: string, p: Parametres = {}, insecable = false, fichiers: Fichiers = charges): string => {
-  const dans = (x: Langue): string | undefined => (fichiers[x]?.textes as Record<string, string> | undefined)?.[cle];
-  const de: Langue = l === 'fr' ? 'fr' : dans(l) !== undefined ? l : dans('en') !== undefined ? 'en' : 'fr';
-  const texte = dans(de) ?? cle.split('##')[0]!, formes = 'n' in p ? texte.split('|') : [texte];
-  const forme = formes[formes.length > 1 ? Math.min(fichiers[de]!.pluriel(Number(p.n)), formes.length - 1) : 0]!;
-  return forme.replace(/\{(\w+)\}( ?)/g, (tout, nom: string, espace: string) => {
-    const v = p[nom];
-    if (v === undefined) return tout;
-    if (typeof v === 'number') return v.toLocaleString(LANGUES[l].locale) + (insecable && espace ? '\u00a0' : espace);
-    return (typeof v === 'string' ? v : traduire(l, v.m, v.p, insecable, fichiers)) + espace;
+export const translate = (l: Language, key: string, p: Params = {}, nonBreaking = false, files: Locales = loaded): string => {
+  const translated = (files[l]?.texts as Record<string, string> | undefined)?.[key];
+  const text = translated ?? key.split('##')[0]!, forms = 'n' in p ? text.split('|') : [text];
+  const { plural } = translated === undefined ? files.en : files[l]!;
+  const form = forms[forms.length > 1 ? Math.min(plural(Number(p.n)), forms.length - 1) : 0]!;
+  return form.replace(/\{(\w+)\}( ?)/g, (whole, name: string, space: string) => {
+    const v = p[name];
+    if (v === undefined) return whole;
+    if (typeof v === 'number') return v.toLocaleString(LANGUAGES[l].locale) + (nonBreaking && space ? '\u00a0' : space);
+    return (typeof v === 'string' ? v : translate(l, v.m, v.p, nonBreaking, files)) + space;
   });
 };
 
-/** Fonction de traduction dans la langue du moment. `soin` : typographie pour un écran. */
-export const creerT = (soin = false) => (cle: Cle, p?: Parametres): string => {
-  const r = traduire(langue(), cle, p, soin);
-  return soin ? typo(r) : r;
+/** Translation function in the current language. `forScreen`: typography for a screen. */
+export const createT = (forScreen = false) => (key: Key, p?: Params): string => {
+  const r = translate(language(), key, p, forScreen);
+  return forScreen ? typeset(r) : r;
 };
 
-/** Erreur à montrer à l'utilisateur : elle voyage sans être traduite, et se traduit au moment de l'afficher. */
-export class ErreurTraduisible extends Error {
-  contenu: Message;
-  constructor(contenu: Message | string) { const c = typeof contenu === 'string' ? { m: contenu } : contenu; super(traduire('fr', c.m, c.p)); this.contenu = c; }
+/** Error to show to the user: it travels untranslated, and is translated when shown. */
+export class TranslatableError extends Error {
+  content: Message;
+  constructor(content: Message | string) { const c = typeof content === 'string' ? { m: content } : content; super(translate('en', c.m, c.p)); this.content = c; }
 }
-export const messageDErreur = (e: unknown): Message => (e instanceof ErreurTraduisible ? e.contenu : { m: e instanceof Error ? e.message : String(e) });
-/** Pour garder un message en base ou sur le disque. Un texte simple, écrit par une ancienne version, reste lisible. */
-export const ecrireMessage = (m: Message) => JSON.stringify(m);
-export const lireMessage = (t: string): Message => { if (t.startsWith('{"m":')) try { return JSON.parse(t) as Message; } catch { /* texte simple */ } return { m: t }; };
+export const errorMessage = (e: unknown): Message => (e instanceof TranslatableError ? e.content : { m: e instanceof Error ? e.message : String(e) });
+/** To keep a message in the database or on disk. Plain text, written by an older version, stays readable. */
+export const serializeMessage = (m: Message) => JSON.stringify(m);
+export const parseMessage = (t: string): Message => { if (t.startsWith('{"m":')) try { return JSON.parse(t) as Message; } catch { /* plain text */ } return { m: t }; };
 
-/** Coupe « avant <a>lien</a> après » en morceaux, pour y placer des éléments d'interface. */
-export const morceler = (texte: string): { t: string; balise?: string }[] => texte.split(/(<(\w+)>.*?<\/\2>)/).flatMap((x, i, l) => {
+/** Splits "before <a>link</a> after" into pieces, to place interface elements in it. */
+export const splitTags = (text: string): { t: string; tag?: string }[] => text.split(/(<(\w+)>.*?<\/\2>)/).flatMap((x, i, l) => {
   if (i % 3 === 2) return [];
   const m = i % 3 === 1 ? /^<(\w+)>(.*)<\/\w+>$/s.exec(x) : null;
-  return m ? [{ balise: m[1]!, t: m[2]! }] : x && l ? [{ t: x }] : [];
+  return m ? [{ tag: m[1]!, t: m[2]! }] : x && l ? [{ t: x }] : [];
 });

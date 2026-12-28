@@ -4,10 +4,10 @@ services:
     image: cartafol
     restart: unless-stopped
     init: true
-    # Facultatif : tout se règle aussi dans l'interface.
+    # Optional: everything can also be set in the interface.
     env_file: [{ path: .env, required: false }]
     environment:
-      # Fixés ici : le .env sert aussi hors de Docker.
+      # Set here: the .env file is also used outside Docker.
       CARTAFOL_DATA: /data
       CARTAFOL_HOST: 0.0.0.0
       PORT: 8080

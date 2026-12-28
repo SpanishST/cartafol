@@ -5,111 +5,111 @@ import * as Network from 'expo-network';
 import * as TaskManager from 'expo-task-manager';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { ecrireMessage } from '../../../core/src/shared/i18n.ts';
+import { serializeMessage } from '../../../core/src/shared/i18n.ts';
 import { msg, t } from '../logic/i18n.ts';
-import { creerFile, type Lot } from '../logic/queue.ts';
-import { adresse, demander, entetes } from './api.ts';
-import { liaison } from './link.ts';
+import { createQueue, type Batch } from '../logic/queue.ts';
+import { address, ask, headers } from './api.ts';
+import { serverLink } from './link.ts';
 
-const TACHE = 'cartafol-envois', PAGES_MAX = 200;
-const racine = () => { const d = new Directory(Paths.document, 'lots'); if (!d.exists) d.create({ intermediates: true }); return d; };
-const dossier = (id: string) => new Directory(racine(), id);
-/** Chemin relatif : le dossier de l'app change d'adresse à chaque mise à jour sur iPhone. */
-export const cheminPage = (fichier: string) => new File(racine(), ...fichier.split('/')).uri;
+const TASK = 'cartafol-uploads', MAX_PAGES = 200;
+const root = () => { const d = new Directory(Paths.document, 'batches'); if (!d.exists) d.create({ intermediates: true }); return d; };
+const dir = (id: string) => new Directory(root(), id);
+/** Relative path: on iPhone, the app folder changes address with every update. */
+export const pagePath = (file: string) => new File(root(), ...file.split('/')).uri;
 
-export const file = creerFile({
-  async lister() {
-    return racine().list().flatMap((d): Lot[] => { if (!(d instanceof Directory)) return []; try { return [JSON.parse(new File(d, 'lot.json').textSync()) as Lot]; } catch { return []; } });
+export const queue = createQueue({
+  async list() {
+    return root().list().flatMap((d): Batch[] => { if (!(d instanceof Directory)) return []; try { return [JSON.parse(new File(d, 'batch.json').textSync()) as Batch]; } catch { return []; } });
   },
-  async ecrire(l) {
-    const d = dossier(l.id);
+  async write(l) {
+    const d = dir(l.id);
     if (!d.exists) d.create({ intermediates: true });
-    // Écrit à côté puis remplace : une app tuée au mauvais moment ne laisse pas un fichier à moitié écrit.
-    const neuf = new File(d, 'lot.neuf');
-    neuf.writeSync(JSON.stringify(l));
-    neuf.moveSync(new File(d, 'lot.json'), { overwrite: true });
+    // Written next to it, then moved into place: an app killed at the wrong moment does not leave a half-written file.
+    const fresh = new File(d, 'batch.tmp');
+    fresh.writeSync(JSON.stringify(l));
+    fresh.moveSync(new File(d, 'batch.json'), { overwrite: true });
   },
-  async effacerPages(l) { for (const p of l.pages) { const f = new File(cheminPage(p.fichier)); if (f.exists) f.delete(); } },
-  async supprimer(l) { const d = dossier(l.id); if (d.exists) d.delete(); },
-}, () => (liaison.lire() ? {
-  async page(id, n, fichier) {
-    const f = new File(cheminPage(fichier));
-    if (!f.exists) return { code: 400, corps: { erreur: ecrireMessage(msg('La page {page} n’est plus sur ce téléphone.', { page: n })) } };
-    const r = await f.upload(adresse(`/api/envois/${id}/pages/${n}`), { httpMethod: 'PUT', uploadType: UploadType.BINARY_CONTENT, mimeType: 'application/octet-stream', headers: { ...entetes(), 'Content-Type': 'application/octet-stream' } });
-    let corps: unknown = null;
-    try { corps = JSON.parse(r.body); } catch { /* réponse vide */ }
-    return { code: r.status, corps };
+  async erasePages(l) { for (const p of l.pages) { const f = new File(pagePath(p.file)); if (f.exists) f.delete(); } },
+  async remove(l) { const d = dir(l.id); if (d.exists) d.delete(); },
+}, () => (serverLink.read() ? {
+  async page(id, n, file) {
+    const f = new File(pagePath(file));
+    if (!f.exists) return { code: 400, body: { error: serializeMessage(msg('Page {page} is no longer on this phone.', { page: n })) } };
+    const r = await f.upload(address(`/api/uploads/${id}/pages/${n}`), { httpMethod: 'PUT', uploadType: UploadType.BINARY_CONTENT, mimeType: 'application/octet-stream', headers: { ...headers(), 'Content-Type': 'application/octet-stream' } });
+    let body: unknown = null;
+    try { body = JSON.parse(r.body); } catch { /* empty answer */ }
+    return { code: r.status, body };
   },
-  terminer: (id, corps) => demander('POST', adresse(`/api/envois/${id}/terminer`), corps, 120_000),
+  finish: (id, body) => ask('POST', address(`/api/uploads/${id}/finish`), body, 120_000),
 } : null));
 
-const pret = file.charger();
-export const useLots = () => useSyncExternalStore(file.ecouter, file.lots);
+const ready = queue.load();
+export const useBatches = () => useSyncExternalStore(queue.listen, queue.batches);
 
-/** Copie des images dans le dossier de l'app : le scanner et la galerie n'en donnent qu'une version temporaire. */
-const recopier = async (id: string, uris: string[], depuis: number, noms?: string[]) => {
-  const d = dossier(id), pages: Lot['pages'] = [];
+/** Copies images into the app folder: the scanner and the gallery only give a temporary version. */
+const copyInto = async (id: string, uris: string[], offset: number, names?: string[]) => {
+  const d = dir(id), pages: Batch['pages'] = [];
   if (!d.exists) d.create({ intermediates: true });
   for (const [i, uri] of uris.entries()) {
-    const source = new File(uri), ext = /\.(jpe?g|png|webp|pdf)$/i.exec(noms?.[i] ?? uri)?.[0].toLowerCase() ?? '.jpg', nom = `${identifiant()}${ext}`;
-    await source.copy(new File(d, nom));
-    pages.push({ fichier: `${id}/${nom}`, nom: noms?.[i] ?? `page ${String(depuis + i + 1).padStart(3, '0')}${ext}`, envoyee: false });
+    const source = new File(uri), ext = /\.(jpe?g|png|webp|pdf)$/i.exec(names?.[i] ?? uri)?.[0].toLowerCase() ?? '.jpg', name = `${newId()}${ext}`;
+    await source.copy(new File(d, name));
+    pages.push({ file: `${id}/${name}`, name: names?.[i] ?? `page ${String(offset + i + 1).padStart(3, '0')}${ext}`, sent: false });
   }
   return pages;
 };
-const identifiant = () => uuid.v4();
+const newId = () => uuid.v4();
 
-export const brouillon = (lots: Lot[]) => lots.find((l) => l.etat === 'brouillon');
-/** Ajoute des pages au brouillon, ou en ouvre un. Il est gardé sur le disque : fermer l'app ne perd rien. */
-export const ajouterPages = async (uris: string[]) => {
-  await pret;
-  const b = brouillon(file.lots()), id = b?.id ?? identifiant();
-  if ((b?.pages.length ?? 0) + uris.length > PAGES_MAX) throw new Error(t('Un envoi contient {max} pages au plus.', { max: PAGES_MAX }));
-  const pages = await recopier(id, uris, b?.pages.length ?? 0), actuel = file.lots().find((l) => l.id === id);
-  await file.garder(actuel ? { ...actuel, pages: [...actuel.pages, ...pages] } : { id, cree_le: new Date().toISOString(), pages, coupes: null, etat: 'brouillon', erreur: null, doublons: [], suivi: true });
+export const draft = (batches: Batch[]) => batches.find((l) => l.status === 'draft');
+/** Adds pages to the draft, or starts one. It is kept on disk: closing the app loses nothing. */
+export const addPages = async (uris: string[]) => {
+  await ready;
+  const b = draft(queue.batches()), id = b?.id ?? newId();
+  if ((b?.pages.length ?? 0) + uris.length > MAX_PAGES) throw new Error(t('An upload holds {max} pages at most.', { max: MAX_PAGES }));
+  const pages = await copyInto(id, uris, b?.pages.length ?? 0), current = queue.batches().find((l) => l.id === id);
+  await queue.keep(current ? { ...current, pages: [...current.pages, ...pages] } : { id, created_at: new Date().toISOString(), pages, splits: null, status: 'draft', error: null, duplicates: [], tracked: true });
 };
-export const retirerPage = async (l: Lot, i: number) => {
-  if (l.pages.length === 1) { await file.supprimer(l.id); return; }
-  const f = new File(cheminPage(l.pages[i]!.fichier));
-  // Les coupes suivent leurs pages.
-  await file.garder({ ...l, pages: l.pages.filter((_, j) => j !== i), coupes: l.coupes && [...new Set(l.coupes.map((c) => (c > i + 1 ? c - 1 : c)).filter((c) => c > 1 && c < l.pages.length))] });
+export const removePage = async (l: Batch, i: number) => {
+  if (l.pages.length === 1) { await queue.remove(l.id); return; }
+  const f = new File(pagePath(l.pages[i]!.file));
+  // The splits follow their pages.
+  await queue.keep({ ...l, pages: l.pages.filter((_, j) => j !== i), splits: l.splits && [...new Set(l.splits.map((c) => (c > i + 1 ? c - 1 : c)).filter((c) => c > 1 && c < l.pages.length))] });
   if (f.exists) f.delete();
 };
-export const envoyer = async (l: Lot) => { await file.garder({ ...l, etat: 'attente', erreur: null, pages: l.pages.map((p, i) => ({ ...p, nom: `page ${String(i + 1).padStart(3, '0')}${/\.\w+$/.exec(p.nom)?.[0] ?? '.jpg'}` })) }); lancer(); };
-/** Chaque PDF part seul et tout de suite : il n'y a rien à préparer. */
-export const envoyerPdf = async (fichiers: { uri: string; nom: string }[], espace: number | null): Promise<string[]> => {
-  await pret;
+export const send = async (l: Batch) => { await queue.keep({ ...l, status: 'waiting', error: null, pages: l.pages.map((p, i) => ({ ...p, name: `page ${String(i + 1).padStart(3, '0')}${/\.\w+$/.exec(p.name)?.[0] ?? '.jpg'}` })) }); launch(); };
+/** Each PDF is sent on its own and right away: there is nothing to prepare. */
+export const sendPdf = async (files: { uri: string; name: string }[], space: number | null): Promise<string[]> => {
+  await ready;
   const ids: string[] = [];
-  for (const f of fichiers) {
-    const id = identifiant();
-    await file.garder({ id, cree_le: new Date().toISOString(), pages: await recopier(id, [f.uri], 0, [f.nom]), coupes: null, espace, etat: 'attente', erreur: null, doublons: [], suivi: true });
+  for (const f of files) {
+    const id = newId();
+    await queue.keep({ id, created_at: new Date().toISOString(), pages: await copyInto(id, [f.uri], 0, [f.name]), splits: null, space, status: 'waiting', error: null, duplicates: [], tracked: true });
     ids.push(id);
   }
-  lancer();
+  launch();
   return ids;
 };
 
-// --- Quand envoyer
-TaskManager.defineTask(TACHE, async () => {
-  await pret;
-  await file.pousser();
-  if (!file.enAttente()) await BackgroundTask.unregisterTaskAsync(TACHE).catch(() => {});
+// --- When to send
+TaskManager.defineTask(TASK, async () => {
+  await ready;
+  await queue.push();
+  if (!queue.pending()) await BackgroundTask.unregisterTaskAsync(TASK).catch(() => {});
   return BackgroundTask.BackgroundTaskResult.Success;
 });
-/** Essaie maintenant, et demande au système de réessayer plus tard s'il reste quelque chose. */
-export const lancer = () => {
+/** Tries now, and asks the system to try again later if something is left. */
+export const launch = () => {
   void (async () => {
-    await pret;
-    if (file.enAttente()) await BackgroundTask.registerTaskAsync(TACHE, { minimumInterval: 15 }).catch(() => {});
-    await file.pousser();
-    if (!file.enAttente() && await TaskManager.isTaskRegisteredAsync(TACHE)) await BackgroundTask.unregisterTaskAsync(TACHE).catch(() => {});
+    await ready;
+    if (queue.pending()) await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 }).catch(() => {});
+    await queue.push();
+    if (!queue.pending() && await TaskManager.isTaskRegisteredAsync(TASK)) await BackgroundTask.unregisterTaskAsync(TASK).catch(() => {});
   })();
 };
-/** À appeler une fois l'interface ouverte. */
-export const surveiller = () => {
-  lancer();
-  const a = AppState.addEventListener('change', (e) => { if (e === 'active') lancer(); });
-  const n = Network.addNetworkStateListener((e) => { if (e.isConnected) lancer(); });
-  const minuteur = setInterval(() => { if (file.enAttente()) lancer(); }, 20_000);
-  return () => { a.remove(); n.remove(); clearInterval(minuteur); };
+/** Call it once the interface is open. */
+export const watch = () => {
+  launch();
+  const a = AppState.addEventListener('change', (e) => { if (e === 'active') launch(); });
+  const n = Network.addNetworkStateListener((e) => { if (e.isConnected) launch(); });
+  const timer = setInterval(() => { if (queue.pending()) launch(); }, 20_000);
+  return () => { a.remove(); n.remove(); clearInterval(timer); };
 };

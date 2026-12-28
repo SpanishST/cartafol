@@ -1,81 +1,81 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
-import { appeler, lire, type Envoi, type Resume } from './api.ts';
-import { Alerte, BoutonAjout, espacesDe, FiltreEspaces, Icone, messageDe, useAvis, usePage, Vignette } from './common.tsx';
-import { useDomaines } from './domains.tsx';
-import { riche, t } from './i18n.tsx';
-import { jour, marquer, raison, typo } from '../../core/src/shared/text.ts';
+import { call, read, type Upload, type Summary } from './api.ts';
+import { Notice, AddButton, spacesIn, SpaceFilter, Icon, messageOf, useToast, usePage, Thumbnail } from './common.tsx';
+import { useCategories } from './categories.tsx';
+import { rich, t } from './i18n.tsx';
+import { formatDay, highlight, describeReason, typeset } from '../../core/src/shared/text.ts';
 
-const LOT = 50;
+const BATCH = 50;
 
-/** Les filtres d'une adresse, sans ceux qui sont vides. */
-const filtres = (domaine: string | null, espaces: string) => ({ ...(domaine ? { domaine } : {}), ...(espaces ? { espaces } : {}) });
+/** The filters of an address, without the empty ones. */
+const filters = (category: string | null, spaces: string) => ({ ...(category ? { category } : {}), ...(spaces ? { spaces } : {}) });
 
-const BarreRecherche = ({ depart = '', domaine = null, espaces, ajout = true }: { depart?: string; domaine?: string | null; espaces: string; ajout?: boolean }) => {
-  const [q, setQ] = useState(depart), [, aller] = useLocation();
-  const chercher = (e: FormEvent) => { e.preventDefault(); if (q.trim()) aller(`/search?${new URLSearchParams({ q: q.trim(), ...filtres(domaine, espaces) })}`); };
-  return <div className="recherche"><form role="search" onSubmit={chercher}>
-    <div className="saisie"><Icone nom="search" taille={22} /><input type="search" aria-label={t('Rechercher')} placeholder={t('Décrivez ce que vous cherchez, ou tapez un mot exact')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    <button className="bouton plein haut">{t('Rechercher')}</button></form>{ajout && <BoutonAjout />}</div>;
+const SearchBar = ({ start = '', category = null, spaces, withAdd = true }: { start?: string; category?: string | null; spaces: string; withAdd?: boolean }) => {
+  const [q, setQ] = useState(start), [, go] = useLocation();
+  const search = (e: FormEvent) => { e.preventDefault(); if (q.trim()) go(`/search?${new URLSearchParams({ q: q.trim(), ...filters(category, spaces) })}`); };
+  return <div className="search"><form role="search" onSubmit={search}>
+    <div className="search-box"><Icon name="search" size={22} /><input type="search" aria-label={t('Search')} placeholder={t('Describe what you are looking for, or type an exact word')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <button className="button filled top">{t('Search')}</button></form>{withAdd && <AddButton />}</div>;
 };
 
-const EnCours = () => {
-  const client = useQueryClient(), avis = useAvis(), { data } = useQuery({ queryKey: ['envois'], queryFn: lire<Envoi[]>('/api/envois') });
+const InProgress = () => {
+  const client = useQueryClient(), toast = useToast(), { data } = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads') });
   if (!data?.length) return null;
-  const agir = async (methode: string, url: string) => { try { await appeler(methode, url); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } void client.invalidateQueries({ queryKey: ['envois'] }); };
-  return <section aria-labelledby="t-cours"><h2 id="t-cours">{t('En cours de lecture')}</h2><ul className="envois">{data.map((e) => {
-    const nom = e.noms.length > 1 ? t('{nom} et {n} autre|{nom} et {n} autres', { nom: e.noms[0]!, n: e.noms.length - 1 }) : e.noms[0], fait = e.pages ? e.pages_lues / e.pages : 0;
-    return <li key={e.id} className="carte"><div className="pousse"><strong>{nom}</strong>
-      {e.etat === 'echec' ? <span className="erreur">{typo(e.erreur ?? '')}</span> : e.attente ? <span>{t('Bien reçu. La lecture attend et reprendra toute seule : {raison}', { raison: e.attente })}</span>
-        : <span className="discret">{!e.pages ? t('Préparation des pages') : fait < 1 ? t('Lecture, {n} page sur {total}|Lecture, {n} pages sur {total}', { n: e.pages_lues, total: e.pages }) : t('Classement')}</span>}
-      {e.etat !== 'echec' && !e.attente && <progress max={1} value={e.pages && fait === 1 ? 0.95 : fait * 0.9} aria-label={t('Lecture de {nom}', { nom: nom ?? '' })} />}</div>
-      {e.etat === 'echec' && <div className="rangee"><button type="button" className="bouton contour" onClick={() => void agir('POST', `/api/envois/${e.id}/relancer`)}>{t('Réessayer')}</button><button type="button" className="bouton nu" onClick={() => void agir('DELETE', `/api/envois/${e.id}`)}>{t('Supprimer')}</button></div>}
+  const act = async (method: string, url: string) => { try { await call(method, url); } catch (e) { toast({ text: messageOf(e), error: true }); } void client.invalidateQueries({ queryKey: ['uploads'] }); };
+  return <section aria-labelledby="t-reading"><h2 id="t-reading">{t('Being read')}</h2><ul className="uploads">{data.map((e) => {
+    const name = e.names.length > 1 ? t('{name} and {n} more|{name} and {n} more', { name: e.names[0]!, n: e.names.length - 1 }) : e.names[0], done = e.pages ? e.pages_read / e.pages : 0;
+    return <li key={e.id} className="card"><div className="grow"><strong>{name}</strong>
+      {e.status === 'failed' ? <span className="error">{typeset(e.error ?? '')}</span> : e.waiting_reason ? <span>{t('Received. Reading is on hold and will resume by itself: {reason}', { reason: e.waiting_reason })}</span>
+        : <span className="muted">{!e.pages ? t('Preparing the pages') : done < 1 ? t('Reading, {n} page out of {total}|Reading, {n} pages out of {total}', { n: e.pages_read, total: e.pages }) : t('Filing')}</span>}
+      {e.status !== 'failed' && !e.waiting_reason && <progress max={1} value={e.pages && done === 1 ? 0.95 : done * 0.9} aria-label={t('Reading {name}', { name: name ?? '' })} />}</div>
+      {e.status === 'failed' && <div className="row"><button type="button" className="button outline" onClick={() => void act('POST', `/api/uploads/${e.id}/retry`)}>{t('Try again')}</button><button type="button" className="button plain" onClick={() => void act('DELETE', `/api/uploads/${e.id}`)}>{t('Delete')}</button></div>}
     </li>; })}</ul></section>;
 };
 
 export const Documents = () => {
-  const adresse = useSearch(), domaine = new URLSearchParams(adresse).get('domaine'), choisis = espacesDe(adresse), espaces = choisis.join(), [, aller] = useLocation();
-  usePage(domaine ?? t('Documents'));
-  const versEspaces = (n: number[]) => { const p = new URLSearchParams(filtres(domaine, n.join())).toString(); aller(p ? `/?${p}` : '/', { replace: true }); };
-  // La liste reste affichée quand on change d'espace, pas quand on change de domaine.
-  const liste = useInfiniteQuery({ queryKey: ['documents', 'liste', domaine, espaces], initialPageParam: 0, queryFn: ({ pageParam }) => appeler<{ total: number; documents: Resume[] }>('GET', `/api/documents?${new URLSearchParams({ limite: String(LOT), depuis: String(pageParam), ...filtres(domaine, espaces) })}`), getNextPageParam: (d, p) => (p.length * LOT < d.total ? p.length * LOT : undefined), placeholderData: (d, q) => (q?.queryKey[2] === domaine ? d : undefined) });
-  const doutes = useQuery({ queryKey: ['documents', 'doutes', espaces], queryFn: lire<{ total: number; documents: Resume[] }>(`/api/documents?${new URLSearchParams({ etat: 'a_verifier', limite: '4', ...filtres(null, espaces) })}`), enabled: !domaine });
-  const etat = useQuery({ queryKey: ['etat'], queryFn: lire<{ cle_presente: boolean }>('/api/etat') });
-  const envois = useQuery({ queryKey: ['envois'], queryFn: lire<Envoi[]>('/api/envois') });
-  const documents = liste.data?.pages.flatMap((p) => p.documents), total = liste.data?.pages[0]?.total ?? 0;
+  const address = useSearch(), category = new URLSearchParams(address).get('category'), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
+  usePage(category ?? t('Documents'));
+  const toSpaces = (n: number[]) => { const p = new URLSearchParams(filters(category, n.join())).toString(); go(p ? `/?${p}` : '/', { replace: true }); };
+  // The list stays on screen when the space changes, not when the category changes.
+  const list = useInfiniteQuery({ queryKey: ['documents', 'list', category, spaces], initialPageParam: 0, queryFn: ({ pageParam }) => call<{ total: number; documents: Summary[] }>('GET', `/api/documents?${new URLSearchParams({ limit: String(BATCH), offset: String(pageParam), ...filters(category, spaces) })}`), getNextPageParam: (d, p) => (p.length * BATCH < d.total ? p.length * BATCH : undefined), placeholderData: (d, q) => (q?.queryKey[2] === category ? d : undefined) });
+  const doubts = useQuery({ queryKey: ['documents', 'doubts', spaces], queryFn: read<{ total: number; documents: Summary[] }>(`/api/documents?${new URLSearchParams({ status: 'to_review', limit: '4', ...filters(null, spaces) })}`), enabled: !category });
+  const status = useQuery({ queryKey: ['status'], queryFn: read<{ key_present: boolean }>('/api/status') });
+  const uploads = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads') });
+  const documents = list.data?.pages.flatMap((p) => p.documents), total = list.data?.pages[0]?.total ?? 0;
   return <>
-    <BarreRecherche key={domaine} domaine={domaine} espaces={espaces} />
-    <FiltreEspaces choisis={choisis} changer={versEspaces} />
-    {etat.data?.cle_presente === false && <Alerte ton="info"><span>{riche(t('Il manque la clé du modèle qui lira vos documents. <a>La saisir maintenant</a>'), { a: (x) => <Link href="/engine">{x}</Link> })}</span></Alerte>}
-    <EnCours />
-    {!domaine && !!doutes.data?.total && <section aria-labelledby="t-doutes"><div className="rangee entre"><h2 id="t-doutes">{t('Un document à vérifier|{n} documents à vérifier', { n: doutes.data.total })}</h2>{doutes.data.total > 4 && <Link href="/review">{t('Tout vérifier')}</Link>}</div>
-      <div className="doutes">{doutes.data.documents.map((d) => <Link key={d.id} href={`/documents/${d.id}?verifier`} className="carte ligne"><Vignette page={d.premiere_page} /><span className="pile serre"><strong>{d.titre}</strong><span><mark>{raison(d.raisons[0] ?? '')}</mark></span></span></Link>)}</div></section>}
-    <section aria-labelledby="t-tous"><h1 id="t-tous" className="moyen">{domaine ?? t('Tous les documents')}</h1>
-      {liste.error && <Alerte>{messageDe(liste.error)}</Alerte>}
-      {documents && !documents.length && (domaine || espaces || !envois.data?.length) && <div className="carte vide"><p>{espaces ? t('Aucun document ici pour l’instant.') : domaine ? t('Aucun document dans ce domaine pour l’instant.') : t('Aucun document pour l’instant. Ajoutez une photo ou un PDF, ou déposez vos fichiers n’importe où sur cette page.')}</p>{domaine || espaces ? <Link href="/">{t('Voir tous les documents')}</Link> : <BoutonAjout className="plein" />}</div>}
-      {!!documents?.length && <div className="tableau"><table className="docs"><thead><tr><th scope="col">{t('Document')}</th><th scope="col">{t('Émetteur')}</th><th scope="col">{t('Domaine')}</th><th scope="col">{t('Date')}</th><th scope="col" className="droite">{t('Montant')}</th></tr></thead>
-        <tbody>{documents.map((d) => <tr key={d.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a') && !getSelection()?.toString()) aller(`/documents/${d.id}`); }}>
-          <th scope="row"><Link href={`/documents/${d.id}`}>{d.titre}</Link></th><td data-vide={!d.emetteur || undefined}>{d.emetteur}</td><td>{[d.domaine, d.espace].filter(Boolean).join(', ')}</td><td data-vide={!d.date || undefined}>{d.date && jour(d.date)}</td><td className="droite" data-vide={!d.montant || undefined}>{d.montant}</td></tr>)}</tbody></table></div>}
-      {liste.hasNextPage && <button type="button" className="bouton contour plus" disabled={liste.isFetchingNextPage} onClick={() => void liste.fetchNextPage()}>{t('Voir la suite ({n} document)|Voir la suite ({n} documents)', { n: total - documents!.length })}</button>}
+    <SearchBar key={category} category={category} spaces={spaces} />
+    <SpaceFilter chosen={chosen} change={toSpaces} />
+    {status.data?.key_present === false && <Notice tone="info"><span>{rich(t('The key for the model that will read your documents is missing. <a>Enter it now</a>'), { a: (x) => <Link href="/engine">{x}</Link> })}</span></Notice>}
+    <InProgress />
+    {!category && !!doubts.data?.total && <section aria-labelledby="t-doubts"><div className="row between"><h2 id="t-doubts">{t('One document to review|{n} documents to review', { n: doubts.data.total })}</h2>{doubts.data.total > 4 && <Link href="/review">{t('Review all')}</Link>}</div>
+      <div className="doubts">{doubts.data.documents.map((d) => <Link key={d.id} href={`/documents/${d.id}?check`} className="card item"><Thumbnail page={d.first_page} /><span className="stack tight"><strong>{d.title}</strong><span><mark>{describeReason(d.reasons[0] ?? '')}</mark></span></span></Link>)}</div></section>}
+    <section aria-labelledby="t-all"><h1 id="t-all" className="medium">{category ?? t('All documents')}</h1>
+      {list.error && <Notice>{messageOf(list.error)}</Notice>}
+      {documents && !documents.length && (category || spaces || !uploads.data?.length) && <div className="card empty"><p>{spaces ? t('No documents here yet.') : category ? t('No documents in this category yet.') : t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')}</p>{category || spaces ? <Link href="/">{t('See all documents')}</Link> : <AddButton className="filled" />}</div>}
+      {!!documents?.length && <div className="table"><table className="docs"><thead><tr><th scope="col">{t('Document')}</th><th scope="col">{t('Sender')}</th><th scope="col">{t('Category')}</th><th scope="col">{t('Date')}</th><th scope="col" className="right">{t('Amount')}</th></tr></thead>
+        <tbody>{documents.map((d) => <tr key={d.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a') && !getSelection()?.toString()) go(`/documents/${d.id}`); }}>
+          <th scope="row"><Link href={`/documents/${d.id}`}>{d.title}</Link></th><td data-empty={!d.sender || undefined}>{d.sender}</td><td>{[d.category, d.space].filter(Boolean).join(', ')}</td><td data-empty={!d.date || undefined}>{d.date && formatDay(d.date)}</td><td className="right" data-empty={!d.amount || undefined}>{d.amount}</td></tr>)}</tbody></table></div>}
+      {list.hasNextPage && <button type="button" className="button outline more" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('See more ({n} document)|See more ({n} documents)', { n: total - documents!.length })}</button>}
     </section></>;
 };
 
-export const Recherche = () => {
-  const adresse = useSearch(), choisis = espacesDe(adresse), espaces = choisis.join(), [, aller] = useLocation();
-  const p = new URLSearchParams(adresse), q = p.get('q') ?? '', domaine = p.get('domaine');
-  usePage(q || t('Recherche'));
-  const r = useQuery({ queryKey: ['recherche', q, domaine, espaces], enabled: !!q, placeholderData: keepPreviousData, queryFn: lire<{ sens: boolean; resultats: { page: number; extrait: string; document: Resume }[] }>(`/api/recherche?${new URLSearchParams({ q, limite: '20', ...filtres(domaine, espaces) })}`) });
-  const domaines = useDomaines(espaces);
-  const lien = (d: string | null, e = espaces) => `/search?${new URLSearchParams({ q, ...filtres(d, e) })}`;
-  const n = r.data?.resultats.length ?? 0;
+export const Search = () => {
+  const address = useSearch(), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
+  const p = new URLSearchParams(address), q = p.get('q') ?? '', category = p.get('category');
+  usePage(q || t('Search##title'));
+  const r = useQuery({ queryKey: ['search', q, category, spaces], enabled: !!q, placeholderData: keepPreviousData, queryFn: read<{ by_meaning: boolean; results: { page: number; excerpt: string; document: Summary }[] }>(`/api/search?${new URLSearchParams({ q, limit: '20', ...filters(category, spaces) })}`) });
+  const categories = useCategories(spaces);
+  const link = (d: string | null, e = spaces) => `/search?${new URLSearchParams({ q, ...filters(d, e) })}`;
+  const n = r.data?.results.length ?? 0;
   return <>
-    <BarreRecherche key={q} depart={q} domaine={domaine} espaces={espaces} ajout={false} />
-    <FiltreEspaces choisis={choisis} changer={(n) => aller(lien(domaine, n.join()), { replace: true })} />
-    <nav aria-label={t('Filtrer par domaine')} className="filtres"><Link href={lien(null)} replace aria-current={!domaine ? 'true' : undefined}>{t('Tous les domaines')}</Link>{domaines.data?.filter((d) => d.documents || d.nom === domaine).map((d) => <Link key={d.id} replace href={lien(d.nom)} aria-current={domaine === d.nom ? 'true' : undefined}>{d.nom}</Link>)}</nav>
-    <h1 className="moyen" aria-live="polite">{!q ? t('Que cherchez-vous ?') : r.error ? t('La recherche a échoué') : !r.data ? t('Recherche…') : n ? (domaine ? t('{n} document dans {domaine}|{n} documents dans {domaine}', { n, domaine }) : t('{n} document|{n} documents', { n })) : t('Aucun document trouvé')}</h1>
-    {r.error && <Alerte>{messageDe(r.error)}</Alerte>}
-    {r.data && !r.data.sens && <Alerte ton="info">{t('Recherche par mots exacts seulement : le modèle de recherche ne répond pas.')}</Alerte>}
-    {r.data && !n && <p>{espaces ? riche(t('Essayez avec d’autres mots, ou <a>cherchez partout</a>.'), { a: (x) => <Link href={lien(null, '')}>{x}</Link> }) : domaine ? riche(t('Essayez avec d’autres mots, ou <a>cherchez dans tous les domaines</a>.'), { a: (x) => <Link href={lien(null)}>{x}</Link> }) : t('Essayez avec d’autres mots.')}</p>}
-    <ul className={`resultats ${r.isPlaceholderData ? 'ancien' : ''}`}>{r.data?.resultats.map(({ document: d, page, extrait }) => <li key={d.id}><Link href={`/documents/${d.id}?page=${page}`} className="carte ligne"><Vignette page={d.premiere_page} taille="moyenne" /><span className="pile serre"><strong className="grand">{d.titre}</strong><span className="discret">{[d.emetteur, d.domaine, d.espace, d.date && jour(d.date)].filter(Boolean).join(', ')}</span><span className="extrait">{riche(t('Page {page} : « <e>extrait</e> »', { page }), { e: () => marquer(extrait, q).map((x, i) => (x.m ? <mark key={i}>{x.t}</mark> : x.t)) })}</span></span></Link></li>)}</ul></>;
+    <SearchBar key={q} start={q} category={category} spaces={spaces} withAdd={false} />
+    <SpaceFilter chosen={chosen} change={(n) => go(link(category, n.join()), { replace: true })} />
+    <nav aria-label={t('Filter by category')} className="filters"><Link href={link(null)} replace aria-current={!category ? 'true' : undefined}>{t('All categories')}</Link>{categories.data?.filter((d) => d.documents || d.name === category).map((d) => <Link key={d.id} replace href={link(d.name)} aria-current={category === d.name ? 'true' : undefined}>{d.name}</Link>)}</nav>
+    <h1 className="medium" aria-live="polite">{!q ? t('What are you looking for?') : r.error ? t('The search failed') : !r.data ? t('Searching…') : n ? (category ? t('{n} document in {category}|{n} documents in {category}', { n, category }) : t('{n} document|{n} documents', { n })) : t('No documents found')}</h1>
+    {r.error && <Notice>{messageOf(r.error)}</Notice>}
+    {r.data && !r.data.by_meaning && <Notice tone="info">{t('Exact word search only: the search model is not answering.')}</Notice>}
+    {r.data && !n && <p>{spaces ? rich(t('Try other words, or <a>search everywhere</a>.'), { a: (x) => <Link href={link(null, '')}>{x}</Link> }) : category ? rich(t('Try other words, or <a>search in all categories</a>.'), { a: (x) => <Link href={link(null)}>{x}</Link> }) : t('Try other words.')}</p>}
+    <ul className={`results ${r.isPlaceholderData ? 'stale' : ''}`}>{r.data?.results.map(({ document: d, page, excerpt }) => <li key={d.id}><Link href={`/documents/${d.id}?page=${page}`} className="card item"><Thumbnail page={d.first_page} size="medium" /><span className="stack tight"><strong className="big">{d.title}</strong><span className="muted">{[d.sender, d.category, d.space, d.date && formatDay(d.date)].filter(Boolean).join(', ')}</span><span className="excerpt">{rich(t('Page {page}: “<e>excerpt</e>”', { page }), { e: () => highlight(excerpt, q).map((x, i) => (x.m ? <mark key={i}>{x.t}</mark> : x.t)) })}</span></span></Link></li>)}</ul></>;
 };

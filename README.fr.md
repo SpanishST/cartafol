@@ -42,7 +42,7 @@ Les images ajoutées ensemble sont lues dans l'ordre de leurs noms, et l'IA sép
 
 Quand une photo montre une feuille posée sur une table, l'IA donne aussi ses quatre coins, et le serveur la découpe et la redresse. Si le résultat est raté, un bouton sur la page du document remet la photo entière. Le fichier d'origine est toujours gardé.
 
-Mot de passe oublié : `npm run cli oublier`, serveur lancé, puis recharger la page.
+Mot de passe oublié : `npm run cli forget`, serveur lancé, puis recharger la page.
 
 Les réglages peuvent aussi venir d'un fichier `.env`, voir `.env.example`. Ce qui est enregistré dans l'interface l'emporte. Les clés y sont chiffrées avec `data/secret-key` : sauvegardez tout le dossier `data`.
 
@@ -50,10 +50,10 @@ En ligne de commande :
 
 | Commande | Effet |
 | --- | --- |
-| `npm run cli envoyer photo1.jpg photo2.jpg` | Envoie les fichiers ensemble |
-| `npm run cli chercher machine à laver` | Cherche par mots et par sens |
-| `npm run cli -- envoyer contrat.pdf --space=Pro` | Envoie dans un espace. Marche aussi avec `chercher` |
-| `npm run cli voir 3` | Affiche le document 3 : contenu et champs lus |
+| `npm run cli send photo1.jpg photo2.jpg` | Envoie les fichiers ensemble |
+| `npm run cli search machine à laver` | Cherche par mots et par sens |
+| `npm run cli -- send contrat.pdf --space=Pro` | Envoie dans un espace. Marche aussi avec `search` |
+| `npm run cli show 3` | Affiche le document 3 : contenu et champs lus |
 
 Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
 
@@ -66,8 +66,8 @@ Sans clé, les envois sont gardés et lus dès que la clé est renseignée.
 
 Chaque langue tient dans un seul fichier de `core/src/shared/locales` : textes, pluriels, formats des nombres et des dates, domaines de départ, et ce qu'il faut à l'IA pour l'écrire. Pour le portugais :
 
-1. Copier `en.ts` en `pt.ts`, le traduire, et remplacer `Anglais` par `Fichier` (deux fois). Les clés sont les textes français : ne pas y toucher.
-2. Ajouter `pt` à `LANGUES` dans `core/src/shared/i18n.ts`, et à `core/src/shared/translations.ts`.
+1. Copier `es.ts` en `pt.ts` et le traduire. Les clés sont les textes anglais : ne pas y toucher.
+2. Ajouter `pt` à `LANGUAGES` dans `core/src/shared/i18n.ts`, et à `core/src/shared/translations.ts`.
 3. Lancer `npm run types` et `npm test` : ils contrôlent les trous, les balises, les pluriels et les domaines.
 
 La langue apparaît alors dans l'interface web, l'app, Telegram et les consignes de l'IA. Une traduction partielle marche : ce qui manque s'affiche en anglais. `npm run languages` montre l'avancement de chaque langue, et `npm run languages -- pt` ce qui manque. Les régions comme `pt-BR` sont acceptées. Les langues écrites de droite à gauche ne le sont pas encore : il faudrait d'abord adapter les écrans.
@@ -161,7 +161,7 @@ L'adresse est `/mcp`, en Streamable HTTP, avec l'en-tête `Authorization: Bearer
 
 `docker compose up -d --build`, puis ouvrir http://adresse-du-serveur:8080. Aucun fichier à préparer. Tout est dans le volume `data`.
 
-Mot de passe oublié : `docker compose exec cartafol node server/src/cli.ts oublier`. Le jeton d'accès à l'API se lit avec `docker compose exec cartafol cat /data/token.txt`.
+Mot de passe oublié : `docker compose exec cartafol node server/src/cli.ts forget`. Le jeton d'accès à l'API se lit avec `docker compose exec cartafol cat /data/token.txt`.
 
 Le port 8080 est en HTTP simple : ne l'exposez pas sur Internet sans HTTPS devant.
 
@@ -176,23 +176,23 @@ Facultatif : compare plusieurs modèles sur vos documents.
 
 | Commande | Effet |
 | --- | --- |
-| `npm run bench -- verifier` | Contrôle les fichiers, sans rien envoyer |
-| `npm run bench -- lire` | Fait lire chaque document par chaque modèle. Relancer reprend sans repayer |
-| `npm run bench -- attendus` | Préremplit `bench/data/expected.json` avec les valeurs lues |
-| `npm run bench -- recherche` | Joue les recherches de `bench/data/searches.json` |
-| `npm run bench -- rapport` | Compare les modèles et écrit `bench/results/report.md` |
+| `npm run bench -- check` | Contrôle les fichiers, sans rien envoyer |
+| `npm run bench -- read` | Fait lire chaque document par chaque modèle. Relancer reprend sans repayer |
+| `npm run bench -- expected` | Préremplit `bench/data/expected.json` avec les valeurs lues |
+| `npm run bench -- search` | Joue les recherches de `bench/data/searches.json` |
+| `npm run bench -- report` | Compare les modèles et écrit `bench/results/report.md` |
 
-Après `attendus`, comparer chaque document avec le papier, corriger, puis passer `verifie` à `true`. Seuls les documents vérifiés sont notés.
+Après `expected`, comparer chaque document avec le papier, corriger, puis passer `verified` à `true`. Seuls les documents vérifiés sont notés.
 
 `searches.json` contient une vingtaine de recherches et le document attendu, soit le nom du fichier sans extension ou celui du dossier :
 
 ```json
-[{ "requete": "machine à laver en panne", "document": "garantie-lave-linge" }]
+[{ "query": "machine à laver en panne", "document": "garantie-lave-linge" }]
 ```
 
 Formats acceptés : JPEG, PNG, WebP et PDF. Le HEIC doit être converti.
 
-Les modèles comparés sont dans `bench/models.json`, les domaines dans `bench/domains.json`.
+Les modèles comparés sont dans `bench/models.json`, les domaines dans `bench/categories.json`.
 
 ## Confidentialité
 
@@ -223,11 +223,13 @@ L'app Android garde les cent derniers documents ouverts sur le téléphone. Elle
 | `mobile` | App Android (Expo), installée à part |
 | `bench` | Banc d'essai des modèles |
 
+Le code, ses commentaires et ses messages sont en anglais. Les autres langues se trouvent seulement dans `core/src/shared/locales`.
+
 ## Tests
 
 `npm test`, `npm run types`, et `npm run test:web` pour les parcours dans un vrai navigateur, dans toutes les langues (Edge, ou `TEST_BROWSER=chrome`). Tous utilisent un faux modèle, sans clé ni document réel.
 
-Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android démarré, `node build.mjs --emulator` et `node test/emulator.ts cartafol-1.1.0-emulator.apk`.
+Pour l'app : `npm run types` dans `mobile`, puis, avec un émulateur Android démarré, `node build.mjs --emulator` et `node test/emulator.ts cartafol-1.2.1-emulator.apk`.
 
 ## Licence
 

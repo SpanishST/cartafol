@@ -1,20 +1,20 @@
-import type { Langue } from './i18n.ts';
+import type { Language } from './i18n.ts';
 
-/** Ce que l’API renvoie. Partagé par l’interface web et l’app, sans dépendance. */
-export type Resume = { id: number; titre: string; description: string; type: string; domaine: string | null; /** Absent s'il n'y a qu'un espace. */ espace: string | null; espace_id: number; emetteur: string | null; date: string | null; etat: 'en_cours' | 'classe' | 'a_verifier'; raisons: string[]; pages: number; ajoute_le: string; envoi: string; premiere_page: number; montant: string | null };
-export type Champ = { id: number; cle: string; nature: 'date' | 'montant' | 'reference' | 'autre'; valeur: string; page: number | null; citation: string | null; probleme: string | null };
-export type Question = { sorte: 'classement' | 'date' | 'emetteur' | 'champ' | 'libre'; question: string; detail: string; champ: number | null; choix: { libelle: string; valeur: string }[] };
-export type Fiche = Resume & { champs: Champ[]; contenu: { id: number; page: number; contenu: string; fichier: number; recadree: boolean }[]; question: Question | null; corrections?: number[] };
-export type Modification = { titre?: string; description?: string; domaine?: string; espace?: number; emetteur?: string; date?: string | null; champs?: { id: number; valeur: string }[]; verifie?: true };
-export type Envoi = { id: string | null; etat: 'en_cours' | 'termine' | 'echec' | 'doublon'; erreur: string | null; attente: string | null; pages: number; pages_lues: number; documents: Resume[]; noms: string[]; doublons?: { nom: string; envoi: string | null }[] };
-export type Domaine = { id: number; nom: string; description: string; protege: number; documents: number };
-export type Espace = { id: number; nom: string; protege: number; documents: number };
-export type Candidat = Pick<Resume, 'id' | 'titre' | 'emetteur' | 'domaine' | 'premiere_page'>;
-export type Reglages = { langue: Langue; url: string; cle: string | null; modele: string; modele_texte: string; raisonnement: 'none' | 'low' | 'medium' | 'high'; modele_recherche: string; /** Vide : le même service que pour lire les documents. */ url_recherche: string; cle_recherche: string | null; plafond: number; depense: number; index: { total: number; faits: number }; a_ressaisir: string[] };
-export type Essai = { ok: false; erreur: string } | { ok: true; titre: string; domaine: string; montant_lu: boolean; date_lue: boolean; secondes: number; cout: number; erreur_recherche: string | null };
-export type Telegram = { actif: boolean; etat: 'arrete' | 'connexion' | 'connecte' | 'injoignable' | 'refuse'; bot: string | null; comptes: { id: number; nom: string; relie_le: string }[]; effacer: boolean };
-export type Session = { configure: boolean; connecte: boolean; /** Faux tant que personne n’a choisi la langue des fiches. */ langue_choisie: boolean };
-export type Appareils = { appareils: { id: number; nom: string; relie_le: string; vu_le: string }[]; adresses: string[] };
-/** Agent IA relié par MCP. */
-export type Agent = { id: number; nom: string; modifier: boolean; cree_le: string; /** null tant qu'il ne s'est pas connecté. */ vu_le: string | null };
-export type Trouve = { page: number; extrait: string; document: Resume };
+/** What the API returns. Shared by the web interface and the app, without dependencies. */
+export type Summary = { id: number; title: string; description: string; type: string; category: string | null; /** null when there is only one space. */ space: string | null; space_id: number; sender: string | null; date: string | null; status: 'reading' | 'filed' | 'to_review'; reasons: string[]; pages: number; added_at: string; upload: string; first_page: number; amount: string | null };
+export type Field = { id: number; key: string; kind: 'date' | 'amount' | 'reference' | 'other'; value: string; page: number | null; quote: string | null; problem: string | null };
+export type Question = { kind: 'classification' | 'date' | 'sender' | 'field' | 'free'; question: string; detail: string; field: number | null; choices: { label: string; value: string }[] };
+export type Details = Summary & { fields: Field[]; content: { id: number; page: number; content: string; file: number; cropped: boolean }[]; question: Question | null; corrections?: number[] };
+export type Change = { title?: string; description?: string; category?: string; space?: number; sender?: string; date?: string | null; fields?: { id: number; value: string }[]; verified?: true };
+export type Upload = { id: string | null; status: 'reading' | 'done' | 'failed' | 'duplicate'; error: string | null; waiting_reason: string | null; pages: number; pages_read: number; documents: Summary[]; names: string[]; duplicates?: { name: string; upload: string | null }[] };
+export type Category = { id: number; name: string; description: string; built_in: number; documents: number };
+export type Space = { id: number; name: string; built_in: number; documents: number };
+export type Candidate = Pick<Summary, 'id' | 'title' | 'sender' | 'category' | 'first_page'>;
+export type Settings = { language: Language; url: string; key: string | null; model: string; text_model: string; reasoning: 'none' | 'low' | 'medium' | 'high'; search_model: string; /** Empty: the same service as for reading documents. */ search_url: string; search_key: string | null; limit: number; spent: number; index: { total: number; done: number }; to_reenter: string[] };
+export type EngineTest = { ok: false; error: string } | { ok: true; title: string; category: string; amount_read: boolean; date_read: boolean; seconds: number; cost: number; search_error: string | null };
+export type Telegram = { active: boolean; status: 'stopped' | 'connecting' | 'connected' | 'unreachable' | 'refused'; bot: string | null; accounts: { id: number; name: string; linked_at: string }[]; erase: boolean };
+export type Session = { configured: boolean; signed_in: boolean; /** False until someone has chosen the language of the records. */ language_chosen: boolean };
+export type Devices = { devices: { id: number; name: string; linked_at: string; last_seen_at: string }[]; addresses: string[] };
+/** AI agent connected over MCP. */
+export type Agent = { id: number; name: string; can_edit: boolean; created_at: string; /** null until it has connected. */ last_seen_at: string | null };
+export type Found = { page: number; excerpt: string; document: Summary };

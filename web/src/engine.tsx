@@ -1,87 +1,87 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { appeler, lire, type Essai, type Reglages } from './api.ts';
-import { Alerte, Champ, Icone, messageDe, useAvis, usePage } from './common.tsx';
-import { locale, type Langue } from '../../core/src/shared/i18n.ts';
-import { dollars, lireMontant } from '../../core/src/shared/text.ts';
-import { ListeLangues, t } from './i18n.tsx';
+import { call, read, type EngineTest, type Settings } from './api.ts';
+import { Notice, Field, Icon, messageOf, useToast, usePage } from './common.tsx';
+import { locale, type Language } from '../../core/src/shared/i18n.ts';
+import { dollars, parseAmount } from '../../core/src/shared/text.ts';
+import { LanguageList, t } from './i18n.tsx';
 
-export const Moteur = () => {
-  usePage(t('Moteur IA'));
-  const { data, error } = useQuery({ queryKey: ['reglages'], queryFn: lire<Reglages>('/api/reglages'), refetchInterval: (q) => (q.state.data && q.state.data.index.faits < q.state.data.index.total ? 3000 : false) });
-  return <div className="etroit"><h1>{t('Qui lit vos documents ?')}</h1><p className="chapeau">{t('Les pages, puis leur texte, sont envoyés au service choisi. C’est le seul réglage nécessaire pour commencer.')}</p>
-    {error && <Alerte>{messageDe(error)}</Alerte>}
-    {!!data?.a_ressaisir.length && <Alerte>{t('La clé de chiffrement du serveur a changé : saisissez de nouveau vos clés et jetons.')}</Alerte>}
-    {data && <><Cle r={data} /><LangueFiches r={data} /><Recherche r={data} /><Plafond r={data} /></>}</div>;
+export const Engine = () => {
+  usePage(t('AI engine'));
+  const { data, error } = useQuery({ queryKey: ['settings'], queryFn: read<Settings>('/api/settings'), refetchInterval: (q) => (q.state.data && q.state.data.index.done < q.state.data.index.total ? 3000 : false) });
+  return <div className="narrow"><h1>{t('Who reads your documents?')}</h1><p className="lead">{t('The pages, then their text, are sent to the service you choose. This is the only setting you need to get started.')}</p>
+    {error && <Notice>{messageOf(error)}</Notice>}
+    {!!data?.to_reenter.length && <Notice>{t('The server’s encryption key has changed: enter your keys and tokens again.')}</Notice>}
+    {data && <><Key r={data} /><RecordsLanguage r={data} /><Search r={data} /><Budget r={data} /></>}</div>;
 };
 
-const useEnregistrer = () => {
+const useSave = () => {
   const client = useQueryClient();
-  return async (p: object) => { const r = await appeler<Reglages>('PATCH', '/api/reglages', p); client.setQueryData(['reglages'], r); for (const k of ['etat', 'envois']) void client.invalidateQueries({ queryKey: [k] }); return r; };
+  return async (p: object) => { const r = await call<Settings>('PATCH', '/api/settings', p); client.setQueryData(['settings'], r); for (const k of ['status', 'uploads']) void client.invalidateQueries({ queryKey: [k] }); return r; };
 };
 
-const Cle = ({ r }: { r: Reglages }) => {
-  const client = useQueryClient(), enregistrer = useEnregistrer(), modeles = useQuery({ queryKey: ['modeles', r.url], queryFn: lire<string[]>('/api/reglages/modeles'), staleTime: Infinity });
-  const [url, setUrl] = useState(r.url), [cle, setCle] = useState(''), [modele, setModele] = useState(r.modele), [texte, setTexte] = useState(r.modele_texte), [raisonnement, setRaisonnement] = useState(r.raisonnement);
-  const [occupe, setOccupe] = useState(false), [erreur, setErreur] = useState<string | null>(null), [essai, setEssai] = useState<Essai | null>(null);
-  const valider = async (e: FormEvent) => {
-    e.preventDefault(); setOccupe(true); setErreur(null); setEssai(null);
-    try { const n = await enregistrer({ url, modele, modele_texte: texte, raisonnement, ...(cle ? { cle } : {}) }); setUrl(n.url); setCle(''); setEssai(await appeler<Essai>('POST', '/api/reglages/tester')); void client.invalidateQueries({ queryKey: ['reglages'] }); } catch (x) { setErreur(messageDe(x)); }
-    setOccupe(false);
+const Key = ({ r }: { r: Settings }) => {
+  const client = useQueryClient(), save = useSave(), models = useQuery({ queryKey: ['models', r.url], queryFn: read<string[]>('/api/settings/models'), staleTime: Infinity });
+  const [url, setUrl] = useState(r.url), [key, setKey] = useState(''), [model, setModel] = useState(r.model), [text, setText] = useState(r.text_model), [reasoning, setReasoning] = useState(r.reasoning);
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [test, setTest] = useState<EngineTest | null>(null);
+  const validate = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setError(null); setTest(null);
+    try { const n = await save({ url, model, text_model: text, reasoning, ...(key ? { key } : {}) }); setUrl(n.url); setKey(''); setTest(await call<EngineTest>('POST', '/api/settings/test')); void client.invalidateQueries({ queryKey: ['settings'] }); } catch (x) { setError(messageOf(x)); }
+    setBusy(false);
   };
-  return <form className="carte pile" onSubmit={valider}><h2>{t('Clé API')}</h2><p className="discret">{t('OpenRouter, ou un service compatible avec l’API d’OpenAI. Seuls les fournisseurs déclarés sans conservation des données sont acceptés par OpenRouter pour ces demandes.')}</p>
-    <div className="grille">
-      <Champ label={t('Adresse du service')}>{(p) => <input {...p} type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />}</Champ>
-      <Champ label={t('Clé')} aide={r.cle ? t('Une clé est enregistrée, elle finit par {fin}.', { fin: r.cle }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.cle} placeholder={r.cle ? t('Laisser vide pour la garder') : t('Collez votre clé')} value={cle} onChange={(e) => setCle(e.target.value)} />}</Champ>
-      <Champ label={t('Modèle pour lire les images')}>{(p) => <input {...p} list="modeles" required value={modele} onChange={(e) => setModele(e.target.value)} />}</Champ>
-      <Champ label={t('Modèle pour classer')}>{(p) => <input {...p} placeholder={t('Le même')} value={texte} onChange={(e) => setTexte(e.target.value)} />}</Champ>
-      <Champ label={t('Raisonnement')} aide={t('Certains modèles refusent « Aucun ». « Léger » est plus lent et plus cher.')}>{(p) => <select {...p} value={raisonnement} onChange={(e) => setRaisonnement(e.target.value as Reglages['raisonnement'])}><option value="none">{t('Aucun')}</option><option value="low">{t('Léger')}</option><option value="medium">{t('Moyen')}</option><option value="high">{t('Poussé')}</option></select>}</Champ>
-    </div><datalist id="modeles">{modeles.data?.map((m) => <option key={m} value={m} />)}</datalist>
-    <div className="rangee"><button className="bouton plein" disabled={occupe}>{occupe ? t('Lecture de la facture d’exemple…') : t('Enregistrer et tester')}</button></div>
-    {erreur && <Alerte>{erreur}</Alerte>}
-    {essai && !essai.ok && <Alerte>{t('Réglages enregistrés, mais le test échoue. {erreur}', { erreur: essai.erreur })}</Alerte>}
-    {essai?.ok && <Alerte ton={essai.montant_lu && essai.date_lue && !essai.erreur_recherche ? 'bien' : 'info'}><div className="pile serre"><strong className="rangee serre">{essai.montant_lu && essai.date_lue && <Icone nom="check" />}{essai.montant_lu && essai.date_lue ? t('La facture d’exemple est bien lue') : t('Le modèle répond, mais lit mal la facture d’exemple')}</strong>
-      <span>{t('« {titre} », dans {domaine}.', { titre: essai.titre, domaine: essai.domaine })} {essai.montant_lu ? t('Montant juste.') : t('Montant faux.')} {essai.date_lue ? t('Date juste.') : t('Date fausse.')} {essai.secondes.toLocaleString(locale(), { maximumFractionDigits: 1 })}{'\u00a0'}s, {dollars(essai.cout)}.</span>
-      {essai.erreur_recherche && <span>{t('La recherche par le sens ne marche pas : {erreur}', { erreur: essai.erreur_recherche })}</span>}</div></Alerte>}</form>;
+  return <form className="card stack" onSubmit={validate}><h2>{t('API key')}</h2><p className="muted">{t('OpenRouter, or a service compatible with the OpenAI API. For these requests, OpenRouter only accepts providers that declare they keep no data.')}</p>
+    <div className="grid">
+      <Field label={t('Service address')}>{(p) => <input {...p} type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />}</Field>
+      <Field label={t('Key')} help={r.key ? t('A key is saved, it ends in {end}.', { end: r.key }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.key} placeholder={r.key ? t('Leave empty to keep it') : t('Paste your key')} value={key} onChange={(e) => setKey(e.target.value)} />}</Field>
+      <Field label={t('Model for reading images')}>{(p) => <input {...p} list="models" required value={model} onChange={(e) => setModel(e.target.value)} />}</Field>
+      <Field label={t('Model for filing')}>{(p) => <input {...p} placeholder={t('The same')} value={text} onChange={(e) => setText(e.target.value)} />}</Field>
+      <Field label={t('Reasoning')} help={t('Some models refuse “None”. “Light” is slower and more expensive.')}>{(p) => <select {...p} value={reasoning} onChange={(e) => setReasoning(e.target.value as Settings['reasoning'])}><option value="none">{t('None')}</option><option value="low">{t('Light')}</option><option value="medium">{t('Medium')}</option><option value="high">{t('Deep')}</option></select>}</Field>
+    </div><datalist id="models">{models.data?.map((m) => <option key={m} value={m} />)}</datalist>
+    <div className="row"><button className="button filled" disabled={busy}>{busy ? t('Reading the sample invoice…') : t('Save and test')}</button></div>
+    {error && <Notice>{error}</Notice>}
+    {test && !test.ok && <Notice>{t('Settings saved, but the test fails. {error}', { error: test.error })}</Notice>}
+    {test?.ok && <Notice tone={test.amount_read && test.date_read && !test.search_error ? 'good' : 'info'}><div className="stack tight"><strong className="row tight">{test.amount_read && test.date_read && <Icon name="check" />}{test.amount_read && test.date_read ? t('The sample invoice was read correctly') : t('The model answers, but misreads the sample invoice')}</strong>
+      <span>{t('“{title}”, in {category}.', { title: test.title, category: test.category })} {test.amount_read ? t('Correct amount.') : t('Wrong amount.')} {test.date_read ? t('Correct date.') : t('Wrong date.')} {test.seconds.toLocaleString(locale(), { maximumFractionDigits: 1 })}{'\u00a0'}s, {dollars(test.cost)}.</span>
+      {test.search_error && <span>{t('Search by meaning does not work: {error}', { error: test.search_error })}</span>}</div></Notice>}</form>;
 };
 
-/** Une seule langue pour toute la maison : les fiches sont partagées, contrairement à la langue de l'interface. */
-const LangueFiches = ({ r }: { r: Reglages }) => {
-  const client = useQueryClient(), enregistrer = useEnregistrer(), avis = useAvis();
-  const choisir = async (langue: Langue) => { try { await enregistrer({ langue }); for (const k of ['domaines', 'espaces', 'documents', 'document']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Langue des fiches enregistrée.') }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
-  return <section aria-labelledby="t-langue"><h2 id="t-langue">{t('Langue des fiches')}</h2><p className="discret">{t('L’IA écrit les titres et les descriptions dans cette langue, pour tout le monde. Vaut pour les prochains documents. Les domaines de départ que vous n’avez pas modifiés sont traduits aussi.')}</p>
-    <div className="grille seule"><Champ label={t('Titres et descriptions en')}>{(p) => <ListeLangues {...p} valeur={r.langue} choisir={(l) => void choisir(l)} />}</Champ></div></section>;
+/** A single language for the whole household: the records are shared, unlike the language of the interface. */
+const RecordsLanguage = ({ r }: { r: Settings }) => {
+  const client = useQueryClient(), save = useSave(), toast = useToast();
+  const choose = async (language: Language) => { try { await save({ language }); for (const k of ['categories', 'spaces', 'documents', 'document']) void client.invalidateQueries({ queryKey: [k] }); toast({ text: t('Language of your records saved.') }); } catch (e) { toast({ text: messageOf(e), error: true }); } };
+  return <section aria-labelledby="t-language"><h2 id="t-language">{t('Language of your records')}</h2><p className="muted">{t('The AI writes titles and descriptions in this language, for everyone. Applies to future documents. The starting categories you have not changed are translated too.')}</p>
+    <div className="grid single"><Field label={t('Titles and descriptions in')}>{(p) => <LanguageList {...p} value={r.language} choose={(l) => void choose(l)} />}</Field></div></section>;
 };
 
-const Recherche = ({ r }: { r: Reglages }) => {
-  const client = useQueryClient(), enregistrer = useEnregistrer(), avis = useAvis(), pret = r.index.faits >= r.index.total;
-  const [m, setM] = useState(r.modele_recherche), [aPart, setAPart] = useState(!!r.url_recherche), [url, setUrl] = useState(r.url_recherche), [cle, setCle] = useState('');
-  const [occupe, setOccupe] = useState(false), [essai, setEssai] = useState<{ erreur: string | null; enregistre: boolean } | null>(null);
-  const valider = async (e: FormEvent) => {
-    e.preventDefault(); setOccupe(true); setEssai(null);
-    let enregistre = false;
+const Search = ({ r }: { r: Settings }) => {
+  const client = useQueryClient(), save = useSave(), toast = useToast(), ready = r.index.done >= r.index.total;
+  const [m, setM] = useState(r.search_model), [separate, setSeparate] = useState(!!r.search_url), [url, setUrl] = useState(r.search_url), [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false), [test, setTest] = useState<{ error: string | null; saved: boolean } | null>(null);
+  const validate = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setTest(null);
+    let saved = false;
     try {
-      const n = await enregistrer({ modele_recherche: m, url_recherche: aPart ? url : '', ...(aPart && cle ? { cle_recherche: cle } : {}) });
-      enregistre = true; setUrl(n.url_recherche); setCle('');
-      setEssai({ ...await appeler<{ erreur: string | null }>('POST', '/api/reglages/tester-recherche'), enregistre }); void client.invalidateQueries({ queryKey: ['reglages'] });
-    } catch (x) { setEssai({ erreur: messageDe(x), enregistre }); }
-    setOccupe(false);
+      const n = await save({ search_model: m, search_url: separate ? url : '', ...(separate && key ? { search_key: key } : {}) });
+      saved = true; setUrl(n.search_url); setKey('');
+      setTest({ ...await call<{ error: string | null }>('POST', '/api/settings/test-search'), saved }); void client.invalidateQueries({ queryKey: ['settings'] });
+    } catch (x) { setTest({ error: messageOf(x), saved }); }
+    setBusy(false);
   };
-  const reconstruire = async () => { try { client.setQueryData(['reglages'], await appeler<Reglages>('POST', '/api/reglages/index')); avis({ texte: t('L’index est en reconstruction.') }); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } };
-  return <section aria-labelledby="t-sens"><h2 id="t-sens">{t('Recherche par le sens')}</h2><p className="discret">{t('Elle retrouve un document décrit avec d’autres mots que les siens. Changer de modèle refait tout l’index.')}</p>
-    <form className="pile" onSubmit={valider}><div className="grille">
-      <Champ label={t('Service')} aide={aPart ? t('Il reçoit le texte des documents et vos recherches.') : r.url}>{(p) => <select {...p} value={aPart ? 'autre' : 'meme'} onChange={(e) => setAPart(e.target.value === 'autre')}><option value="meme">{t('Le même que pour lire les documents')}</option><option value="autre">{t('Un autre service')}</option></select>}</Champ>
-      {aPart && <><Champ label={t('Adresse du service')}>{(p) => <input {...p} type="url" required placeholder="https://api.openai.com/v1" value={url} onChange={(e) => setUrl(e.target.value)} />}</Champ>
-        <Champ label={t('Clé')} aide={r.cle_recherche ? t('Une clé est enregistrée, elle finit par {fin}.', { fin: r.cle_recherche }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.cle_recherche} placeholder={r.cle_recherche ? t('Laisser vide pour la garder') : t('Collez votre clé')} value={cle} onChange={(e) => setCle(e.target.value)} />}</Champ></>}
-      <Champ label={t('Modèle')} aide={!r.index.total ? t('Aucun document à indexer.') : pret ? t('{n} passage indexé.|{n} passages indexés.', { n: r.index.total }) : t('Indexation : {faits} passages sur {total}.', { faits: r.index.faits, total: r.index.total })}>{(p) => <input {...p} required value={m} onChange={(e) => setM(e.target.value)} />}</Champ>
-    </div><div className="rangee"><button className="bouton contour" disabled={occupe}>{occupe ? t('Test en cours…') : t('Enregistrer et tester')}</button><button type="button" className="bouton nu" disabled={!r.index.total} onClick={() => void reconstruire()}>{t('Reconstruire l’index')}</button></div>
-    {essai && (essai.erreur === null ? <Alerte ton="bien">{t('Réglages enregistrés, la recherche par le sens marche.')}</Alerte> : <Alerte>{essai.enregistre ? t('Réglages enregistrés, mais le test échoue. {erreur}', { erreur: essai.erreur }) : essai.erreur}</Alerte>)}</form></section>;
+  const rebuild = async () => { try { client.setQueryData(['settings'], await call<Settings>('POST', '/api/settings/index')); toast({ text: t('The index is being rebuilt.') }); } catch (e) { toast({ text: messageOf(e), error: true }); } };
+  return <section aria-labelledby="t-meaning"><h2 id="t-meaning">{t('Search by meaning')}</h2><p className="muted">{t('It finds a document described in words other than its own. Changing the model rebuilds the whole index.')}</p>
+    <form className="stack" onSubmit={validate}><div className="grid">
+      <Field label={t('Service')} help={separate ? t('It receives the text of the documents and your searches.') : r.url}>{(p) => <select {...p} value={separate ? 'other' : 'same'} onChange={(e) => setSeparate(e.target.value === 'other')}><option value="same">{t('Same as for reading documents')}</option><option value="other">{t('Another service')}</option></select>}</Field>
+      {separate && <><Field label={t('Service address')}>{(p) => <input {...p} type="url" required placeholder="https://api.openai.com/v1" value={url} onChange={(e) => setUrl(e.target.value)} />}</Field>
+        <Field label={t('Key')} help={r.search_key ? t('A key is saved, it ends in {end}.', { end: r.search_key }) : undefined}>{(p) => <input {...p} type="password" autoComplete="off" required={!r.search_key} placeholder={r.search_key ? t('Leave empty to keep it') : t('Paste your key')} value={key} onChange={(e) => setKey(e.target.value)} />}</Field></>}
+      <Field label={t('Model')} help={!r.index.total ? t('No documents to index.') : ready ? t('{n} passage indexed.|{n} passages indexed.', { n: r.index.total }) : t('Indexing: {done} passages out of {total}.', { done: r.index.done, total: r.index.total })}>{(p) => <input {...p} required value={m} onChange={(e) => setM(e.target.value)} />}</Field>
+    </div><div className="row"><button className="button outline" disabled={busy}>{busy ? t('Testing…') : t('Save and test')}</button><button type="button" className="button plain" disabled={!r.index.total} onClick={() => void rebuild()}>{t('Rebuild the index')}</button></div>
+    {test && (test.error === null ? <Notice tone="good">{t('Settings saved, search by meaning works.')}</Notice> : <Notice>{test.saved ? t('Settings saved, but the test fails. {error}', { error: test.error }) : test.error}</Notice>)}</form></section>;
 };
 
-const Plafond = ({ r }: { r: Reglages }) => {
-  const enregistrer = useEnregistrer(), avis = useAvis(), [saisi, setSaisi] = useState(r.plafond.toLocaleString(locale(), { useGrouping: false })), v = Number(lireMontant(saisi) ?? NaN), bon = v >= 0;
-  return <section aria-labelledby="t-plafond"><h2 id="t-plafond">{t('Plafond de dépense')}</h2><p className="discret">{t('Ce mois-ci : {depense} sur {plafond}. Une fois le plafond atteint, les nouveaux documents sont gardés et attendent le mois suivant, ou un plafond plus haut.', { depense: dollars(r.depense), plafond: dollars(r.plafond) })}</p>
-    <meter min={0} max={Math.max(r.plafond, 0.01)} value={r.depense} high={r.plafond * 0.8} aria-label={t('Dépense du mois')} />
-    <form className="grille" onSubmit={(e) => { e.preventDefault(); if (bon) void enregistrer({ plafond: v }).then(() => avis({ texte: t('Plafond enregistré.') })).catch((x) => avis({ texte: messageDe(x), erreur: true })); }}>
-      <Champ label={t('Dépense maximale par mois, en dollars')} erreur={bon ? null : t('Écrivez un nombre, par exemple 5')}>{(p) => <input {...p} inputMode="decimal" value={saisi} onChange={(e) => setSaisi(e.target.value)} />}</Champ><div className="rangee bas"><button className="bouton contour" disabled={!bon || v === r.plafond}>{t('Enregistrer')}</button></div></form></section>;
+const Budget = ({ r }: { r: Settings }) => {
+  const save = useSave(), toast = useToast(), [typed, setTyped] = useState(r.limit.toLocaleString(locale(), { useGrouping: false })), v = Number(parseAmount(typed) ?? NaN), valid = v >= 0;
+  return <section aria-labelledby="t-limit"><h2 id="t-limit">{t('Spending limit')}</h2><p className="muted">{t('This month: {spent} of {limit}. Once the limit is reached, new documents are kept and wait for the next month, or for a higher limit.', { spent: dollars(r.spent), limit: dollars(r.limit) })}</p>
+    <meter min={0} max={Math.max(r.limit, 0.01)} value={r.spent} high={r.limit * 0.8} aria-label={t('Spending this month')} />
+    <form className="grid" onSubmit={(e) => { e.preventDefault(); if (valid) void save({ limit: v }).then(() => toast({ text: t('Limit saved.') })).catch((x) => toast({ text: messageOf(x), error: true })); }}>
+      <Field label={t('Maximum spending per month, in dollars')} error={valid ? null : t('Write a number, for example 5')}>{(p) => <input {...p} inputMode="decimal" value={typed} onChange={(e) => setTyped(e.target.value)} />}</Field><div className="row bottom"><button className="button outline" disabled={!valid || v === r.limit}>{t('Save')}</button></div></form></section>;
 };

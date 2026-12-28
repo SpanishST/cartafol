@@ -4,272 +4,272 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { lireConfig } from '../src/config.ts';
-import { creerServeur } from '../src/server.ts';
-import { fauxTelegram, JETON } from './fake-telegram.ts';
-import { classerTexte, CONTENUS, demarrer, DIM, dossierTemporaire, fauxMoteur, jusqua, photos, vecteur } from './helpers.ts';
+import { readConfig } from '../src/config.ts';
+import { createServer } from '../src/server.ts';
+import { fakeTelegram, TOKEN } from './fake-telegram.ts';
+import { classifyText, CONTENTS, start, DIM, tempDir, fakeEngine, until, photos, vector } from './helpers.ts';
 
-const menage: (() => unknown)[] = [];
-after(async () => { for (const f of menage) await f(); });
-const nouveau = async (env: Record<string, string> = {}) => {
-  const dossier = dossierTemporaire(), moteur = fauxMoteur(), s = await demarrer(dossier, moteur, DIM, env);
-  menage.push(async () => { await s.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  return { dossier, moteur, ...s };
+const cleanup: (() => unknown)[] = [];
+after(async () => { for (const f of cleanup) await f(); });
+const setup = async (env: Record<string, string> = {}) => {
+  const dir = tempDir(), engine = fakeEngine(), s = await start(dir, engine, DIM, env);
+  cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  return { dir, engine, ...s };
 };
-const navigateur = (app: Awaited<ReturnType<typeof creerServeur>>['app']) => {
+const browser = (app: Awaited<ReturnType<typeof createServer>>['app']) => {
   let cookie = '';
   return async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object, headers: Record<string, string> = {}) => {
-    const r = await app.inject({ method, url, headers: { host: 'cartafol.maison', cookie, ...headers }, ...(payload ? { payload } : {}) });
-    const pose = r.headers['set-cookie']?.toString();
-    if (pose) cookie = pose.split(';')[0]!;
-    return { code: r.statusCode, pose, corps: r.headers['content-type']?.toString().includes('json') ? r.json() : r.body };
+    const r = await app.inject({ method, url, headers: { host: 'cartafol.home', cookie, ...headers }, ...(payload ? { payload } : {}) });
+    const setCookie = r.headers['set-cookie']?.toString();
+    if (setCookie) cookie = setCookie.split(';')[0]!;
+    return { code: r.statusCode, setCookie, body: r.headers['content-type']?.toString().includes('json') ? r.json() : r.body };
   };
 };
 
-test('mot de passe : création, connexion, sessions', async () => {
-  const s = await nouveau(), a = navigateur(s.app), autre = navigateur(s.app);
-  assert.deepEqual((await a('GET', '/api/session')).corps, { configure: false, connecte: false, langue_choisie: false });
+test('password: creation, sign-in, sessions', async () => {
+  const s = await setup(), a = browser(s.app), other = browser(s.app);
+  assert.deepEqual((await a('GET', '/api/session')).body, { configured: false, signed_in: false, language_chosen: false });
   assert.equal((await a('GET', '/api/documents')).code, 401);
-  assert.equal((await a('POST', '/api/session', { motdepasse: 'court' })).code, 400);
-  const r = await a('POST', '/api/session', { motdepasse: 'tiroir à papiers' });
-  assert.match(r.pose!, /HttpOnly; SameSite=Lax/);
-  assert.doesNotMatch(r.pose!, /Secure/);
+  assert.equal((await a('POST', '/api/session', { password: 'short' })).code, 400);
+  const r = await a('POST', '/api/session', { password: 'drawer of papers' });
+  assert.match(r.setCookie!, /HttpOnly; SameSite=Lax/);
+  assert.doesNotMatch(r.setCookie!, /Secure/);
   assert.equal((await a('GET', '/api/documents')).code, 200);
-  assert.equal((await autre('POST', '/api/session', { motdepasse: 'je prends la place' })).code, 401, 'le mot de passe ne se crée qu’une fois');
-  assert.match((await autre('POST', '/api/session', { motdepasse: 'tiroir à papiers' }, { 'x-forwarded-proto': 'https' })).pose!, /Secure/);
-  // Changer ferme les autres sessions, pas la sienne.
-  assert.equal((await a('PATCH', '/api/compte', { ancien: 'faux', nouveau: 'nouveau secret' })).code, 401);
-  assert.equal((await a('PATCH', '/api/compte', { ancien: 'tiroir à papiers', nouveau: 'nouveau secret' })).code, 200);
+  assert.equal((await other('POST', '/api/session', { password: 'taking over' })).code, 401, 'the password is only created once');
+  assert.match((await other('POST', '/api/session', { password: 'drawer of papers' }, { 'x-forwarded-proto': 'https' })).setCookie!, /Secure/);
+  // Changing it closes the other sessions, not this one.
+  assert.equal((await a('PATCH', '/api/account', { current: 'wrong', next: 'new secret' })).code, 401);
+  assert.equal((await a('PATCH', '/api/account', { current: 'drawer of papers', next: 'new secret' })).code, 200);
   assert.equal((await a('GET', '/api/documents')).code, 200);
-  assert.equal((await autre('GET', '/api/documents')).code, 401);
-  assert.equal((await a('DELETE', '/api/compte')).code, 403);
+  assert.equal((await other('GET', '/api/documents')).code, 401);
+  assert.equal((await a('DELETE', '/api/account')).code, 403);
   await a('DELETE', '/api/session');
   assert.equal((await a('GET', '/api/documents')).code, 401);
-  assert.equal((await s.api('DELETE', '/api/compte')).code, 204);
-  assert.equal((await a('GET', '/api/session')).corps.configure, false);
-  const brut = JSON.stringify([s.base.tous('SELECT * FROM reglage'), s.base.tous('SELECT * FROM session')]);
-  assert.doesNotMatch(brut, /secret|tiroir/);
+  assert.equal((await s.api('DELETE', '/api/account')).code, 204);
+  assert.equal((await a('GET', '/api/session')).body.configured, false);
+  const raw = JSON.stringify([s.db.all('SELECT * FROM setting'), s.db.all('SELECT * FROM session')]);
+  assert.doesNotMatch(raw, /secret|drawer/);
 });
 
-test('essais répétés : bloqués même envoyés ensemble', async () => {
-  const s = await nouveau(), a = navigateur(s.app);
-  await a('POST', '/api/session', { motdepasse: 'tiroir à papiers' });
-  const codes = await Promise.all(Array.from({ length: 12 }, () => navigateur(s.app)('POST', '/api/session', { motdepasse: 'au hasard' }).then((r) => r.code)));
+test('repeated attempts: blocked even when sent together', async () => {
+  const s = await setup(), a = browser(s.app);
+  await a('POST', '/api/session', { password: 'drawer of papers' });
+  const codes = await Promise.all(Array.from({ length: 12 }, () => browser(s.app)('POST', '/api/session', { password: 'at random' }).then((r) => r.code)));
   assert.equal(codes.filter((c) => c === 401).length, 5);
   assert.equal(codes.filter((c) => c === 429).length, 7);
 });
 
-test('un autre site ne peut pas agir avec ma session', async () => {
-  const s = await nouveau(), a = navigateur(s.app);
-  await a('POST', '/api/session', { motdepasse: 'tiroir à papiers' });
-  const d = { nom: 'Pirate', description: 'x' };
-  assert.equal((await a('POST', '/api/domaines', d, { origin: 'https://autre.maison' })).code, 403);
-  assert.equal((await a('POST', '/api/domaines', d, { origin: 'null' })).code, 403);
-  assert.equal((await a('POST', '/api/domaines', d, { origin: 'http://cartafol.maison' })).code, 201);
-  assert.equal((await a('POST', '/api/domaines', { ...d, nom: 'B' }, { origin: 'https://docs.fr', 'x-forwarded-host': 'docs.fr' })).code, 201);
+test('another site cannot act with my session', async () => {
+  const s = await setup(), a = browser(s.app);
+  await a('POST', '/api/session', { password: 'drawer of papers' });
+  const d = { name: 'Pirate', description: 'x' };
+  assert.equal((await a('POST', '/api/categories', d, { origin: 'https://other.home' })).code, 403);
+  assert.equal((await a('POST', '/api/categories', d, { origin: 'null' })).code, 403);
+  assert.equal((await a('POST', '/api/categories', d, { origin: 'http://cartafol.home' })).code, 201);
+  assert.equal((await a('POST', '/api/categories', { ...d, name: 'B' }, { origin: 'https://docs.example', 'x-forwarded-host': 'docs.example' })).code, 201);
 });
 
-test('nouveau domaine : propose les documents, ne déplace que les choisis', async () => {
-  const s = await nouveau();
-  await s.envoyer(await photos(1, 2, 3, 4, 5));
-  await s.repos();
-  const { corps } = await s.api('POST', '/api/domaines/candidats', { nom: 'Électroménager', description: 'Garanties et notices' });
-  assert.deepEqual(corps.map((c: any) => c.titre), ['Garantie du lave-linge']);
-  assert.equal((await s.api('GET', `/api/documents/${corps[0].id}`)).corps.domaine, 'Achats', 'rien ne bouge avant l’accord');
-  assert.equal((await s.api('POST', '/api/domaines', { nom: 'Électroménager', description: 'Garanties', documents: [corps[0].id, 999] })).code, 201);
-  assert.equal((await s.api('GET', `/api/documents/${corps[0].id}`)).corps.domaine, 'Électroménager');
+test('new category: suggests documents, only moves the chosen ones', async () => {
+  const s = await setup();
+  await s.send(await photos(1, 2, 3, 4, 5));
+  await s.idle();
+  const { body } = await s.api('POST', '/api/categories/candidates', { name: 'Appliances', description: 'Warranties and manuals' });
+  assert.deepEqual(body.map((c: any) => c.title), ['Washing machine warranty']);
+  assert.equal((await s.api('GET', `/api/documents/${body[0].id}`)).body.category, 'Purchases', 'nothing moves before the user agrees');
+  assert.equal((await s.api('POST', '/api/categories', { name: 'Appliances', description: 'Warranties', documents: [body[0].id, 999] })).code, 201);
+  assert.equal((await s.api('GET', `/api/documents/${body[0].id}`)).body.category, 'Appliances');
 });
 
-test('fiche : question, correction vérifiée, annulation, liste et proches', async () => {
-  const s = await nouveau();
-  await s.envoyer(await photos(1, 2, 3, 4, 5, 6, 7));
-  assert.equal((await s.api('GET', '/api/envois')).corps.length, 1);
-  await s.repos();
-  assert.deepEqual((await s.api('GET', '/api/envois')).corps, []);
-  const l = (await s.api('GET', '/api/documents?limite=1')).corps;
+test('document: question, checked correction, undo, list and similar ones', async () => {
+  const s = await setup();
+  await s.send(await photos(1, 2, 3, 4, 5, 6, 7));
+  assert.equal((await s.api('GET', '/api/uploads')).body.length, 1);
+  await s.idle();
+  assert.deepEqual((await s.api('GET', '/api/uploads')).body, []);
+  const l = (await s.api('GET', '/api/documents?limit=1')).body;
   assert.deepEqual([l.total, l.documents.length], [4, 1]);
-  const elec = (await s.api('GET', '/api/documents?domaine=Logement')).corps.documents[0];
-  assert.equal(elec.montant, '84,20\u00a0€');
-  const d = (await s.api('GET', '/api/documents?etat=a_verifier')).corps.documents.at(-1);
-  const f = (await s.api('GET', `/api/documents/${d.id}`)).corps;
-  assert.deepEqual([f.question.sorte, f.question.choix.map((c: any) => c.libelle)], ['champ', ['449,00\u00a0€', '494,00\u00a0€']]);
-  assert.equal((await s.api('PATCH', `/api/documents/${d.id}`, { champs: [{ id: f.champs[0].id, valeur: 'beaucoup' }] })).code, 400);
-  const r = (await s.api('PATCH', `/api/documents/${d.id}`, { champs: [{ id: f.champs[0].id, valeur: '449.00' }] })).corps;
+  const power = (await s.api('GET', '/api/documents?category=Housing')).body.documents[0];
+  assert.equal(power.amount, '€84.20');
+  const d = (await s.api('GET', '/api/documents?status=to_review')).body.documents.at(-1);
+  const f = (await s.api('GET', `/api/documents/${d.id}`)).body;
+  assert.deepEqual([f.question.kind, f.question.choices.map((c: any) => c.label)], ['field', ['€449.00', '€494.00']]);
+  assert.equal((await s.api('PATCH', `/api/documents/${d.id}`, { fields: [{ id: f.fields[0].id, value: 'a lot' }] })).code, 400);
+  const r = (await s.api('PATCH', `/api/documents/${d.id}`, { fields: [{ id: f.fields[0].id, value: '449.00' }] })).body;
   assert.deepEqual([r.question, r.corrections.length], [null, 1]);
-  const an = (await s.api('POST', `/api/corrections/${r.corrections[0]}/annuler`)).corps;
-  assert.deepEqual([an.champs[0].valeur, an.etat, an.question.sorte], ['494.00', 'a_verifier', 'champ']);
-  // Les documents 6 et 7 ont la même fiche que la garantie : très proches. La facture, non.
-  const p = (await s.api('GET', `/api/documents/${d.id}/proches`)).corps;
-  assert.deepEqual(p.map((x: any) => x.titre), ['Garantie du lave-linge', 'Garantie du lave-linge']);
+  const undone = (await s.api('POST', `/api/corrections/${r.corrections[0]}/undo`)).body;
+  assert.deepEqual([undone.fields[0].value, undone.status, undone.question.kind], ['494.00', 'to_review', 'field']);
+  // Documents 6 and 7 have the same details as the warranty: very similar. The invoice does not.
+  const p = (await s.api('GET', `/api/documents/${d.id}/similar`)).body;
+  assert.deepEqual(p.map((x: any) => x.title), ['Washing machine warranty', 'Washing machine warranty']);
   assert.ok(p.every((x: any) => x.id !== d.id));
-  s.base.faire('DELETE FROM sens');
-  assert.deepEqual((await s.api('GET', `/api/documents/${d.id}/proches`)).corps, []);
-  const mini = await s.api('GET', `/api/pages/${f.contenu[0].id}/image?largeur=160`);
+  s.db.run('DELETE FROM meaning');
+  assert.deepEqual((await s.api('GET', `/api/documents/${d.id}/similar`)).body, []);
+  const mini = await s.api('GET', `/api/pages/${f.content[0].id}/image?width=160`);
   assert.equal(mini.code, 200);
 });
 
-test('réglages : la clé saisie débloque la file, reste secrète et survit au redémarrage', async () => {
-  const CLE = 'sk-or-tres-secrete-1234';
-  const recu: { modele: string; url: string; cle: string }[] = [];
-  const faux = http.createServer(async (req, res) => {
+test('settings: the typed key unblocks the queue, stays secret and survives a restart', async () => {
+  const KEY = 'sk-or-very-secret-1234';
+  const received: { model: string; url: string; key: string }[] = [];
+  const fake = http.createServer(async (req, res) => {
     let t = ''; for await (const c of req) t += c;
     res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/models') { res.end(JSON.stringify({ data: [{ id: 'z/vision', architecture: { input_modalities: ['text', 'image'] } }, { id: 'a/texte', architecture: { input_modalities: ['text'] } }] })); return; }
-    const d = JSON.parse(t), nom = d.response_format?.json_schema.name;
-    recu.push({ modele: d.model, url: req.url!, cle: req.headers.authorization! });
-    if (!req.headers.authorization!.endsWith(CLE)) { res.statusCode = 401; res.end(JSON.stringify({ error: { code: 401, message: 'No auth' } })); return; }
-    const v = nom === 'extraction' ? { pages: [{ contenu: CONTENUS[1], debut_document: true }] } : nom ? classerTexte(d.messages[1].content[0].text) : null;
-    res.end(JSON.stringify(v ? { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(v) } }], usage: { cost: 0.001 } } : { data: d.input.map((x: string, index: number) => ({ index, embedding: vecteur(x) })), usage: { cost: 0 } }));
+    if (req.url === '/models') { res.end(JSON.stringify({ data: [{ id: 'z/vision', architecture: { input_modalities: ['text', 'image'] } }, { id: 'a/text', architecture: { input_modalities: ['text'] } }] })); return; }
+    const d = JSON.parse(t), name = d.response_format?.json_schema.name;
+    received.push({ model: d.model, url: req.url!, key: req.headers.authorization! });
+    if (!req.headers.authorization!.endsWith(KEY)) { res.statusCode = 401; res.end(JSON.stringify({ error: { code: 401, message: 'No auth' } })); return; }
+    const v = name === 'extraction' ? { pages: [{ content: CONTENTS[1], starts_document: true }] } : name ? classifyText(d.messages[1].content[0].text) : null;
+    res.end(JSON.stringify(v ? { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(v) } }], usage: { cost: 0.001 } } : { data: d.input.map((x: string, index: number) => ({ index, embedding: vector(x) })), usage: { cost: 0 } }));
   }).listen(0, '127.0.0.1');
-  await once(faux, 'listening');
-  const dossier = dossierTemporaire(), config = lireConfig({ CARTAFOL_DATA: dossier, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: `http://127.0.0.1:${(faux.address() as { port: number }).port}` });
-  const lignes: string[] = [], noter = (o: object, m: string) => { lignes.push(m + JSON.stringify(o)); };
-  const ouvrir = async () => { const x = await creerServeur(config, { delaiMs: 60_000, pauseMs: 5, journal: { info: noter, warn: noter } }); return { x, api: async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.jeton}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, corps: r.json(), brut: r.body }; } }; };
-  let { x, api } = await ouvrir();
-  menage.push(async () => { await x.fermer(); faux.closeAllConnections(); faux.close(); fs.rmSync(dossier, { recursive: true, force: true }); });
+  await once(fake, 'listening');
+  const dir = tempDir(), config = readConfig({ CARTAFOL_DATA: dir, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: `http://127.0.0.1:${(fake.address() as { port: number }).port}` });
+  const lines: string[] = [], log = (o: object, m: string) => { lines.push(m + JSON.stringify(o)); };
+  const open = async () => { const x = await createServer(config, { delayMs: 60_000, pauseMs: 5, logger: { info: log, warn: log } }); return { x, api: async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.token}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, body: r.json(), raw: r.body }; } }; };
+  let { x, api } = await open();
+  cleanup.push(async () => { await x.close(); fake.closeAllConnections(); fake.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-  const corps = new FormData();
-  corps.append('f', new Blob([new Uint8Array((await photos(1))[0]!)]), 'a.png');
-  const q = new Request('http://x', { method: 'POST', body: corps });
-  const envoi = (await x.app.inject({ method: 'POST', url: '/api/envois', headers: { authorization: `Bearer ${x.jeton}`, 'content-type': q.headers.get('content-type')! }, payload: Buffer.from(await q.arrayBuffer()) })).json();
-  await jusqua(async () => (await api('GET', `/api/envois/${envoi.id}`)).corps.attente);
-  assert.match((await api('POST', '/api/reglages/tester')).corps.erreur, /Clé OpenRouter absente/);
+  const body = new FormData();
+  body.append('f', new Blob([new Uint8Array((await photos(1))[0]!)]), 'a.png');
+  const q = new Request('http://x', { method: 'POST', body: body });
+  const upload = (await x.app.inject({ method: 'POST', url: '/api/uploads', headers: { authorization: `Bearer ${x.token}`, 'content-type': q.headers.get('content-type')! }, payload: Buffer.from(await q.arrayBuffer()) })).json();
+  await until(async () => (await api('GET', `/api/uploads/${upload.id}`)).body.waiting_reason);
+  assert.match((await api('POST', '/api/settings/test')).body.error, /No OpenRouter key/);
 
-  // Le prochain essai est dans une minute : seule la saisie de la clé peut le lancer aussitôt.
-  const r = await api('PATCH', '/api/reglages', { cle: CLE, modele: 'z/vision', modele_texte: 'a/texte', plafond: 3 });
-  assert.equal(r.corps.cle, '1234');
-  assert.doesNotMatch(r.brut, new RegExp(CLE));
-  await jusqua(async () => (await api('GET', `/api/envois/${envoi.id}`)).corps.etat === 'termine');
-  await jusqua(() => !x.base.un('SELECT 1 FROM tache'));
-  assert.deepEqual(recu.map((k) => k.modele), ['z/vision', 'a/texte', 'qwen/qwen3-embedding-8b']);
-  const essai = (await api('POST', '/api/reglages/tester')).corps;
-  assert.deepEqual([essai.ok, essai.montant_lu, essai.date_lue, essai.erreur_recherche], [true, true, true, null]);
-  assert.ok(essai.cout > 0);
-  assert.deepEqual((await api('GET', '/api/reglages/modeles')).corps, ['z/vision']);
+  // The next probe is in a minute: only typing the key can start it right away.
+  const r = await api('PATCH', '/api/settings', { key: KEY, model: 'z/vision', text_model: 'a/text', limit: 3 });
+  assert.equal(r.body.key, '1234');
+  assert.doesNotMatch(r.raw, new RegExp(KEY));
+  await until(async () => (await api('GET', `/api/uploads/${upload.id}`)).body.status === 'done');
+  await until(() => !x.db.one('SELECT 1 FROM task'));
+  assert.deepEqual(received.map((k) => k.model), ['z/vision', 'a/text', 'qwen/qwen3-embedding-8b']);
+  const probe = (await api('POST', '/api/settings/test')).body;
+  assert.deepEqual([probe.ok, probe.amount_read, probe.date_read, probe.search_error], [true, true, true, null]);
+  assert.ok(probe.cost > 0);
+  assert.deepEqual((await api('GET', '/api/settings/models')).body, ['z/vision']);
 
-  assert.equal((await api('PATCH', '/api/reglages', { url: 'http://127.0.0.1:1' })).code, 400, 'la clé ne part pas vers une autre adresse');
-  assert.equal((await api('PATCH', '/api/reglages', { url: 'file:///etc' })).code, 400);
-  assert.equal((await api('PATCH', '/api/reglages', { plafond: 0 })).code, 200);
-  assert.match((await api('POST', '/api/reglages/tester')).corps.erreur, /Plafond mensuel de 0 \$/);
-  await api('PATCH', '/api/reglages', { plafond: 3 });
+  assert.equal((await api('PATCH', '/api/settings', { url: 'http://127.0.0.1:1' })).code, 400, 'the key is not sent to another address');
+  assert.equal((await api('PATCH', '/api/settings', { url: 'file:///etc' })).code, 400);
+  assert.equal((await api('PATCH', '/api/settings', { limit: 0 })).code, 200);
+  assert.match((await api('POST', '/api/settings/test')).body.error, /Monthly limit of \$0/);
+  await api('PATCH', '/api/settings', { limit: 3 });
 
-  const n = recu.length;
-  await x.fermer();
-  ({ x, api } = await ouvrir());
-  await jusqua(() => !x.base.un('SELECT 1 FROM tache'));
-  assert.equal(recu.length, n, 'un redémarrage ne refait pas l’index');
-  assert.deepEqual([(await api('GET', '/api/reglages')).corps.cle, (await api('GET', '/api/reglages')).corps.modele], ['1234', 'z/vision']);
-  await api('PATCH', '/api/reglages', { modele_recherche: 'autre/modele' });
-  await jusqua(async () => { const { index } = (await api('GET', '/api/reglages')).corps; return index.total && index.total === index.faits; });
-  assert.equal(recu.at(-1)!.modele, 'autre/modele');
+  const n = received.length;
+  await x.close();
+  ({ x, api } = await open());
+  await until(() => !x.db.one('SELECT 1 FROM task'));
+  assert.equal(received.length, n, 'a restart does not rebuild the index');
+  assert.deepEqual([(await api('GET', '/api/settings')).body.key, (await api('GET', '/api/settings')).body.model], ['1234', 'z/vision']);
+  await api('PATCH', '/api/settings', { search_model: 'other/model' });
+  await until(async () => { const { index } = (await api('GET', '/api/settings')).body; return index.total && index.total === index.done; });
+  assert.equal(received.at(-1)!.model, 'other/model');
 
-  // Rien de lisible sur le disque ni dans le journal, et une clé perdue n'empêche pas de démarrer.
-  await x.fermer();
-  for (const f of fs.readdirSync(dossier).filter((f) => f.startsWith('cartafol.db'))) assert.equal(fs.readFileSync(path.join(dossier, f)).includes(CLE), false, f);
-  assert.equal(lignes.some((l) => l.includes(CLE)), false);
-  fs.rmSync(path.join(dossier, 'secret-key'));
-  ({ x, api } = await ouvrir());
-  assert.deepEqual([(await api('GET', '/api/reglages')).corps.cle, (await api('GET', '/api/reglages')).corps.a_ressaisir], [null, ['OPENROUTER_API_KEY']]);
+  // Nothing readable on disk or in the log, and a lost key does not prevent starting.
+  await x.close();
+  for (const f of fs.readdirSync(dir).filter((f) => f.startsWith('cartafol.db'))) assert.equal(fs.readFileSync(path.join(dir, f)).includes(KEY), false, f);
+  assert.equal(lines.some((l) => l.includes(KEY)), false);
+  fs.rmSync(path.join(dir, 'secret-key'));
+  ({ x, api } = await open());
+  assert.deepEqual([(await api('GET', '/api/settings')).body.key, (await api('GET', '/api/settings')).body.to_reenter], [null, ['OPENROUTER_API_KEY']]);
 });
 
-test('réglages : la recherche peut passer par un autre service, avec sa propre clé', async () => {
-  const service = async (cle: string) => {
-    const recu: { url: string; cle: string; corps: any }[] = [], etat = { code: 200 };
+test('settings: search can go through another service, with its own key', async () => {
+  const service = async (key: string) => {
+    const received: { url: string; key: string; body: any }[] = [], status = { code: 200 };
     const h = http.createServer(async (req, res) => {
       let t = ''; for await (const c of req) t += c;
       const d = JSON.parse(t);
-      recu.push({ url: req.url!, cle: req.headers.authorization!, corps: d });
+      received.push({ url: req.url!, key: req.headers.authorization!, body: d });
       res.setHeader('Content-Type', 'application/json');
-      const code = req.headers.authorization === `Bearer ${cle}` ? etat.code : 401;
-      if (code !== 200) { res.statusCode = code; res.end(JSON.stringify({ error: { code, message: 'refus' } })); return; }
-      const nom = d.response_format?.json_schema.name;
-      const v = nom === 'extraction' ? { pages: [{ contenu: CONTENUS[1], debut_document: true }] } : nom ? classerTexte(d.messages[1].content[0].text) : null;
-      res.end(JSON.stringify(v ? { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(v) } }] } : { data: d.input.map((x: string, index: number) => ({ index, embedding: vecteur(x) })) }));
+      const code = req.headers.authorization === `Bearer ${key}` ? status.code : 401;
+      if (code !== 200) { res.statusCode = code; res.end(JSON.stringify({ error: { code, message: 'refusal' } })); return; }
+      const name = d.response_format?.json_schema.name;
+      const v = name === 'extraction' ? { pages: [{ content: CONTENTS[1], starts_document: true }] } : name ? classifyText(d.messages[1].content[0].text) : null;
+      res.end(JSON.stringify(v ? { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(v) } }] } : { data: d.input.map((x: string, index: number) => ({ index, embedding: vector(x) })) }));
     }).listen(0, '127.0.0.1');
     await once(h, 'listening');
-    menage.push(() => { h.closeAllConnections(); h.close(); });
-    return { recu, etat, url: `http://127.0.0.1:${(h.address() as { port: number }).port}` };
+    cleanup.push(() => { h.closeAllConnections(); h.close(); });
+    return { received, status, url: `http://127.0.0.1:${(h.address() as { port: number }).port}` };
   };
-  const lecture = await service('cle-lecture-1111'), sens = await service('cle-sens-2222'), dossier = dossierTemporaire();
-  const x = await creerServeur(lireConfig({ CARTAFOL_DATA: dossier, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: lecture.url, OPENROUTER_API_KEY: 'cle-lecture-1111' }), { delaiMs: 20, pauseMs: 5 });
-  menage.push(async () => { await x.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  const api = async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.jeton}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, corps: r.json(), brut: r.body }; };
-  const essayer = async () => (await api('POST', '/api/reglages/tester-recherche')).corps.erreur;
+  const reading = await service('reading-key-1111'), searchService = await service('meaning-key-2222'), dir = tempDir();
+  const x = await createServer(readConfig({ CARTAFOL_DATA: dir, SEARCH_DIMENSIONS: String(DIM), OPENROUTER_URL: reading.url, OPENROUTER_API_KEY: 'reading-key-1111' }), { delayMs: 20, pauseMs: 5 });
+  cleanup.push(async () => { await x.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const api = async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) => { const r = await x.app.inject({ method, url, headers: { authorization: `Bearer ${x.token}` }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, body: r.json(), raw: r.body }; };
+  const probe = async () => (await api('POST', '/api/settings/test-search')).body.error;
 
-  // Par défaut, le même service et la même clé.
-  let v = (await api('GET', '/api/reglages')).corps;
-  assert.deepEqual([v.url_recherche, v.cle_recherche], ['', null]);
-  assert.equal(await essayer(), null);
-  assert.deepEqual([lecture.recu.at(-1)!.url, lecture.recu.at(-1)!.corps.provider.zdr, sens.recu.length], ['/embeddings', true, 0]);
+  // By default, the same service and the same key.
+  let v = (await api('GET', '/api/settings')).body;
+  assert.deepEqual([v.search_url, v.search_key], ['', null]);
+  assert.equal(await probe(), null);
+  assert.deepEqual([reading.received.at(-1)!.url, reading.received.at(-1)!.body.provider.zdr, searchService.received.length], ['/embeddings', true, 0]);
 
-  assert.equal((await api('PATCH', '/api/reglages', { url_recherche: sens.url })).code, 400, 'la clé de lecture ne sert pas ailleurs');
-  assert.equal((await api('PATCH', '/api/reglages', { url_recherche: 'file:///etc', cle_recherche: 'x' })).code, 400);
-  const r = await api('PATCH', '/api/reglages', { url_recherche: `${sens.url}/`, cle_recherche: 'cle-sens-2222' });
-  assert.deepEqual([r.corps.url_recherche, r.corps.cle_recherche, r.corps.cle], [sens.url, '2222', '1111']);
-  assert.doesNotMatch(r.brut, /cle-sens/);
+  assert.equal((await api('PATCH', '/api/settings', { search_url: searchService.url })).code, 400, 'the reading key is not used elsewhere');
+  assert.equal((await api('PATCH', '/api/settings', { search_url: 'file:///etc', search_key: 'x' })).code, 400);
+  const r = await api('PATCH', '/api/settings', { search_url: `${searchService.url}/`, search_key: 'meaning-key-2222' });
+  assert.deepEqual([r.body.search_url, r.body.search_key, r.body.key], [searchService.url, '2222', '1111']);
+  assert.doesNotMatch(r.raw, /meaning-key/);
 
-  // Des erreurs répétées font abandonner l'indexation ; corriger les réglages la relance, sans changer de modèle.
-  sens.etat.code = 400;
-  const corps = new FormData();
-  corps.append('f', new Blob([new Uint8Array((await photos(1))[0]!)]), 'a.png');
-  const q = new Request('http://x', { method: 'POST', body: corps });
-  await x.app.inject({ method: 'POST', url: '/api/envois', headers: { authorization: `Bearer ${x.jeton}`, 'content-type': q.headers.get('content-type')! }, payload: Buffer.from(await q.arrayBuffer()) });
-  await jusqua(() => x.base.un('SELECT 1 FROM passage') && !x.base.un('SELECT 1 FROM tache'));
-  assert.equal((await api('GET', '/api/reglages')).corps.index.faits, 0);
-  assert.match(await essayer(), /Service de recherche, erreur 400/);
-  sens.etat.code = 200;
-  await api('PATCH', '/api/reglages', { url_recherche: sens.url });
-  await jusqua(async () => { const { index } = (await api('GET', '/api/reglages')).corps; return index.total && index.total === index.faits; });
-  assert.ok(sens.recu.every((k) => k.url === '/embeddings' && k.cle === 'Bearer cle-sens-2222' && !('provider' in k.corps)));
-  assert.ok(lecture.recu.every((k) => k.cle === 'Bearer cle-lecture-1111'));
-  assert.equal(lecture.recu.filter((k) => k.url === '/embeddings').length, 1);
-  for (const f of fs.readdirSync(dossier).filter((f) => f.startsWith('cartafol.db'))) assert.equal(fs.readFileSync(path.join(dossier, f)).includes('cle-sens-2222'), false, f);
+  // Repeated errors make the server give up indexing; fixing the settings starts it again, without changing model.
+  searchService.status.code = 400;
+  const body = new FormData();
+  body.append('f', new Blob([new Uint8Array((await photos(1))[0]!)]), 'a.png');
+  const q = new Request('http://x', { method: 'POST', body: body });
+  await x.app.inject({ method: 'POST', url: '/api/uploads', headers: { authorization: `Bearer ${x.token}`, 'content-type': q.headers.get('content-type')! }, payload: Buffer.from(await q.arrayBuffer()) });
+  await until(() => x.db.one('SELECT 1 FROM passage') && !x.db.one('SELECT 1 FROM task'));
+  assert.equal((await api('GET', '/api/settings')).body.index.done, 0);
+  assert.match(await probe(), /Search service, error 400/);
+  searchService.status.code = 200;
+  await api('PATCH', '/api/settings', { search_url: searchService.url });
+  await until(async () => { const { index } = (await api('GET', '/api/settings')).body; return index.total && index.total === index.done; });
+  assert.ok(searchService.received.every((k) => k.url === '/embeddings' && k.key === 'Bearer meaning-key-2222' && !('provider' in k.body)));
+  assert.ok(reading.received.every((k) => k.key === 'Bearer reading-key-1111'));
+  assert.equal(reading.received.filter((k) => k.url === '/embeddings').length, 1);
+  for (const f of fs.readdirSync(dir).filter((f) => f.startsWith('cartafol.db'))) assert.equal(fs.readFileSync(path.join(dir, f)).includes('meaning-key-2222'), false, f);
 
-  // Retour au même service : l'autre clé est oubliée.
-  v = (await api('PATCH', '/api/reglages', { url_recherche: '' })).corps;
-  assert.deepEqual([v.url_recherche, v.cle_recherche, x.reglages.lire().SEARCH_API_KEY], ['', null, '']);
-  const n = sens.recu.length;
-  assert.equal(await essayer(), null);
-  assert.equal(sens.recu.length, n);
+  // Back to the same service: the other key is forgotten.
+  v = (await api('PATCH', '/api/settings', { search_url: '' })).body;
+  assert.deepEqual([v.search_url, v.search_key, x.settings.read().SEARCH_API_KEY], ['', null, '']);
+  const n = searchService.received.length;
+  assert.equal(await probe(), null);
+  assert.equal(searchService.received.length, n);
 });
 
-test('Telegram se règle, se change et se retire sans redémarrer', async () => {
-  const tg = await fauxTelegram();
-  menage.push(() => tg.fermer());
-  const s = await nouveau({ TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15' });
-  const jeton = (j: string) => s.app.inject({ method: 'PUT', url: '/api/telegram/jeton', headers: { authorization: `Bearer ${s.jeton}` }, payload: { jeton: j } });
-  assert.deepEqual((await s.api('GET', '/api/telegram')).corps, { actif: false, etat: 'arrete', bot: null, comptes: [], effacer: false });
-  assert.equal((await s.api('POST', '/api/telegram/lien')).code, 409);
-  assert.equal((await jeton('nimporte')).statusCode, 400);
-  assert.match((await jeton('999:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi')).json().erreur, /ne reconnaît pas/);
-  const r = await jeton(JETON);
+test('Telegram can be set, changed and removed without a restart', async () => {
+  const tg = await fakeTelegram();
+  cleanup.push(() => tg.close());
+  const s = await setup({ TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15' });
+  const token = (j: string) => s.app.inject({ method: 'PUT', url: '/api/telegram/token', headers: { authorization: `Bearer ${s.token}` }, payload: { token: j } });
+  assert.deepEqual((await s.api('GET', '/api/telegram')).body, { active: false, status: 'stopped', bot: null, accounts: [], erase: false });
+  assert.equal((await s.api('POST', '/api/telegram/link')).code, 409);
+  assert.equal((await token('anything')).statusCode, 400);
+  assert.match((await token('999:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi')).json().error, /does not recognise/);
+  const r = await token(TOKEN);
   assert.equal(r.statusCode, 200);
-  assert.equal(r.body.includes(JETON), false);
-  await jusqua(async () => (await s.api('GET', '/api/telegram')).corps.etat === 'connecte');
-  const { lien, qr } = (await s.api('POST', '/api/telegram/lien')).corps;
+  assert.equal(r.body.includes(TOKEN), false);
+  await until(async () => (await s.api('GET', '/api/telegram')).body.status === 'connected');
+  const { link, qr } = (await s.api('POST', '/api/telegram/link')).body;
   assert.match(qr, /^<svg/);
-  const moi = tg.compte(7);
-  moi.ecrire(`/start ${lien.split('start=')[1]}`);
-  await moi.lire(/compte est relié/);
-  moi.photo((await photos(1))[0]!);
-  await moi.lire(/1 fichier reçu/);
-  moi.toucher('Terminé');
-  await moi.lire(/Facture/);
-  await jeton(JETON); // le même bot : les comptes restent
-  assert.equal((await s.api('GET', '/api/telegram')).corps.comptes.length, 1);
-  assert.equal((await s.api('PATCH', '/api/telegram', { effacer: true })).corps.effacer, true);
-  assert.equal(JSON.parse((await jeton('')).body).actif, false);
+  const me = tg.account(7);
+  me.write(`/start ${link.split('start=')[1]}`);
+  await me.read(/account is linked/);
+  me.photo((await photos(1))[0]!);
+  await me.read(/1 file received/);
+  me.tap('Done');
+  await me.read(/bill/);
+  await token(TOKEN); // the same bot: the accounts stay
+  assert.equal((await s.api('GET', '/api/telegram')).body.accounts.length, 1);
+  assert.equal((await s.api('PATCH', '/api/telegram', { erase: true })).body.erase, true);
+  assert.equal(JSON.parse((await token('')).body).active, false);
   const n = tg.messages.length;
-  moi.ecrire('/aide');
+  me.write('/help');
   await new Promise((ok) => setTimeout(ok, 400));
   assert.equal(tg.messages.length, n);
 });
 
-test('interface : pages servies, adresses inconnues de l’API en JSON', async () => {
-  const s = await nouveau();
+test('interface: pages are served, unknown API addresses answer in JSON', async () => {
+  const s = await setup();
   const r = await s.app.inject({ url: '/documents/3', headers: { accept: 'text/html' } });
   assert.ok([200, 503].includes(r.statusCode));
   assert.match(r.headers['content-security-policy']!.toString(), /frame-ancestors 'none'/);
   assert.equal((await s.app.inject({ url: '/../package.json' })).body.includes('workspaces'), false);
-  assert.equal((await s.api('GET', '/api/rien')).code, 404);
+  assert.equal((await s.api('GET', '/api/nothing')).code, 404);
 });

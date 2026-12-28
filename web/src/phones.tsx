@@ -1,33 +1,33 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { heure, jour } from '../../core/src/shared/text.ts';
-import { appeler, lire, type Appareils } from './api.ts';
+import { formatTime, formatDay } from '../../core/src/shared/text.ts';
+import { call, read, type Devices } from './api.ts';
 import { t } from './i18n.tsx';
-import { Alerte, Champ, messageDe, useAvis, usePage } from './common.tsx';
+import { Notice, Field, messageOf, useToast, usePage } from './common.tsx';
 
 const LOCAL = /^https?:\/\/(localhost|127\.|\[::1\])/;
 
-export const Telephones = () => {
-  usePage(t('Téléphones'));
-  const client = useQueryClient(), avis = useAvis(), [lien, setLien] = useState<{ lien: string; qr: string; expire: string } | null>(null);
-  const { data, error } = useQuery({ queryKey: ['appareils'], queryFn: lire<Appareils>('/api/appareils'), refetchInterval: lien ? 2000 : false });
-  const [saisie, setSaisie] = useState<string | null>(null), [erreur, setErreur] = useState<string | null>(null);
-  // « localhost » désigne le téléphone lui-même quand c'est lui qui lit l'adresse.
-  const adresse = saisie ?? (LOCAL.test(location.origin) ? data?.adresses[0] ?? '' : location.origin);
-  const n = data?.appareils.length ?? 0, avant = useRef(n);
-  useEffect(() => { if (lien && n > avant.current) { setLien(null); avis({ texte: t('{nom} est relié.', { nom: data!.appareils.at(-1)!.nom }) }); } avant.current = n; }, [n, lien, data, avis]);
-  const afficher = async (e: FormEvent) => {
-    e.preventDefault(); setErreur(null);
-    if (LOCAL.test(adresse)) { setErreur(t('Un téléphone ne peut pas joindre « localhost ». Indiquez l’adresse de ce serveur sur votre réseau.')); return; }
-    try { setLien(await appeler('POST', '/api/appareils/lien', { adresse })); } catch (x) { setErreur(messageDe(x)); }
+export const Phones = () => {
+  usePage(t('Phones'));
+  const client = useQueryClient(), toast = useToast(), [link, setLink] = useState<{ link: string; qr: string; expires_at: string } | null>(null);
+  const { data, error } = useQuery({ queryKey: ['devices'], queryFn: read<Devices>('/api/devices'), refetchInterval: link ? 2000 : false });
+  const [input, setInput] = useState<string | null>(null), [failure, setFailure] = useState<string | null>(null);
+  // "localhost" means the phone itself when it is the phone that reads the address.
+  const address = input ?? (LOCAL.test(location.origin) ? data?.addresses[0] ?? '' : location.origin);
+  const n = data?.devices.length ?? 0, before = useRef(n);
+  useEffect(() => { if (link && n > before.current) { setLink(null); toast({ text: t('{name} is linked.', { name: data!.devices.at(-1)!.name }) }); } before.current = n; }, [n, link, data, toast]);
+  const display = async (e: FormEvent) => {
+    e.preventDefault(); setFailure(null);
+    if (LOCAL.test(address)) { setFailure(t('A phone cannot reach “localhost”. Enter this server’s address on your network.')); return; }
+    try { setLink(await call('POST', '/api/devices/link', { address })); } catch (x) { setFailure(messageOf(x)); }
   };
-  const retirer = async (id: number) => { try { await appeler('DELETE', `/api/appareils/${id}`); } catch (e) { avis({ texte: messageDe(e), erreur: true }); } void client.invalidateQueries({ queryKey: ['appareils'] }); };
-  return <div className="etroit"><h1>{t('Relier un téléphone')}</h1><p className="chapeau">{t('L’app Cartafol pour Android scanne vos papiers, les envoie ici et retrouve vos documents.')}</p>
-    {error && <Alerte>{messageDe(error)}</Alerte>}
-    {data && <><section className="carte pile" aria-label={t('Liaison')}>
-      {lien ? <div className="liaison"><img width={196} height={196} alt={t('Code à scanner avec l’app Cartafol')} src={`data:image/svg+xml;utf8,${encodeURIComponent(lien.qr)}`} /><div><p>{t('Ouvrez l’app Cartafol et visez ce code. Il sert une seule fois, jusqu’à {heure}.', { heure: heure(lien.expire) })}</p><p className="discret" role="status">{t('En attente du téléphone…')}</p><div><button type="button" className="bouton nu" onClick={() => setLien(null)}>{t('Annuler')}</button></div></div></div>
-        : <form className="rangee bas" onSubmit={(e) => void afficher(e)}><Champ label={t('Adresse que le téléphone utilisera')} erreur={erreur} aide={adresse.startsWith('http://') ? t('Cette adresse n’est pas chiffrée : gardez-la pour votre réseau, à la maison.') : undefined}>{(p) => <input {...p} type="url" required list="adresses" value={adresse} onChange={(e) => setSaisie(e.target.value)} />}</Champ><button className="bouton plein">{t('Afficher le code')}</button><datalist id="adresses">{data.adresses.map((a) => <option key={a} value={a} />)}</datalist></form>}
+  const remove = async (id: number) => { try { await call('DELETE', `/api/devices/${id}`); } catch (e) { toast({ text: messageOf(e), error: true }); } void client.invalidateQueries({ queryKey: ['devices'] }); };
+  return <div className="narrow"><h1>{t('Link a phone')}</h1><p className="lead">{t('The Cartafol app for Android scans your papers, sends them here and finds your documents.')}</p>
+    {error && <Notice>{messageOf(error)}</Notice>}
+    {data && <><section className="card stack" aria-label={t('Linking')}>
+      {link ? <div className="linking"><img width={196} height={196} alt={t('Code to scan with the Cartafol app')} src={`data:image/svg+xml;utf8,${encodeURIComponent(link.qr)}`} /><div><p>{t('Open the Cartafol app and point it at this code. It works once, until {time}.', { time: formatTime(link.expires_at) })}</p><p className="muted" role="status">{t('Waiting for the phone…')}</p><div><button type="button" className="button plain" onClick={() => setLink(null)}>{t('Cancel')}</button></div></div></div>
+        : <form className="row bottom" onSubmit={(e) => void display(e)}><Field label={t('Address the phone will use')} error={failure} help={address.startsWith('http://') ? t('This address is not encrypted: keep it for your home network.') : undefined}>{(p) => <input {...p} type="url" required list="addresses" value={address} onChange={(e) => setInput(e.target.value)} />}</Field><button className="button filled">{t('Show the code')}</button><datalist id="addresses">{data.addresses.map((a) => <option key={a} value={a} />)}</datalist></form>}
     </section>
-    <section aria-labelledby="t-relies"><h2 id="t-relies">{t('Téléphones reliés')}</h2>{n ? <ul className="comptes">{data.appareils.map((a) => <li key={a.id}><span><strong>{a.nom}</strong><br /><span className="discret">{t('Relié le {jour}, vu le {vu}', { jour: jour(a.relie_le), vu: jour(a.vu_le) })}</span></span><button type="button" className="bouton lienb" aria-label={t('Retirer {nom}', { nom: a.nom })} onClick={() => void retirer(a.id)}>{t('Retirer')}</button></li>)}</ul> : <p className="discret">{t('Aucun pour l’instant.')}</p>}
-      <p className="discret">{t('Un téléphone relié voit tous les documents, mais ne peut pas changer les réglages du serveur. S’il est perdu, retirez-le ici.')}</p></section></>}</div>;
+    <section aria-labelledby="t-linked"><h2 id="t-linked">{t('Linked phones')}</h2>{n ? <ul className="accounts">{data.devices.map((a) => <li key={a.id}><span><strong>{a.name}</strong><br /><span className="muted">{t('Linked on {day}, last seen on {last_seen}', { day: formatDay(a.linked_at), last_seen: formatDay(a.last_seen_at) })}</span></span><button type="button" className="button text-link" aria-label={t('Remove {name}', { name: a.name })} onClick={() => void remove(a.id)}>{t('Remove')}</button></li>)}</ul> : <p className="muted">{t('None yet.')}</p>}
+      <p className="muted">{t('A linked phone sees all documents, but cannot change the server settings. If it is lost, remove it here.')}</p></section></>}</div>;
 };

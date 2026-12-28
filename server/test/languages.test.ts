@@ -2,162 +2,163 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { MoteurIndisponible } from '@cartafol/core/engine.ts';
-import { choisirLangue, CODES, LANGUES, morceler, traduire, type Fichiers } from '@cartafol/core/shared/i18n.ts';
+import { EngineUnavailable } from '@cartafol/core/engine.ts';
+import { pickLanguage, CODES, LANGUAGES, splitTags, translate, type Locales } from '@cartafol/core/shared/i18n.ts';
 import en from '@cartafol/core/shared/locales/en.ts';
-import { dollars, jour, lireMontant, montant, raison } from '@cartafol/core/shared/text.ts';
-import { FICHIERS } from '@cartafol/core/shared/translations.ts';
-import { enLangue } from '../src/i18n.ts';
-import { fauxTelegram } from './fake-telegram.ts';
-import { demarrer, DIM, dossierTemporaire, fauxMoteur, jusqua, photos } from './helpers.ts';
+import { TEXTS } from '@cartafol/core/shared/texts.ts';
+import { dollars, formatDay, parseAmount, formatAmount, describeReason } from '@cartafol/core/shared/text.ts';
+import { LOCALES } from '@cartafol/core/shared/translations.ts';
+import { inLanguage } from '../src/i18n.ts';
+import { fakeTelegram } from './fake-telegram.ts';
+import { start, DIM, tempDir, fakeEngine, until, photos } from './helpers.ts';
 
-const menage: (() => unknown)[] = [];
-after(async () => { for (const f of menage) await f(); });
-const nouveau = async (env: Record<string, string> = {}, relier?: (l: string) => void) => {
-  const dossier = dossierTemporaire(), moteur = fauxMoteur(), consignes: string[] = [], demander = moteur.demander.bind(moteur);
-  moteur.demander = (d) => { consignes.push(d.consigne); return demander(d); };
-  const s = await demarrer(dossier, moteur, DIM, env, relier);
-  menage.push(async () => { await s.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  const en = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object, l = 'en-US,en;q=0.9') => { const r = await s.app.inject({ method, url, headers: { authorization: `Bearer ${s.jeton}`, 'accept-language': l }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, corps: r.json() }; };
-  return { ...s, moteur, consignes, en };
+const cleanup: (() => unknown)[] = [];
+after(async () => { for (const f of cleanup) await f(); });
+const setup = async (env: Record<string, string> = {}, onLink?: (l: string) => void) => {
+  const dir = tempDir(), engine = fakeEngine(), prompts: string[] = [], ask = engine.ask.bind(engine);
+  engine.ask = (d) => { prompts.push(d.prompt); return ask(d); };
+  const s = await start(dir, engine, DIM, env, onLink);
+  cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const en = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object, l = 'en-US,en;q=0.9') => { const r = await s.app.inject({ method, url, headers: { authorization: `Bearer ${s.token}`, 'accept-language': l }, ...(payload ? { payload } : {}) }); return { code: r.statusCode, body: r.json() }; };
+  return { ...s, engine, prompts, en };
 };
-const racine = path.resolve(import.meta.dirname, '../..');
-const sources = (d: string): string => fs.readdirSync(path.join(racine, d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !e.parentPath.includes('locales')).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'utf8')).join('\n').replaceAll('\\n', '\n');
+const root = path.resolve(import.meta.dirname, '../..');
+const sources = (d: string): string => fs.readdirSync(path.join(root, d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !e.parentPath.includes('locales') && e.name !== 'texts.ts').map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'utf8')).join('\n').replaceAll('\\n', '\n');
 
-/** Combien de formes une langue distingue : « page|pages » en a deux. */
-const formes = (l: keyof typeof FICHIERS) => new Set(Array.from({ length: 1001 }, (_, n) => FICHIERS[l].pluriel(n))).size;
+/** How many forms a language distinguishes: "page|pages" has two. */
+const forms = (l: keyof typeof LOCALES) => new Set(Array.from({ length: 1001 }, (_, n) => LOCALES[l].plural(n))).size;
 
-test('textes de chaque langue : mêmes trous, mêmes balises, bon nombre de formes, aucun texte oublié là', () => {
+test('texts of each language: same placeholders, same tags, right number of forms, no unused text', () => {
   const code = ['core/src', 'server/src', 'web/src', 'mobile/src'].map(sources).join('\n');
-  for (const cle of Object.keys(en.textes)) assert.ok(code.includes(`'${cle}'`), `texte inutilisé : ${cle}`);
-  const noms = (t: string) => [...new Set(t.match(/\{\w+\}|<\/?\w>/g))].sort().join(), commandes = (t: string) => (t.match(/(?<![\w<:/])\/[a-z]+/g) ?? []).join();
-  for (const l of CODES) for (const [fr, texte] of Object.entries(FICHIERS[l].textes)) {
-    assert.ok(texte.trim(), `${l}, vide : ${fr}`);
-    assert.equal(noms(texte), noms(fr), `${l} : ${fr}`);
-    assert.equal(texte.split('|').length, /\S\|\S/.test(fr) ? formes(l) : texte.split('|').length, `${l}, nombre de formes : ${fr}`);
-    assert.equal(commandes(texte), commandes(en.textes[fr as keyof typeof en.textes]), `${l}, commandes du bot : ${fr}`);
+  assert.equal(new Set(TEXTS).size, TEXTS.length, 'no text is listed twice');
+  for (const key of TEXTS) assert.ok(code.includes(`'${key}'`), `unused text: ${key}`);
+  const names = (t: string) => [...new Set(t.match(/\{\w+\}|<\/?\w>/g))].sort().join(), commands = (t: string) => (t.match(/(?<![\w<:/])\/[a-z]+/g) ?? []).join();
+  for (const l of CODES) for (const [key, text] of Object.entries(LOCALES[l].texts)) {
+    assert.ok(text.trim(), `${l}, empty: ${key}`);
+    assert.equal(names(text), names(key), `${l}: ${key}`);
+    assert.equal(text.split('|').length, /\S\|\S/.test(key) ? forms(l) : text.split('|').length, `${l}, number of forms: ${key}`);
+    assert.equal(commands(text), commands(key).replace(/\w+/g, (c) => (LOCALES[l].commands as Record<string, string> | undefined)?.[c] ?? c), `${l}, bot commands: ${key}`);
   }
 });
 
-test('règles de chaque langue : pluriels, contenu de départ', () => {
+test('rules of each language: plurals, starting content', () => {
   for (const l of CODES) {
-    const { pluriel, depart, redaction } = FICHIERS[l], cldr = new Intl.PluralRules(LANGUES[l].locale), vus = new Map<string, number>();
-    for (let n = 0; n <= 200; n++) { const c = cldr.select(n); assert.equal(pluriel(n), vus.get(c) ?? pluriel(n), `${l}, pluriel de ${n}`); vus.set(c, pluriel(n)); }
-    assert.equal(new Set(vus.values()).size, vus.size, `${l} : une forme par catégorie (${[...vus.keys()]})`);
-    assert.deepEqual([...new Set(vus.values())].sort(), [...vus.keys()].map((_, i) => i), `${l} : formes numérotées depuis 0`);
-    assert.equal(new Set(depart.domaines.map(([nom]) => nom.toLowerCase())).size, 9, l);
-    assert.match(redaction.illisible, /^\[.+\]$/);
+    const { plural, start, writing } = LOCALES[l], cldr = new Intl.PluralRules(LANGUAGES[l].locale), seen = new Map<string, number>();
+    for (let n = 0; n <= 200; n++) { const c = cldr.select(n); assert.equal(plural(n), seen.get(c) ?? plural(n), `${l}, plural of ${n}`); seen.set(c, plural(n)); }
+    assert.equal(new Set(seen.values()).size, seen.size, `${l}: one form per category (${[...seen.keys()]})`);
+    assert.deepEqual([...new Set(seen.values())].sort(), [...seen.keys()].map((_, i) => i), `${l}: forms numbered from 0`);
+    assert.equal(new Set(start.categories.map(([name]) => name.toLowerCase())).size, 9, l);
+    assert.match(writing.illegible, /^\[.+\]$/);
   }
 });
 
-test('une langue à trois formes, encore incomplète : l’anglais prend le relais', () => {
-  const polonais = { ...en, pluriel: (n: number) => (n === 1 ? 0 : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 1 : 2), textes: { '{n} page|{n} pages': '{n} strona|{n} strony|{n} stron' } };
-  // Le polonais prend ici la place de l'anglais, puis l'anglais sert de secours à une langue vide.
-  const pl = { fr: FICHIERS.fr, en: polonais } as Fichiers;
-  assert.deepEqual([1, 3, 5, 12, 22].map((n) => traduire('en', '{n} page|{n} pages', { n }, false, pl)), ['1 strona', '3 strony', '5 stron', '12 stron', '22 strony']);
-  assert.equal(traduire('xx' as 'en', '{n} page|{n} pages', { n: '0' }, false, { ...FICHIERS, xx: { ...polonais, textes: {} } } as Fichiers), '0 pages');
-  assert.equal(traduire('en', 'texte inconnu', {}, false, pl), 'texte inconnu');
+test('a language with three forms, still incomplete: English takes over', () => {
+  const polish = { ...en, plural: (n: number) => (n === 1 ? 0 : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 1 : 2), texts: { '{n} page|{n} pages': '{n} strona|{n} strony|{n} stron' } };
+  // Polish takes the place of English here, then English serves as the fallback of an empty language.
+  const pl = { en: polish } as Locales;
+  assert.deepEqual([1, 3, 5, 12, 22].map((n) => translate('en', '{n} page|{n} pages', { n }, false, pl)), ['1 strona', '3 strony', '5 stron', '12 stron', '22 strony']);
+  assert.equal(translate('xx' as 'en', '{n} page|{n} pages', { n: '0' }, false, { ...LOCALES, xx: { ...polish, texts: {} } } as Locales), '0 pages');
+  assert.equal(translate('en', 'unknown text', {}, false, pl), 'unknown text');
   const codes = ['fr', 'en', 'pt-BR', 'pt', 'zh-Hans'];
-  assert.deepEqual(['pt-br', 'pt-PT', 'pt_BR.UTF-8', 'zh-CN,en', 'fr-CA', 'nl,pt;q=0.5', 'nl'].map((x) => choisirLangue(x, codes)), ['pt-BR', 'pt', 'pt-BR', 'zh-Hans', 'fr', 'pt', 'en']);
+  assert.deepEqual(['pt-br', 'pt-PT', 'pt_BR.UTF-8', 'zh-CN,en', 'fr-CA', 'nl,pt;q=0.5', 'nl'].map((x) => pickLanguage(x, codes)), ['pt-BR', 'pt', 'pt-BR', 'zh-Hans', 'fr', 'pt', 'en']);
 });
 
-test('choix de la langue, pluriels, nombres, dates', () => {
-  assert.deepEqual(['fr-CA,en;q=0.8', 'xx-XX,fr;q=0.7', 'xx', '*', '', undefined, 'fr_FR.UTF-8', 'EN'].map((x) => choisirLangue(x)), ['fr', 'fr', 'en', null, null, null, 'fr', 'en']);
-  assert.deepEqual([0, 1, 2].map((n) => traduire('fr', '{n} page|{n} pages', { n })), ['0 page', '1 page', '2 pages']);
-  assert.deepEqual([0, 1, 2].map((n) => traduire('en', '{n} page|{n} pages', { n })), ['0 pages', '1 page', '2 pages']);
-  assert.equal(traduire('fr', 'Annuler##correction'), 'Annuler');
-  assert.deepEqual(morceler('avant <a>lien</a> puis <b>gras</b>'), [{ t: 'avant ' }, { balise: 'a', t: 'lien' }, { t: ' puis ' }, { balise: 'b', t: 'gras' }]);
-  assert.deepEqual(enLangue('fr', () => [jour('2026-03-01'), montant('1284.5', '€'), dollars(0.0021), lireMontant('1 284,50 €'), lireMontant('1,284'), lireMontant('1.284'), lireMontant('1.284,50'), raison('prix : date impossible')]), ['1er mars 2026', '1\u202f284,50\u00a0€', '0,0021\u00a0$', '1284.50', null, '1284', '1284.50', 'Prix à confirmer']);
-  assert.deepEqual(enLangue('en', () => [jour('2026-03-01'), montant('1284.5', '€'), dollars(0.0021), lireMontant('€1,284.50'), lireMontant('1,284'), lireMontant('84,20'), raison('price : date impossible')]), ['1 March 2026', '€1,284.50', '$0.0021', '1284.50', '1284', '84.20', 'Price to confirm']);
+test('choice of the language, plurals, numbers, dates', () => {
+  assert.deepEqual(['fr-CA,en;q=0.8', 'xx-XX,fr;q=0.7', 'xx', '*', '', undefined, 'fr_FR.UTF-8', 'EN'].map((x) => pickLanguage(x)), ['fr', 'fr', 'en', null, null, null, 'fr', 'en']);
+  assert.deepEqual([0, 1, 2].map((n) => translate('fr', '{n} page|{n} pages', { n })), ['0 page', '1 page', '2 pages']);
+  assert.deepEqual([0, 1, 2].map((n) => translate('en', '{n} page|{n} pages', { n })), ['0 pages', '1 page', '2 pages']);
+  assert.equal(translate('fr', 'Undo'), 'Annuler');
+  assert.deepEqual(splitTags('before <a>link</a> then <b>bold</b>'), [{ t: 'before ' }, { tag: 'a', t: 'link' }, { t: ' then ' }, { tag: 'b', t: 'bold' }]);
+  assert.deepEqual(inLanguage('fr', () => [formatDay('2026-03-01'), formatAmount('1284.5', '€'), dollars(0.0021), parseAmount('1 284,50 €'), parseAmount('1,284'), parseAmount('1.284'), parseAmount('1.284,50'), describeReason('prix: impossible date')]), ['1er mars 2026', '1\u202f284,50\u00a0€', '0,0021\u00a0$', '1284.50', null, '1284', '1284.50', 'Prix à confirmer']);
+  assert.deepEqual(inLanguage('en', () => [formatDay('2026-03-01'), formatAmount('1284.5', '€'), dollars(0.0021), parseAmount('€1,284.50'), parseAmount('1,284'), parseAmount('84,20'), describeReason('price: impossible date')]), ['1 March 2026', '€1,284.50', '$0.0021', '1284.50', '1284', '84.20', 'Price to confirm']);
 });
 
-test('chacun reçoit les messages dans sa langue, même en même temps', async () => {
-  const s = await nouveau();
-  assert.equal((await s.en('GET', '/api/documents/9')).corps.erreur, 'Unknown document.');
-  assert.equal((await s.en('GET', '/api/documents/9', undefined, 'fr')).corps.erreur, 'Document inconnu.');
-  assert.match((await s.en('PATCH', '/api/reglages', { modele: ' ' })).corps.erreur, /enter a model/);
-  assert.match((await s.en('PATCH', '/api/reglages', { plafond: 'x' })).corps.erreur, /expected number, received string/);
-  assert.match((await s.en('PATCH', '/api/reglages', { plafond: 'x' }, 'fr')).corps.erreur, /nombre attendu, chaîne/);
-  assert.match((await s.en('POST', '/api/domaines', { nom: 'Santé', description: 'x' })).corps.erreur, /“Santé” already exists/);
-  const l = await Promise.all(Array.from({ length: 30 }, (_, i) => s.en('POST', '/api/domaines', { nom: 'Santé', description: 'x' }, i % 2 ? 'fr' : 'en')));
-  l.forEach((r, i) => assert.match(r.corps.erreur, i % 2 ? /existe déjà/ : /already exists/));
+test('everyone gets messages in their language, even at the same time', async () => {
+  const s = await setup();
+  assert.equal((await s.en('GET', '/api/documents/9')).body.error, 'Unknown document.');
+  assert.equal((await s.en('GET', '/api/documents/9', undefined, 'fr')).body.error, 'Document inconnu.');
+  assert.match((await s.en('PATCH', '/api/settings', { model: ' ' })).body.error, /enter a model/);
+  assert.match((await s.en('PATCH', '/api/settings', { limit: 'x' })).body.error, /expected number, received string/);
+  assert.match((await s.en('PATCH', '/api/settings', { limit: 'x' }, 'fr')).body.error, /nombre attendu, chaîne/);
+  assert.match((await s.en('POST', '/api/categories', { name: 'Health', description: 'x' })).body.error, /“Health” already exists/);
+  const l = await Promise.all(Array.from({ length: 30 }, (_, i) => s.en('POST', '/api/categories', { name: 'Health', description: 'x' }, i % 2 ? 'fr' : 'en')));
+  l.forEach((r, i) => assert.match(r.body.error, i % 2 ? /existe déjà/ : /already exists/));
 });
 
-test('une erreur gardée en base se traduit à la lecture', async () => {
-  const s = await nouveau();
-  const { corps } = await s.envoyer([Buffer.from('%PDF-1.4 rien')]);
-  await s.repos();
-  assert.equal((await s.en('GET', `/api/envois/${corps.id}`)).corps.erreur, 'This PDF cannot be read.');
-  assert.equal((await s.api('GET', `/api/envois/${corps.id}`)).corps.erreur, 'PDF illisible.');
-  s.base.faire('UPDATE envoi SET erreur = ? WHERE id = ?', 'écrit par une ancienne version', corps.id);
-  assert.equal((await s.en('GET', `/api/envois/${corps.id}`)).corps.erreur, 'écrit par une ancienne version');
-  s.moteur.avant = () => { throw new MoteurIndisponible({ m: 'Clé OpenRouter absente : saisissez-la dans Cartafol, page Moteur IA.' }); };
-  const e = await s.envoyer(await photos(1));
-  await jusqua(async () => (await s.en('GET', `/api/envois/${e.corps.id}`)).corps.attente);
-  assert.match((await s.en('GET', `/api/envois/${e.corps.id}`)).corps.attente, /^No OpenRouter key/);
-  assert.match((await s.en('GET', '/api/etat')).corps.taches[0].erreur, /^No OpenRouter key/);
-  s.moteur.avant = () => {};
+test('an error kept in the database is translated when read', async () => {
+  const s = await setup();
+  const { body } = await s.send([Buffer.from('%PDF-1.4 nothing')]);
+  await s.idle();
+  assert.equal((await s.en('GET', `/api/uploads/${body.id}`)).body.error, 'This PDF cannot be read.');
+  assert.equal((await s.en('GET', `/api/uploads/${body.id}`, undefined, 'fr')).body.error, 'PDF illisible.');
+  s.db.run('UPDATE upload SET error = ? WHERE id = ?', 'written by an older version', body.id);
+  assert.equal((await s.en('GET', `/api/uploads/${body.id}`)).body.error, 'written by an older version');
+  s.engine.before = () => { throw new EngineUnavailable({ m: 'No OpenRouter key: enter it in Cartafol, on the AI engine page.' }); };
+  const e = await s.send(await photos(1));
+  await until(async () => (await s.en('GET', `/api/uploads/${e.body.id}`)).body.waiting_reason);
+  assert.match((await s.en('GET', `/api/uploads/${e.body.id}`)).body.waiting_reason, /^No OpenRouter key/);
+  assert.match((await s.en('GET', '/api/status')).body.tasks[0].error, /^No OpenRouter key/);
+  s.engine.before = () => {};
 });
 
-test('la langue des domaines et des fiches se choisit après le premier mot de passe', async () => {
-  const s = await nouveau(), noms = async () => (await s.api('GET', '/api/domaines')).corps.map((d: any) => d.nom);
-  // Le mot de passe seul ne décide de rien, même depuis un navigateur en anglais.
-  assert.deepEqual((await s.app.inject({ method: 'POST', url: '/api/session', headers: { 'accept-language': 'en-GB' }, payload: { motdepasse: 'drawer of papers' } })).json(), { configure: true, connecte: true, langue_choisie: false });
-  assert.equal((await noms())[0], 'Logement');
-  await s.en('PATCH', '/api/reglages', { langue: 'en' });
-  assert.equal((await s.en('GET', '/api/session')).corps.langue_choisie, true);
-  assert.equal((await s.api('GET', '/api/espaces')).corps[0].nom, 'Default');
-  assert.deepEqual(await noms(), ['Housing', 'Health', 'Vehicle', 'Bank', 'Taxes', 'Work', 'Family', 'Purchases', 'Other']);
-  assert.equal((await s.api('GET', '/api/reglages')).corps.langue, 'en');
-  // Le faux modèle répond un domaine français : il n'existe plus, le document va dans « Other ».
-  s.moteur.demander = ((d) => { s.consignes.push(d.consigne); return Promise.resolve({ valeur: d.schema.parse(d.nom === 'extraction' ? { pages: [{ contenu: 'Bill, total €84.20', debut_document: true }] } : { titre: ' ', description: 'Power', type: 'invoice', domaine: 'Housing', emetteur: 'Val', date_document: '2026-03-18', dates_possibles: [], champs: [{ cle: 'total amount', nature: 'montant', valeur: '48.20', page: 1, citation: 'total €84.20' }] }), usage: { cout: 0, entree: 0, sortie: 0, ms: 0 } }); }) as typeof s.moteur.demander;
-  await s.envoyer(await photos(1)); await s.repos();
-  assert.ok(s.consignes.every((c) => /anglais/.test(c)) && s.consignes.length === 2);
-  const { corps: d } = await s.en('GET', '/api/documents/1');
-  assert.deepEqual([d.titre, d.domaine, d.question.question, d.question.detail, d.question.choix.map((c: any) => c.libelle)], ['Untitled document', 'Housing', 'What is the correct total amount?', 'It says “total €84.20”', ['€84.20', '€48.20']]);
+test('the language of the categories and records is chosen after the first password', async () => {
+  const s = await setup(), names = async () => (await s.api('GET', '/api/categories')).body.map((d: any) => d.name);
+  // The password alone decides nothing, even from a browser in another language.
+  assert.deepEqual((await s.app.inject({ method: 'POST', url: '/api/session', headers: { 'accept-language': 'fr-FR' }, payload: { password: 'drawer of papers' } })).json(), { configured: true, signed_in: true, language_chosen: false });
+  assert.equal((await names())[0], 'Housing');
+  await s.en('PATCH', '/api/settings', { language: 'fr' });
+  assert.equal((await s.en('GET', '/api/session')).body.language_chosen, true);
+  assert.equal((await s.api('GET', '/api/spaces')).body[0].name, 'Par défaut');
+  assert.deepEqual(await names(), ['Logement', 'Santé', 'Véhicule', 'Banque', 'Impôts', 'Travail', 'Famille', 'Achats', 'Autre']);
+  assert.equal((await s.api('GET', '/api/settings')).body.language, 'fr');
+  s.engine.ask = ((d) => { s.prompts.push(d.prompt); return Promise.resolve({ value: d.schema.parse(d.name === 'extraction' ? { pages: [{ content: 'Bill, total €84.20', starts_document: true }] } : { title: ' ', description: 'Power', type: 'invoice', category: 'Logement', sender: 'Val', document_date: '2026-03-18', possible_dates: [], fields: [{ key: 'total amount', kind: 'amount', value: '48.20', page: 1, quote: 'total €84.20' }] }), usage: { cost: 0, input: 0, output: 0, ms: 0 } }); }) as typeof s.engine.ask;
+  await s.send(await photos(1)); await s.idle();
+  assert.ok(s.prompts.every((c) => /in French/.test(c)) && s.prompts.length === 2);
+  const { body: d } = await s.en('GET', '/api/documents/1');
+  assert.deepEqual([d.title, d.category, d.question.question, d.question.detail, d.question.choices.map((c: any) => c.label)], ['Document sans titre', 'Logement', 'What is the correct total amount?', 'It says “total €84.20”', ['€84.20', '€48.20']]);
 
-  // Un domaine modifié garde son nom, le document reste rangé, et une correction s'annule encore.
-  const autre = (await s.api('GET', '/api/domaines')).corps;
-  await s.api('PATCH', `/api/domaines/${autre[1].id}`, { description: 'mes ordonnances' });
-  const { corps: c } = await s.api('PATCH', '/api/documents/1', { domaine: 'Bank' });
-  await s.api('PATCH', '/api/reglages', { langue: 'fr' });
-  assert.deepEqual((await noms()).slice(0, 4), ['Logement', 'Health', 'Véhicule', 'Banque']);
-  assert.equal((await s.api('GET', '/api/documents/1')).corps.domaine, 'Banque');
-  assert.equal((await s.api('POST', `/api/corrections/${c.corrections[0]}/annuler`)).corps.domaine, 'Logement');
-  assert.equal((await s.api('PATCH', `/api/domaines/${autre[8].id}`, { nom: 'Divers' })).code, 409);
+  // A category that was changed keeps its name, the document stays filed, and a correction can still be undone.
+  const other = (await s.api('GET', '/api/categories')).body;
+  await s.api('PATCH', `/api/categories/${other[1].id}`, { description: 'my prescriptions' });
+  const { body: c } = await s.api('PATCH', '/api/documents/1', { category: 'Banque' });
+  await s.api('PATCH', '/api/settings', { language: 'en' });
+  assert.deepEqual((await names()).slice(0, 4), ['Housing', 'Santé', 'Vehicle', 'Bank']);
+  assert.equal((await s.api('GET', '/api/documents/1')).body.category, 'Bank');
+  assert.equal((await s.api('POST', `/api/corrections/${c.corrections[0]}/undo`)).body.category, 'Housing');
+  assert.equal((await s.api('PATCH', `/api/categories/${other[8].id}`, { name: 'Santé' })).code, 409);
 });
 
-test('CARTAFOL_LANGUAGE dans .env vaut dès le premier démarrage', async () => {
-  const s = await nouveau({ CARTAFOL_LANGUAGE: 'en' });
-  assert.equal((await s.api('GET', '/api/domaines')).corps[0].nom, 'Housing');
-  assert.equal((await s.api('GET', '/api/documents/9')).corps.erreur, 'Unknown document.', 'sans en-tête, la langue du serveur');
-  assert.equal((await s.api('GET', '/api/session')).corps.langue_choisie, true, 'la question n’est pas posée');
+test('CARTAFOL_LANGUAGE in .env applies from the first start', async () => {
+  const s = await setup({ CARTAFOL_LANGUAGE: 'fr' });
+  assert.equal((await s.api('GET', '/api/categories')).body[0].name, 'Logement');
+  assert.equal((await s.api('GET', '/api/documents/9')).body.error, 'Document inconnu.', "without a header, the server's language");
+  assert.equal((await s.api('GET', '/api/session')).body.language_chosen, true, 'the question is not asked');
 });
 
-test('Telegram : la langue du compte, puis celle qu’il choisit', async () => {
-  const tg = await fauxTelegram();
-  let lien = '';
-  const s = await nouveau(tg.env, (l) => { lien = l; });
-  menage.push(() => tg.fermer());
-  await jusqua(() => lien);
-  const moi = tg.compte(7, 'en-US'), elle = tg.compte(8, 'fr');
-  moi.ecrire(`/start ${lien.split('start=')[1]}`);
-  await moi.lire(/Your account is linked[\s\S]*\/recent/);
-  const menu = () => tg.appels.findLast((a) => a.methode === 'setMyCommands' && a.corps.scope.chat_id === 7)!.corps.commands[0].command;
+test('Telegram: the language of the account, then the one it chooses', async () => {
+  const tg = await fakeTelegram();
+  let link = '';
+  const s = await setup(tg.env, (l) => { link = l; });
+  cleanup.push(() => tg.close());
+  await until(() => link);
+  const me = tg.account(7, 'en-US'), her = tg.account(8, 'fr');
+  me.write(`/start ${link.split('start=')[1]}`);
+  await me.read(/Your account is linked[\s\S]*\/recent/);
+  const menu = () => tg.calls.findLast((a) => a.method === 'setMyCommands' && a.body.scope.chat_id === 7)!.body.commands[0].command;
   assert.equal(menu(), 'search');
-  elle.ecrire(`/start ${(await s.api('POST', '/api/telegram/lien')).corps.lien.split('start=')[1]}`);
-  await elle.lire(/Votre compte est relié/);
+  her.write(`/start ${(await s.api('POST', '/api/telegram/link')).body.link.split('start=')[1]}`);
+  await her.read(/Votre compte est relié/);
   const [p1, , , p4] = await photos(1, 2, 3, 4);
-  moi.photo(p1!); elle.photo(p4!);
-  await moi.lire(/1 file received[^]*Another page/); moi.toucher('Done');
-  await elle.lire(/1 fichier reçu/); elle.toucher('Terminé');
-  assert.match((await moi.lire(/Filed in/)).texte, /18 March 2026, 1 page\nMontant total: €84\.20\nFiled in <b>Logement<\/b>/);
-  assert.match((await elle.lire(/Quel est le bon prix/)).texte, /Il est écrit « Prix 449,00 € »/);
-  moi.toucher('Correct'); await jusqua(() => moi.visibles().some((m) => m.boutons.some((k) => k.text === 'Write the correction')));
-  moi.ecrire('/recent'); await moi.lire(/to review/);
-  moi.ecrire('/derniers'); await moi.lire(/to review/, moi.dernier()!.id);
-  moi.ecrire('/language'); await moi.lire(/Which language/); moi.toucher('Français');
-  await moi.lire(/Envoyez-moi une photo/);
+  me.photo(p1!); her.photo(p4!);
+  await me.read(/1 file received[^]*Another page/); me.tap('Done');
+  await her.read(/1 fichier reçu/); her.tap('Terminé');
+  assert.match((await me.read(/Filed in/)).text, /18 March 2026, 1 page\nTotal amount: €84\.20\nFiled in <b>Housing<\/b>/);
+  assert.match((await her.read(/Quel est le bon price/)).text, /Il est écrit « Price €449\.00 »/);
+  me.tap('Correct'); await until(() => me.visible().some((m) => m.buttons.some((k) => k.text === 'Write the correction')));
+  me.write('/recent'); await me.read(/to review/);
+  me.write('/derniers'); await me.read(/to review/, me.last()!.id);
+  me.write('/language'); await me.read(/Which language/); me.tap('Français');
+  await me.read(/Envoyez-moi une photo/);
   assert.equal(menu(), 'chercher');
-  moi.ecrire('/xyz'); await moi.lire(/Je ne connais pas cette commande/);
+  me.write('/xyz'); await me.read(/Je ne connais pas cette commande/);
 });

@@ -1,162 +1,162 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { classer, extraire } from '@cartafol/core/harness.ts';
-import { MoteurIndisponible, ReponseInvalide, type Moteur } from '@cartafol/core/engine.ts';
-import { question } from '@cartafol/core/search.ts';
-import { choisirPour, type Resume } from '@cartafol/core/sorting.ts';
-import { CODES, messageDErreur } from '@cartafol/core/shared/i18n.ts';
+import { classify, extract } from '@cartafol/core/harness.ts';
+import { EngineUnavailable, InvalidReply, type Engine } from '@cartafol/core/engine.ts';
+import { instructQuery } from '@cartafol/core/search.ts';
+import { chooseFor, type Summary } from '@cartafol/core/sorting.ts';
+import { CODES, errorMessage } from '@cartafol/core/shared/i18n.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { Espaces, Numero, valider } from './api.ts';
-import type { Base } from './database.ts';
-import { renommerDomaine, traduireDepart } from './default-domains.ts';
-import { domaineParNom, espaces, listerDomaines, listerEspaces } from './documents.ts';
-import { enClair, t } from './i18n.ts';
-import { dessiner } from './link.ts';
-import { Refus, type Operations } from './operations.ts';
-import { chercherParSens } from './search.ts';
-import type { GestionReglages } from './settings.ts';
-import type { File } from './tasks.ts';
+import { Spaces, IdParams, validate } from './api.ts';
+import type { Database } from './database.ts';
+import { renameCategory, translateStart } from './default-categories.ts';
+import { categoryByName, spaces, listCategories, listSpaces } from './documents.ts';
+import { toText, t } from './i18n.ts';
+import { draw } from './link.ts';
+import { Refusal, type Operations } from './operations.ts';
+import { searchByMeaning } from './search.ts';
+import type { SettingsStore } from './settings.ts';
+import type { Queue } from './tasks.ts';
 import type { Telegram } from './telegram.ts';
 
-export type Services = { b: Base; moteur: Moteur; file: File; ops: Operations; reglages: GestionReglages; telegram: () => Telegram | null; changerTelegram: () => Promise<void>; accorderIndex: (forcer?: boolean) => void };
-export const depenseDuMois = (b: Base) => b.un<{ s: number }>('SELECT coalesce(sum(cout), 0) s FROM appel WHERE fait_le >= ?', new Date().toISOString().slice(0, 7))!.s;
+export type Services = { b: Database; engine: Engine; queue: Queue; ops: Operations; settings: SettingsStore; telegram: () => Telegram | null; changeTelegram: () => Promise<void>; syncIndex: (force?: boolean) => void };
+export const monthlySpending = (b: Database) => b.one<{ s: number }>('SELECT coalesce(sum(cost), 0) s FROM api_call WHERE called_at >= ?', new Date().toISOString().slice(0, 7))!.s;
 
-const JETON_BOT = /^\d+:[\w-]{30,}$/;
+const BOT_TOKEN = /^\d+:[\w-]{30,}$/;
 
-export const routesAdmin = (app: FastifyInstance, { b, moteur, file, ops, reglages, telegram, changerTelegram, accorderIndex }: Services) => {
-  // --- Domaines
-  const Domaine = z.strictObject({ nom: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
-  const domaines = (dans: string | null = null) => listerDomaines(b, dans);
-  const unique = (nom: string, sauf = 0) => { const d = domaineParNom(b, nom); if (d && d.id !== sauf) throw new Refus(409, 'Le domaine « {nom} » existe déjà.', { nom }); };
-  const existe = (id: number) => { const d = b.un<{ protege: number; nom: string; description: string }>('SELECT protege, nom, description FROM domaine WHERE id = ?', id); if (!d) throw new Refus(404, 'Domaine inconnu.'); return d; };
-  app.get('/api/domaines', async (req) => domaines(ops.filtreEspaces(valider(z.object({ espaces: Espaces }), req.query).espaces)));
-  app.post('/api/domaines', async (req, rep) => {
-    const { documents, ...d } = valider(Domaine.extend({ documents: z.array(z.int()).default([]) }), req.body);
-    unique(d.nom);
-    b.faire('INSERT INTO domaine (nom, description, ordre) SELECT ?, ?, coalesce(max(ordre), 0) + 1 FROM domaine WHERE protege = 0', d.nom, d.description);
-    // Un document supprimé ou relu entre-temps ne bloque pas les autres.
-    for (const id of documents) try { ops.corriger(id, { domaine: d.nom }); } catch (e) { if (!(e instanceof Refus)) throw e; }
+export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, settings, telegram, changeTelegram, syncIndex }: Services) => {
+  // --- Categories
+  const Category = z.strictObject({ name: z.string().trim().min(1).max(60), description: z.string().trim().min(1).max(500) });
+  const categories = (within: string | null = null) => listCategories(b, within);
+  const unique = (name: string, except = 0) => { const d = categoryByName(b, name); if (d && d.id !== except) throw new Refusal(409, 'The category “{name}” already exists.', { name }); };
+  const exists = (id: number) => { const d = b.one<{ built_in: number; name: string; description: string }>('SELECT built_in, name, description FROM category WHERE id = ?', id); if (!d) throw new Refusal(404, 'Unknown category.'); return d; };
+  app.get('/api/categories', async (req) => categories(ops.spaceFilter(validate(z.object({ spaces: Spaces }), req.query).spaces)));
+  app.post('/api/categories', async (req, rep) => {
+    const { documents, ...d } = validate(Category.extend({ documents: z.array(z.int()).default([]) }), req.body);
+    unique(d.name);
+    b.run('INSERT INTO category (name, description, position) SELECT ?, ?, coalesce(max(position), 0) + 1 FROM category WHERE built_in = 0', d.name, d.description);
+    // A document deleted or read again in the meantime does not block the others.
+    for (const id of documents) try { ops.correct(id, { category: d.name }); } catch (e) { if (!(e instanceof Refusal)) throw e; }
     rep.code(201);
-    return domaines();
+    return categories();
   });
-  /** Documents déjà rangés ailleurs qui iraient mieux dans le domaine décrit. Rien n'est déplacé. */
-  app.post('/api/domaines/candidats', async (req) => {
-    const d = valider(Domaine, req.body);
-    const ids = await chercherParSens(b, moteur, question(`${d.nom} : ${d.description}`), 20);
-    const resumes = ids.map((id) => { const { titre, description, emetteur, domaine } = ops.document(id); return { id, titre, description, emetteur, domaine } satisfies Resume; });
-    const choisis = await choisirPour(moteur, d, resumes);
-    return choisis.map((id) => { const { titre, emetteur, domaine, premiere_page } = ops.document(id); return { id, titre, emetteur, domaine, premiere_page }; });
+  /** Documents already filed elsewhere that would fit better in the described category. Nothing is moved. */
+  app.post('/api/categories/candidates', async (req) => {
+    const d = validate(Category, req.body);
+    const ids = await searchByMeaning(b, engine, instructQuery(`${d.name}: ${d.description}`), 20);
+    const summaries = ids.map((id) => { const { title, description, sender, category } = ops.document(id); return { id, title, description, sender, category } satisfies Summary; });
+    const chosen = await chooseFor(engine, d, summaries);
+    return chosen.map((id) => { const { title, sender, category, first_page } = ops.document(id); return { id, title, sender, category, first_page }; });
   });
-  app.patch('/api/domaines/:id', async (req) => {
-    const { id } = valider(Numero, req.params), d = valider(Domaine.partial(), req.body);
-    const avant = existe(id), { protege } = avant;
-    if (d.nom !== undefined) { if (protege && domaineParNom(b, d.nom)?.id !== id) throw new Refus(409, 'Ce domaine ne peut pas être renommé.'); unique(d.nom, id); }
-    b.transaction(() => renommerDomaine(b, id, d.nom ?? avant.nom, d.description ?? avant.description));
-    return domaines();
+  app.patch('/api/categories/:id', async (req) => {
+    const { id } = validate(IdParams, req.params), d = validate(Category.partial(), req.body);
+    const before = exists(id), { built_in } = before;
+    if (d.name !== undefined) { if (built_in && categoryByName(b, d.name)?.id !== id) throw new Refusal(409, 'This category cannot be renamed.'); unique(d.name, id); }
+    b.transaction(() => renameCategory(b, id, d.name ?? before.name, d.description ?? before.description));
+    return categories();
   });
-  app.delete('/api/domaines/:id', async (req) => {
-    const { id } = valider(Numero, req.params), { remplacement } = valider(z.object({ remplacement: z.string() }), req.query);
-    if (existe(id).protege) throw new Refus(409, 'Ce domaine ne peut pas être supprimé.');
-    const cible = ops.idDomaine(remplacement);
-    if (cible === id) throw new Refus(400, 'Choisissez un autre domaine de remplacement.');
-    b.transaction(() => { b.faire('UPDATE document SET domaine_id = ? WHERE domaine_id = ?', cible, id); b.faire('DELETE FROM domaine WHERE id = ?', id); });
-    return domaines();
-  });
-
-  // --- Espaces : des documents tenus à part, par exemple personnels et professionnels. Les domaines sont communs.
-  const Espace = z.strictObject({ nom: z.string().trim().min(1).max(40) });
-  const listeEspaces = () => listerEspaces(b);
-  const espaceLibre = (nom: string, sauf = 0) => { const e = b.un<{ id: number }>('SELECT id FROM espace WHERE nom = ?', nom); if (e && e.id !== sauf) throw new Refus(409, 'L’espace « {nom} » existe déjà.', { nom }); };
-  const espace = (id: number) => { const e = espaces(b).find((x) => x.id === id); if (!e) throw new Refus(404, 'Cet espace n’existe plus.'); return e; };
-  app.get('/api/espaces', async () => listeEspaces());
-  app.post('/api/espaces', async (req, rep) => { const { nom } = valider(Espace, req.body); espaceLibre(nom); b.faire('INSERT INTO espace (nom) VALUES (?)', nom); rep.code(201); return listeEspaces(); });
-  app.patch('/api/espaces/:id', async (req) => { const { id } = espace(valider(Numero, req.params).id), { nom } = valider(Espace, req.body); espaceLibre(nom, id); b.faire('UPDATE espace SET nom = ? WHERE id = ?', nom, id); return listeEspaces(); });
-  /** Ses documents passent dans `remplacement`, ainsi que les envois en cours et les conversations Telegram qui le visaient. */
-  app.delete('/api/espaces/:id', async (req) => {
-    const { id, protege } = espace(valider(Numero, req.params).id), cible = espace(valider(z.object({ remplacement: z.coerce.number().int() }), req.query).remplacement).id;
-    if (protege) throw new Refus(409, 'L’espace par défaut ne peut pas être supprimé.');
-    if (cible === id) throw new Refus(400, 'Choisissez un autre espace de remplacement.');
-    b.transaction(() => { for (const table of ['document', 'envoi', 'telegram_compte']) b.faire(`UPDATE ${table} SET espace_id = ? WHERE espace_id = ?`, cible, id); b.faire('DELETE FROM espace WHERE id = ?', id); });
-    return listeEspaces();
+  app.delete('/api/categories/:id', async (req) => {
+    const { id } = validate(IdParams, req.params), { replacement } = validate(z.object({ replacement: z.string() }), req.query);
+    if (exists(id).built_in) throw new Refusal(409, 'This category cannot be deleted.');
+    const target = ops.categoryId(replacement);
+    if (target === id) throw new Refusal(400, 'Choose a different replacement category.');
+    b.transaction(() => { b.run('UPDATE document SET category_id = ? WHERE category_id = ?', target, id); b.run('DELETE FROM category WHERE id = ?', id); });
+    return categories();
   });
 
-  // --- Moteur IA
-  const voir = () => {
-    const c = reglages.lire(), i = b.un<{ total: number; faits: number }>('SELECT count(*) total, coalesce(sum(indexe), 0) faits FROM passage')!;
-    return { langue: c.CARTAFOL_LANGUAGE ?? 'fr' as const, url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, modele: c.MODEL, modele_texte: c.TEXT_MODEL, raisonnement: c.REASONING, modele_recherche: c.SEARCH_MODEL, url_recherche: c.SEARCH_URL ?? '', cle_recherche: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, plafond: c.MONTHLY_BUDGET, depense: depenseDuMois(b), index: i, a_ressaisir: reglages.illisibles() };
+  // --- Spaces: documents kept apart, for example personal and professional ones. Categories are shared.
+  const Space = z.strictObject({ name: z.string().trim().min(1).max(40) });
+  const spaceList = () => listSpaces(b);
+  const spaceFree = (name: string, except = 0) => { const e = b.one<{ id: number }>('SELECT id FROM space WHERE name = ?', name); if (e && e.id !== except) throw new Refusal(409, 'The space “{name}” already exists.', { name }); };
+  const space = (id: number) => { const e = spaces(b).find((x) => x.id === id); if (!e) throw new Refusal(404, 'This space no longer exists.'); return e; };
+  app.get('/api/spaces', async () => spaceList());
+  app.post('/api/spaces', async (req, rep) => { const { name } = validate(Space, req.body); spaceFree(name); b.run('INSERT INTO space (name) VALUES (?)', name); rep.code(201); return spaceList(); });
+  app.patch('/api/spaces/:id', async (req) => { const { id } = space(validate(IdParams, req.params).id), { name } = validate(Space, req.body); spaceFree(name, id); b.run('UPDATE space SET name = ? WHERE id = ?', name, id); return spaceList(); });
+  /** Its documents move to `replacement`, along with the uploads in progress and the Telegram chats that pointed to it. */
+  app.delete('/api/spaces/:id', async (req) => {
+    const { id, built_in } = space(validate(IdParams, req.params).id), target = space(validate(z.object({ replacement: z.coerce.number().int() }), req.query).replacement).id;
+    if (built_in) throw new Refusal(409, 'The default space cannot be deleted.');
+    if (target === id) throw new Refusal(400, 'Choose a different replacement space.');
+    b.transaction(() => { for (const table of ['document', 'upload', 'telegram_account']) b.run(`UPDATE ${table} SET space_id = ? WHERE space_id = ?`, target, id); b.run('DELETE FROM space WHERE id = ?', id); });
+    return spaceList();
+  });
+
+  // --- AI engine
+  const view = () => {
+    const c = settings.read(), i = b.one<{ total: number; done: number }>('SELECT count(*) total, coalesce(sum(indexed), 0) done FROM passage')!;
+    return { language: c.CARTAFOL_LANGUAGE ?? 'en' as const, url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, model: c.MODEL, text_model: c.TEXT_MODEL, reasoning: c.REASONING, search_model: c.SEARCH_MODEL, search_url: c.SEARCH_URL ?? '', search_key: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, limit: c.MONTHLY_BUDGET, spent: monthlySpending(b), index: i, to_reenter: settings.unreadable() };
   };
-  app.get('/api/reglages', async () => voir());
-  app.patch('/api/reglages', async (req) => {
-    const modele = z.string().trim().min(1, 'indiquez un modèle').max(200);
-    const adresse = z.url({ protocol: /^https?$/, error: 'adresse invalide' }).transform((u) => u.replace(/\/+$/, '')), cle = z.string().trim().min(1).max(500);
-    const p = valider(z.strictObject({
-      langue: z.enum(CODES).optional(),
-      url: adresse.optional(), cle: cle.optional(), modele: modele.optional(), modele_texte: z.string().trim().max(200).optional(),
-      raisonnement: z.enum(['none', 'low', 'medium', 'high']).optional(), modele_recherche: modele.optional(), url_recherche: z.literal('').or(adresse).optional(), cle_recherche: cle.optional(), plafond: z.number().nonnegative().max(10_000).optional(),
+  app.get('/api/settings', async () => view());
+  app.patch('/api/settings', async (req) => {
+    const model = z.string().trim().min(1, 'enter a model').max(200);
+    const address = z.url({ protocol: /^https?$/, error: 'invalid address' }).transform((u) => u.replace(/\/+$/, '')), key = z.string().trim().min(1).max(500);
+    const p = validate(z.strictObject({
+      language: z.enum(CODES).optional(),
+      url: address.optional(), key: key.optional(), model: model.optional(), text_model: z.string().trim().max(200).optional(),
+      reasoning: z.enum(['none', 'low', 'medium', 'high']).optional(), search_model: model.optional(), search_url: z.literal('').or(address).optional(), search_key: key.optional(), limit: z.number().nonnegative().max(10_000).optional(),
     }), req.body);
-    // Ne jamais envoyer une clé enregistrée à une nouvelle adresse sans qu'elle soit ressaisie.
-    if (p.url !== undefined && p.url !== reglages.lire().OPENROUTER_URL && !p.cle && reglages.lire().OPENROUTER_API_KEY) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
-    if (p.url_recherche && p.url_recherche !== reglages.lire().SEARCH_URL && !p.cle_recherche) throw new Refus(400, 'Saisissez aussi la clé de ce nouveau service.');
-    reglages.modifier({ CARTAFOL_LANGUAGE: p.langue, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.cle, MODEL: p.modele, TEXT_MODEL: p.modele_texte, REASONING: p.raisonnement, SEARCH_MODEL: p.modele_recherche, SEARCH_URL: p.url_recherche, SEARCH_API_KEY: p.url_recherche === '' ? null : p.cle_recherche, MONTHLY_BUDGET: p.plafond });
-    if (p.langue) traduireDepart(b, p.langue);
-    accorderIndex();
-    file.reprendre();
-    return voir();
+    // Never send a saved key to a new address without it being typed again.
+    if (p.url !== undefined && p.url !== settings.read().OPENROUTER_URL && !p.key && settings.read().OPENROUTER_API_KEY) throw new Refusal(400, 'Also enter the key for this new service.');
+    if (p.search_url && p.search_url !== settings.read().SEARCH_URL && !p.search_key) throw new Refusal(400, 'Also enter the key for this new service.');
+    settings.update({ CARTAFOL_LANGUAGE: p.language, OPENROUTER_URL: p.url, OPENROUTER_API_KEY: p.key, MODEL: p.model, TEXT_MODEL: p.text_model, REASONING: p.reasoning, SEARCH_MODEL: p.search_model, SEARCH_URL: p.search_url, SEARCH_API_KEY: p.search_url === '' ? null : p.search_key, MONTHLY_BUDGET: p.limit });
+    if (p.language) translateStart(b, p.language);
+    syncIndex();
+    queue.resume();
+    return view();
   });
-  app.post('/api/reglages/index', async () => { accorderIndex(true); file.reprendre(); return voir(); });
-  const essayerRecherche = () => moteur.vectoriser(['essai']).then(() => null, (e: Error) => enClair(e));
-  app.post('/api/reglages/tester-recherche', async () => ({ erreur: await essayerRecherche() }));
-  /** Lit la facture d'exemple avec les réglages enregistrés, sans rien garder. */
-  app.post('/api/reglages/tester', async () => {
-    const debut = performance.now(), avant = depenseDuMois(b), langueFiches = reglages.lire().CARTAFOL_LANGUAGE ?? 'fr';
+  app.post('/api/settings/index', async () => { syncIndex(true); queue.resume(); return view(); });
+  const testSearch = () => engine.embed(['test']).then(() => null, (e: Error) => toText(e));
+  app.post('/api/settings/test-search', async () => ({ error: await testSearch() }));
+  /** Reads the sample invoice with the saved settings, without keeping anything. */
+  app.post('/api/settings/test', async () => {
+    const start = performance.now(), before = monthlySpending(b), recordsLanguage = settings.read().CARTAFOL_LANGUAGE ?? 'en';
     try {
-      const { pages } = await extraire(moteur, [fs.readFileSync(path.join(import.meta.dirname, 'sample.jpg'))], null, langueFiches);
-      const { valeur } = await classer(moteur, pages.map((p) => p.contenu), b.tous<{ nom: string; description: string }>('SELECT nom, description FROM domaine ORDER BY ordre, id'), [], langueFiches);
-      const lecture = { ok: true as const, titre: valeur.titre, domaine: valeur.domaine, montant_lu: valeur.champs.some((c) => c.valeur === '84.20' && !c.probleme), date_lue: valeur.date === '2026-03-18', secondes: (performance.now() - debut) / 1000, cout: depenseDuMois(b) - avant };
-      return { ...lecture, erreur_recherche: await essayerRecherche() };
+      const { pages } = await extract(engine, [fs.readFileSync(path.join(import.meta.dirname, 'sample.jpg'))], null, recordsLanguage);
+      const { value } = await classify(engine, pages.map((p) => p.content), b.all<{ name: string; description: string }>('SELECT name, description FROM category ORDER BY position, id'), [], recordsLanguage);
+      const reading = { ok: true as const, title: value.title, category: value.category, amount_read: value.fields.some((c) => c.value === '84.20' && !c.problem), date_read: value.date === '2026-03-18', seconds: (performance.now() - start) / 1000, cost: monthlySpending(b) - before };
+      return { ...reading, search_error: await testSearch() };
     } catch (e) {
-      if (e instanceof Error) return { ok: false as const, erreur: e instanceof ReponseInvalide ? t('Le modèle ne respecte pas le format demandé. {detail}', { detail: messageDErreur(e) }) : e instanceof MoteurIndisponible ? enClair(e) : t('Le service a refusé la demande. {detail}', { detail: messageDErreur(e) }) };
+      if (e instanceof Error) return { ok: false as const, error: e instanceof InvalidReply ? t('The model does not follow the requested format. {detail}', { detail: errorMessage(e) }) : e instanceof EngineUnavailable ? toText(e) : t('The service refused the request. {detail}', { detail: errorMessage(e) }) };
       throw e;
     }
   });
-  /** Modèles capables de lire des images, pour aider à la saisie. */
-  app.get('/api/reglages/modeles', async () => {
+  /** Models able to read images, to help fill in the form. */
+  app.get('/api/settings/models', async () => {
     try {
-      const r = await fetch(`${reglages.lire().OPENROUTER_URL}/models`, { signal: AbortSignal.timeout(8000) });
+      const r = await fetch(`${settings.read().OPENROUTER_URL}/models`, { signal: AbortSignal.timeout(8000) });
       const { data } = await r.json() as { data: { id: string; architecture?: { input_modalities?: string[] } }[] };
       return data.filter((m) => m.architecture?.input_modalities?.includes('image') ?? true).map((m) => m.id).sort();
     } catch { return []; }
   });
 
   // --- Telegram
-  const comptes = () => b.tous<{ id: number; nom: string; relie_le: string }>('SELECT chat_id id, nom, relie_le FROM telegram_compte ORDER BY relie_le');
-  const etatTelegram = () => { const t = telegram(); return { actif: !!t, ...(t?.etat() ?? { etat: 'arrete' as const, bot: null }), comptes: comptes(), effacer: reglages.lire().TELEGRAM_DELETE_PHOTOS === 'yes' }; };
-  app.get('/api/telegram', async () => etatTelegram());
-  app.patch('/api/telegram', async (req) => { const { effacer } = valider(z.strictObject({ effacer: z.boolean() }), req.body); reglages.modifier({ TELEGRAM_DELETE_PHOTOS: effacer ? 'yes' : 'no' }); return etatTelegram(); });
-  app.put('/api/telegram/jeton', async (req) => {
-    const { jeton } = valider(z.strictObject({ jeton: z.string().trim() }), req.body), c = reglages.lire();
-    if (jeton && !JETON_BOT.test(jeton)) throw new Refus(400, 'Ce n’est pas un jeton de bot. Il ressemble à 123456:ABC-DEF…');
-    if (jeton.split(':')[0] !== (c.TELEGRAM_TOKEN ?? '').split(':')[0] && b.un('SELECT 1 FROM telegram_page')) throw new Refus(409, 'Des photos reçues par Telegram attendent encore « Terminé ». Finissez ou annulez ce dossier avant de changer de bot.');
-    if (jeton) {
-      const r = await fetch(`${c.TELEGRAM_URL}/bot${jeton}/getMe`, { signal: AbortSignal.timeout(10_000) }).catch(() => { throw new Refus(502, 'Telegram est injoignable depuis ce serveur.'); });
-      if (r.status === 401 || r.status === 404) throw new Refus(400, 'Telegram ne reconnaît pas ce jeton.');
-      if (!r.ok) throw new Refus(400, 'Telegram a répondu par une erreur {code}.', { code: r.status });
+  const accounts = () => b.all<{ id: number; name: string; linked_at: string }>('SELECT chat_id id, name, linked_at FROM telegram_account ORDER BY linked_at');
+  const telegramStatus = () => { const t = telegram(); return { active: !!t, ...(t?.status() ?? { status: 'stopped' as const, bot: null }), accounts: accounts(), erase: settings.read().TELEGRAM_DELETE_PHOTOS === 'yes' }; };
+  app.get('/api/telegram', async () => telegramStatus());
+  app.patch('/api/telegram', async (req) => { const { erase } = validate(z.strictObject({ erase: z.boolean() }), req.body); settings.update({ TELEGRAM_DELETE_PHOTOS: erase ? 'yes' : 'no' }); return telegramStatus(); });
+  app.put('/api/telegram/token', async (req) => {
+    const { token } = validate(z.strictObject({ token: z.string().trim() }), req.body), c = settings.read();
+    if (token && !BOT_TOKEN.test(token)) throw new Refusal(400, 'This is not a bot token. It looks like 123456:ABC-DEF…');
+    if (token.split(':')[0] !== (c.TELEGRAM_TOKEN ?? '').split(':')[0] && b.one('SELECT 1 FROM telegram_page')) throw new Refusal(409, 'Photos received through Telegram are still waiting for “Done”. Finish or cancel that batch before changing bots.');
+    if (token) {
+      const r = await fetch(`${c.TELEGRAM_URL}/bot${token}/getMe`, { signal: AbortSignal.timeout(10_000) }).catch(() => { throw new Refusal(502, 'Telegram cannot be reached from this server.'); });
+      if (r.status === 401 || r.status === 404) throw new Refusal(400, 'Telegram does not recognise this token.');
+      if (!r.ok) throw new Refusal(400, 'Telegram answered with error {code}.', { code: r.status });
     }
-    reglages.modifier({ TELEGRAM_TOKEN: jeton });
-    await changerTelegram();
-    return etatTelegram();
+    settings.update({ TELEGRAM_TOKEN: token });
+    await changeTelegram();
+    return telegramStatus();
   });
-  app.post('/api/telegram/lien', async () => {
+  app.post('/api/telegram/link', async () => {
     const t = telegram();
-    if (!t) throw new Refus(409, 'Aucun bot n’est réglé : collez d’abord son jeton, page Telegram.');
-    const l = t.lien();
-    return { ...l, qr: await dessiner(l.lien) };
+    if (!t) throw new Refusal(409, 'No bot is set up: first paste its token on the Telegram page.');
+    const l = t.link();
+    return { ...l, qr: await draw(l.link) };
   });
-  app.delete('/api/telegram/comptes/:id', async (req) => {
-    const { id } = valider(Numero, req.params), t = telegram();
-    if (!b.un('SELECT 1 FROM telegram_compte WHERE chat_id = ?', id)) throw new Refus(404, 'Compte inconnu.');
-    if (t) await t.delier(id); else b.faire('DELETE FROM telegram_compte WHERE chat_id = ?', id);
-    return comptes();
+  app.delete('/api/telegram/accounts/:id', async (req) => {
+    const { id } = validate(IdParams, req.params), t = telegram();
+    if (!b.one('SELECT 1 FROM telegram_account WHERE chat_id = ?', id)) throw new Refusal(404, 'Unknown account.');
+    if (t) await t.unlink(id); else b.run('DELETE FROM telegram_account WHERE chat_id = ?', id);
+    return accounts();
   });
 };

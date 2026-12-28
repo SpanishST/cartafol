@@ -1,417 +1,417 @@
 /**
- * Parcours complets dans un vrai navigateur, contre le vrai serveur et un faux modèle.
- * « npm run test:web » ; SCREENSHOTS=dossier garde une image de chaque écran, TEST_BROWSER choisit chrome ou msedge.
+ * Full journeys in a real browser, against the real server and a fake model.
+ * "npm run test:web"; SCREENSHOTS=folder keeps a picture of each screen, TEST_BROWSER picks chrome or msedge.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
+import { pdfFromImages } from '@cartafol/core/pdf.ts';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { chromium, type Page } from 'playwright-core';
-import { fauxTelegram, JETON } from '../../server/test/fake-telegram.ts';
-import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.ts';
-import { creerInspecteur } from './inspect.ts';
-import { dessiner, fauxModele } from './papers.ts';
+import { fakeTelegram, TOKEN } from '../../server/test/fake-telegram.ts';
+import { start, tempDir, until } from '../../server/test/helpers.ts';
+import { createInspector } from './inspect.ts';
+import { draw, fakeModel } from './papers.ts';
 
-const captures = process.env.SCREENSHOTS;
-if (captures) fs.mkdirSync(captures, { recursive: true });
-const dossier = dossierTemporaire(), modele = fauxModele(), tg = await fauxTelegram();
-const s = await demarrer(dossier, modele, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
-const adresse = await s.app.listen({ host: '127.0.0.1', port: 0 });
-const nav = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
-const contexte = await nav.newContext({ viewport: { width: 1440, height: 960 }, locale: 'fr-FR' });
-const p = await contexte.newPage(), alertes: string[] = [], defauts: string[] = [];
+const screenshots = process.env.SCREENSHOTS;
+if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
+const dir = tempDir(), model = fakeModel(), tg = await fakeTelegram();
+const s = await start(dir, model, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, TELEGRAM_WAIT_SECONDS: '0.15', OPENROUTER_URL: 'http://127.0.0.1:1/v1' });
+const address = await s.app.listen({ host: '127.0.0.1', port: 0 });
+const browser = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
+const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'en-GB' });
+const p = await context.newPage(), alerts: string[] = [], defects: string[] = [];
 p.setDefaultTimeout(8000);
-const suivre = (x: Page) => { x.on('pageerror', (e) => alertes.push(String(e))); x.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/status of 4\d\d/.test(m.text())) alertes.push(m.text()); }); };
-suivre(p);
+const follow = (x: Page) => { x.on('pageerror', (e) => alerts.push(String(e))); x.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/status of 4\d\d/.test(m.text())) alerts.push(m.text()); }); };
+follow(p);
 
-const inspecter = creerInspecteur(p, defauts, captures);
-const bouton = (nom: string | RegExp) => p.getByRole('button', { name: nom, exact: true });
-const avis = (t: string | RegExp) => p.locator('.avis').getByText(t).waitFor();
-const etape = async (nom: string, f: () => Promise<unknown>) => { const t = performance.now(); try { await f(); console.log(`✔ ${nom} (${Math.round(performance.now() - t)} ms)`); } catch (e) { console.log(`✖ ${nom}`); if (captures) await p.screenshot({ path: path.join(captures, 'echec.png') }); throw e; } };
+const inspect = createInspector(p, defects, screenshots);
+const button = (name: string | RegExp) => p.getByRole('button', { name: name, exact: true });
+const toast = (t: string | RegExp) => p.locator('.toast').getByText(t).waitFor();
+const step = async (name: string, f: () => Promise<unknown>) => { const t = performance.now(); try { await f(); console.log(`✔ ${name} (${Math.round(performance.now() - t)} ms)`); } catch (e) { console.log(`✖ ${name}`); if (screenshots) await p.screenshot({ path: path.join(screenshots, 'failure.png') }); throw e; } };
 
 try {
-  const papiers = await dessiner(nav), fichier = (n: number) => ({ name: `photo ${n}.jpg`, mimeType: 'image/jpeg', buffer: papiers[n]! });
+  const papers = await draw(browser), file = (n: number) => ({ name: `photo ${n}.jpg`, mimeType: 'image/jpeg', buffer: papers[n]! });
 
-  await etape('créer le mot de passe', async () => {
-    await p.goto(adresse);
-    await p.getByRole('heading', { name: 'Choisissez un mot de passe' }).waitFor();
-    await inspecter('bienvenue');
-    await p.getByLabel('Mot de passe', { exact: true }).fill('tiroir à papiers');
-    await p.getByLabel('Le même, pour vérifier').fill('autre chose');
-    await bouton('Continuer').click();
-    await p.getByText('Les deux mots de passe sont différents.').waitFor();
-    await p.getByLabel('Le même, pour vérifier').fill('tiroir à papiers');
-    await bouton('Continuer').click();
-    const question = p.getByRole('heading', { name: 'Dans quelle langue ranger vos documents ?' });
+  await step('create the password', async () => {
+    await p.goto(address);
+    await p.getByRole('heading', { name: 'Choose a password' }).waitFor();
+    await inspect('welcome');
+    await p.getByLabel('Password', { exact: true }).fill('drawer of papers');
+    await p.getByLabel('The same again, to check').fill('something else');
+    await button('Continue').click();
+    await p.getByText('The two passwords are different.').waitFor();
+    await p.getByLabel('The same again, to check').fill('drawer of papers');
+    await button('Continue').click();
+    const question = p.getByRole('heading', { name: 'Which language should your documents be filed in?' });
     await question.waitFor();
-    // Fermer ou recharger la page ne fait pas sauter la question.
+    // Closing or reloading the page does not skip the question.
     await p.reload(); await question.waitFor();
-    assert.equal(await p.getByLabel('Langue').inputValue(), 'fr');
-    await p.getByText('Logement, Santé,').waitFor();
-    await inspecter('langue-depart');
-    await bouton('Commencer').click();
-    await p.getByText('Il manque la clé du modèle').waitFor();
-    await inspecter('vide');
+    assert.equal(await p.getByLabel('Language').inputValue(), 'en');
+    await p.getByText('Housing, Health,').waitFor();
+    await inspect('start-language');
+    await button('Get started').click();
+    await p.getByText('The key for the model').waitFor();
+    await inspect('empty');
   });
 
-  await etape('ajouter par bouton, par dépôt, en PDF', async () => {
-    modele.lent = 1500;
-    const [choix] = await Promise.all([p.waitForEvent('filechooser'), bouton('Ajouter un fichier').first().click()]);
-    // Dans le désordre : l'ordre naturel des noms doit être retrouvé.
-    await choix.setFiles([6, 2, 1, 4, 3, 5].map(fichier));
-    await avis('6 fichiers reçus');
-    await p.getByRole('heading', { name: 'En cours de lecture' }).waitFor();
-    await inspecter('en-cours');
-    const deposer = async (nom: string, type: string, contenu: Buffer) => {
-      const dt = await p.evaluateHandle(([n, t, c]) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(c!), (x) => x.charCodeAt(0))], n!, { type: t! })); return d; }, [nom, type, contenu.toString('base64')]);
+  await step('add with the button, by dropping, as PDF', async () => {
+    model.delay = 1500;
+    const [choices] = await Promise.all([p.waitForEvent('filechooser'), button('Add a file').first().click()]);
+    // Out of order: the natural order of the names must be recovered.
+    await choices.setFiles([6, 2, 1, 4, 3, 5].map(file));
+    await toast('6 files received');
+    await p.getByRole('heading', { name: 'Being read' }).waitFor();
+    await inspect('in-progress');
+    const dropFile = async (name: string, type: string, content: Buffer) => {
+      const dt = await p.evaluateHandle(([n, t, c]) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(c!), (x) => x.charCodeAt(0))], n!, { type: t! })); return d; }, [name, type, content.toString('base64')]);
       await p.dispatchEvent('body', 'dragenter', { dataTransfer: dt });
-      await p.locator('.depot').waitFor();
+      await p.locator('.dropzone').waitFor();
       await p.dispatchEvent('body', 'drop', { dataTransfer: dt });
-      await avis('1 fichier reçu');
+      await toast('1 file received');
     };
-    await deposer('releve.jpg', 'image/jpeg', papiers[7]!);
-    await deposer('garage.pdf', 'application/pdf', Buffer.from(await pdfDepuisImages([papiers[8]!])));
-    modele.lent = 0;
-    await s.repos();
-    await p.getByRole('heading', { name: 'En cours de lecture' }).waitFor({ state: 'detached' });
-    await p.getByRole('heading', { name: '3 documents à vérifier' }).waitFor();
+    await dropFile('statement.jpg', 'image/jpeg', papers[7]!);
+    await dropFile('garage.pdf', 'application/pdf', Buffer.from(await pdfFromImages([papers[8]!])));
+    model.delay = 0;
+    await s.idle();
+    await p.getByRole('heading', { name: 'Being read' }).waitFor({ state: 'detached' });
+    await p.getByRole('heading', { name: '3 documents to review' }).waitFor();
     assert.equal(await p.locator('.docs tbody tr').count(), 6);
-    await p.locator('.docs').getByText('84,20').waitFor();
-    await inspecter('documents');
+    await p.locator('.docs').getByText('€84.20').waitFor();
+    await inspect('documents');
   });
 
-  await etape('doublon et fichier illisible', async () => {
-    const saisir = p.locator('input[type=file]').first();
-    await saisir.setInputFiles([fichier(6)]);
-    await avis('Déjà enregistré');
-    await saisir.setInputFiles([{ name: 'cassé.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 rien') }]);
-    await p.locator('.envois .erreur, .avis .rate').first().waitFor();
-    if (await p.locator('.envois .erreur').count()) { await inspecter('echec-envoi'); await p.locator('.envois').getByRole('button', { name: 'Supprimer' }).click(); await p.locator('.envois').waitFor({ state: 'detached' }); }
+  await step('duplicate and unreadable file', async () => {
+    const input = p.locator('input[type=file]').first();
+    await input.setInputFiles([file(6)]);
+    await toast('Already saved');
+    await input.setInputFiles([{ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 nothing') }]);
+    await p.locator('.uploads .error, .toast .failed').first().waitFor();
+    if (await p.locator('.uploads .error').count()) { await inspect('upload-failed'); await p.locator('.uploads').getByRole('button', { name: 'Delete' }).click(); await p.locator('.uploads').waitFor({ state: 'detached' }); }
   });
 
-  await etape('répondre aux questions à la suite', async () => {
-    await p.getByRole('link', { name: /^À vérifier/ }).click();
-    await p.getByText('Encore 3 à vérifier').waitFor();
+  await step('answer the questions one after the other', async () => {
+    await p.getByRole('link', { name: /^To review/ }).click();
+    await p.getByText('3 left to review').waitFor();
     for (let i = 0; i < 3; i++) {
       const q = await p.locator('.question h2').textContent();
-      if (/bon prix/.test(q!)) { await inspecter('question'); await p.locator('.question').getByRole('button', { name: /449,00/ }).click(); }
-      else if (/quel jour/.test(q!)) { await p.getByText('février 2026').first().waitFor(); await bouton('17 février 2026').click(); }
-      else { assert.match(q!, /Qui a envoyé/); await bouton('Écrire son nom').click(); await p.getByLabel('Écrire son nom').fill('Banque du Port'); await bouton('Valider').click(); }
-      await p.getByText('Document vérifié').waitFor();
-      if (i === 1) await inspecter('verifie');
-      if (i < 2) { const avant = p.url(); await p.getByRole('link', { name: 'Document suivant' }).click(); await p.waitForURL((u) => u.href !== avant); await p.locator('.question').waitFor(); }
+      if (/correct price/.test(q!)) { await inspect('question'); await p.locator('.question').getByRole('button', { name: /449\.00/ }).click(); }
+      else if (/date of this document/.test(q!)) { await p.getByText('February 2026').first().waitFor(); await button('17 February 2026').click(); }
+      else { assert.match(q!, /Who sent/); await button('Write the name').click(); await p.getByLabel('Write the name').fill('Port Bank'); await button('Confirm').click(); }
+      await p.getByText('Document reviewed').waitFor();
+      if (i === 1) await inspect('reviewed');
+      if (i < 2) { const before = p.url(); await p.getByRole('link', { name: 'Next document' }).click(); await p.waitForURL((u) => u.href !== before); await p.locator('.question').waitFor(); }
     }
-    await p.getByRole('link', { name: 'C’était le dernier, retour aux documents' }).click();
-    await p.getByRole('heading', { name: 'Tous les documents' }).waitFor();
-    await p.locator('.doutes').waitFor({ state: 'detached' });
+    await p.getByRole('link', { name: 'That was the last one, back to the documents' }).click();
+    await p.getByRole('heading', { name: 'All documents' }).waitFor();
+    await p.locator('.doubts').waitFor({ state: 'detached' });
   });
 
-  await etape('photo recadrée, puis remise entière', async () => {
-    await p.goto(adresse);
-    await p.getByRole('link', { name: 'Relevé de compte de mars' }).click();
-    const image = p.getByRole('img', { name: 'Page 1 du document' }), largeur = () => image.evaluate((i: HTMLImageElement) => (i.complete ? i.naturalWidth : 0));
-    await jusqua(async () => { const l = await largeur(); return l > 0 && l < 800; });
-    await inspecter('recadree');
-    await bouton('Mal recadrée ? Remettre la photo entière').click();
-    await jusqua(async () => (await largeur()) === 900);
-    assert.equal(await bouton('Mal recadrée ? Remettre la photo entière').count(), 0);
-    await p.goto(adresse);
+  await step('photo cropped, then made whole again', async () => {
+    await p.goto(address);
+    await p.getByRole('link', { name: 'March bank statement' }).click();
+    const image = p.getByRole('img', { name: 'Page 1 of the document' }), width = () => image.evaluate((i: HTMLImageElement) => (i.complete ? i.naturalWidth : 0));
+    await until(async () => { const l = await width(); return l > 0 && l < 800; });
+    await inspect('cropped');
+    await button('Badly cropped? Restore the whole photo').click();
+    await until(async () => (await width()) === 900);
+    assert.equal(await button('Badly cropped? Restore the whole photo').count(), 0);
+    await p.goto(address);
   });
 
-  await etape('fiche : corriger, annuler, retrouver le passage', async () => {
-    await p.getByRole('link', { name: 'Facture d’électricité de mars' }).click();
-    const montant = p.getByLabel('Montant total');
-    assert.equal(await montant.inputValue(), '84,20\u00a0€');
-    await montant.fill('douze');
-    await montant.press('Enter');
-    await p.getByText('Écrivez un montant').waitFor();
-    await montant.fill('1 084,5');
-    await montant.press('Enter');
-    await avis('Corrigé.');
-    await jusqua(async () => (await montant.inputValue()).replace(/\s/g, ' ') === '1 084,50 €');
-    await bouton('Annuler').click();
-    await jusqua(async () => (await montant.inputValue()) === '84,20\u00a0€');
-    await montant.fill('3'); await montant.press('Escape');
-    assert.equal(await montant.inputValue(), '84,20\u00a0€');
-    const date = p.getByLabel('Date du document');
+  await step('document: correct, undo, find the passage', async () => {
+    await p.getByRole('link', { name: 'March electricity bill' }).click();
+    const amount = p.getByLabel('Total amount');
+    assert.equal(await amount.inputValue(), '€84.20');
+    await amount.fill('twelve');
+    await amount.press('Enter');
+    await p.getByText('Write an amount').waitFor();
+    await amount.fill('1,084.5');
+    await amount.press('Enter');
+    await toast('Corrected.');
+    await until(async () => (await amount.inputValue()).replace(/\s/g, ' ') === '€1,084.50');
+    await button('Undo').click();
+    await until(async () => (await amount.inputValue()) === '€84.20');
+    await amount.fill('3'); await amount.press('Escape');
+    assert.equal(await amount.inputValue(), '€84.20');
+    const date = p.getByLabel('Document date');
     await date.fill('2026-03-19'); await date.press('Enter');
-    await avis('Corrigé.');
-    await p.getByLabel('Rangé dans').selectOption('Banque');
-    await avis('Rangé dans Banque.');
-    await bouton('Renommer').click();
-    await p.getByLabel('Titre du document').fill('Électricité, mars');
-    await bouton('Enregistrer').click();
-    await p.getByRole('heading', { name: 'Électricité, mars' }).waitFor();
-    await inspecter('fiche');
-    await p.getByRole('button', { name: /Total à payer/ }).click();
-    await p.getByRole('region', { name: 'Contenu de la page 1' }).waitFor();
-    assert.equal(await p.evaluate(() => [...CSS.highlights.get('vise')!].map(String).join()), 'Total à payer 84,20 €');
-    assert.equal(await p.evaluate(() => CSS.highlights.get('lu')!.size), 3);
-    await inspecter('contenu');
-    await bouton('Page suivante').click();
-    await p.getByText('Relevé du 14 janvier').waitFor();
-    await bouton('Page').click();
-    await bouton('Agrandir').click();
-    await bouton('Taille réelle').click();
-    await inspecter('agrandi');
+    await toast('Corrected.');
+    await p.getByLabel('Filed in').selectOption('Bank');
+    await toast('Filed in Bank.');
+    await button('Rename').click();
+    await p.getByLabel('Document title').fill('Electricity, March');
+    await button('Save').click();
+    await p.getByRole('heading', { name: 'Electricity, March' }).waitFor();
+    await inspect('details');
+    await p.getByRole('button', { name: /Total to pay/ }).click();
+    await p.getByRole('region', { name: 'Text of page 1' }).waitFor();
+    assert.equal(await p.evaluate(() => [...CSS.highlights.get('quoted')!].map(String).join()), 'Total to pay €84.20');
+    assert.equal(await p.evaluate(() => CSS.highlights.get('read')!.size), 3);
+    await inspect('content');
+    await button('Next page').click();
+    await p.getByText('Reading of 14 January').waitFor();
+    await button('Page').click();
+    await button('Enlarge').click();
+    await button('Actual size').click();
+    await inspect('enlarged');
     await p.keyboard.press('Escape');
     await p.getByRole('dialog').waitFor({ state: 'detached' });
-    const pdf = await contexte.request.get(new URL(await p.getByRole('link', { name: 'Ouvrir le PDF' }).getAttribute('href') as string, adresse).href);
+    const pdf = await context.request.get(new URL(await p.getByRole('link', { name: 'Open the PDF' }).getAttribute('href') as string, address).href);
     assert.equal(pdf.headers()['content-type'], 'application/pdf');
   });
 
-  await etape('rechercher', async () => {
-    await p.goto(`${adresse}/`);
-    await p.getByRole('searchbox').fill('garantie machine à laver');
+  await step('search', async () => {
+    await p.goto(`${address}/`);
+    await p.getByRole('searchbox').fill('washer warranty');
     await p.getByRole('searchbox').press('Enter');
-    await p.locator('.resultats li').first().getByText('Garantie du lave-linge').waitFor();
-    await inspecter('recherche');
-    await p.getByRole('searchbox').fill('main-d’œuvre');
-    await bouton('Rechercher').click();
-    await p.locator('.extrait mark').first().waitFor();
-    await p.locator('.resultats a').first().click();
-    await p.getByText('Page 2 sur 2').waitFor();
+    await p.locator('.results li').first().getByText('Washing machine warranty').waitFor();
+    await inspect('search');
+    await p.getByRole('searchbox').fill('labour');
+    await button('Search').click();
+    await p.locator('.excerpt mark').first().waitFor();
+    await p.locator('.results a').first().click();
+    await p.getByText('Page 2 of 2').waitFor();
     await p.goBack();
-    await p.getByRole('navigation', { name: 'Filtrer' }).getByRole('link', { name: 'Santé' }).click();
-    await p.waitForURL(/domaine=Sant/);
-    await p.goto(`${adresse}/search?q=zzzz&domaine=Autre`);
+    await p.getByRole('navigation', { name: 'Filter' }).getByRole('link', { name: 'Health' }).click();
+    await p.waitForURL(/category=Health/);
+    await p.goto(`${address}/search?q=zzzz&category=Other`);
     await p.locator('h1').waitFor();
   });
 
-  await etape('domaines : créer avec propositions, modifier, supprimer', async () => {
-    await p.getByRole('link', { name: 'Gérer les domaines' }).click();
-    await p.getByLabel('Nom').fill('Voiture');
-    await p.getByLabel('Ce qu’on y range').fill('Entretien, assurance auto, carte grise');
-    await bouton('Chercher des documents à y ranger').click();
-    await p.getByLabel(/Révision de la voiture/).waitFor();
-    await inspecter('domaines');
-    await bouton(/^Créer et déplacer 1/).click();
-    await avis(/Voiture.*créé, avec 1/);
-    await p.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: /Voiture/ }).waitFor();
-    await bouton('Modifier Voiture').click();
-    await p.getByRole('dialog').getByLabel('Nom').fill('Santé');
-    await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
-    await p.getByRole('dialog').getByText(/existe déjà/).waitFor();
-    await inspecter('domaine-modifier');
-    await p.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
-    await p.getByLabel(/Où ranger son document/).selectOption('Achats');
-    await bouton('Supprimer le domaine').click();
-    await avis(/supprimé/);
-    await p.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: /Achats/ }).click();
-    await p.locator('.docs').getByText('Révision de la voiture').waitFor();
+  await step('categories: create with suggestions, edit, delete', async () => {
+    await p.getByRole('link', { name: 'Manage categories' }).click();
+    await p.getByLabel('Name').fill('Car');
+    await p.getByLabel('What goes in it').fill('Servicing, car insurance, registration');
+    await button('Find documents that belong here').click();
+    await p.getByLabel(/Car service/).waitFor();
+    await inspect('categories');
+    await button(/^Create and move 1/).click();
+    await toast(/Car.*created, with 1/);
+    await p.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Car \d/ }).waitFor();
+    await button('Edit Car').click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Health');
+    await p.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await p.getByRole('dialog').getByText(/already exists/).waitFor();
+    await inspect('category-edit');
+    await p.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await p.getByLabel(/Where should its document go/).selectOption('Purchases');
+    await button('Delete the category').click();
+    await toast(/deleted/);
+    await p.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /Purchases/ }).click();
+    await p.locator('.docs').getByText('Car service').waitFor();
   });
 
-  await etape('espaces : créer, ranger un envoi, filtrer, déplacer, supprimer', async () => {
-    const menu = p.getByRole('navigation', { name: 'Navigation principale' }), filtre = p.getByRole('group', { name: 'Filtrer par espace' });
-    await p.goto(adresse);
-    assert.equal(await filtre.count(), 0);
-    await menu.getByRole('link', { name: 'Espaces' }).click();
-    await p.getByLabel('Nom').fill('Pro');
-    await bouton('Créer l’espace').click();
-    await avis('Espace « Pro » créé.');
-    await bouton('Modifier Par défaut').click();
-    await p.getByRole('dialog').getByLabel('Nom').fill('Perso');
-    await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
-    await avis('Espace « Perso » enregistré.');
-    await inspecter('espaces');
+  await step('spaces: create, file an upload, filter, move, delete', async () => {
+    const menu = p.getByRole('navigation', { name: 'Main navigation' }), filter = p.getByRole('group', { name: 'Filter by space' });
+    await p.goto(address);
+    assert.equal(await filter.count(), 0);
+    await menu.getByRole('link', { name: 'Spaces' }).click();
+    await p.getByLabel('Name').fill('Pro');
+    await button('Create the space').click();
+    await toast('Space “Pro” created.');
+    await button('Edit Default').click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Home');
+    await p.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await toast('Space “Home” saved.');
+    await inspect('spaces');
     await menu.getByRole('link', { name: 'Documents' }).click();
-    // Rien ne part avant le choix : fermer la question abandonne l'envoi.
-    const saisir = p.locator('input[type=file]').first(), pdf = { name: 'contrat.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdfDepuisImages([papiers[7]!])) };
-    await saisir.setInputFiles([pdf]);
-    await p.getByRole('heading', { name: 'Dans quel espace ?' }).waitFor();
-    await inspecter('espace-choix');
-    await bouton('Fermer').click();
-    assert.equal((await s.api('GET', '/api/envois')).corps.length, 0);
-    await saisir.setInputFiles([pdf]);
+    // Nothing is sent before the choice: closing the question abandons the upload.
+    const input = p.locator('input[type=file]').first(), pdf = { name: 'contract.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdfFromImages([papers[7]!])) };
+    await input.setInputFiles([pdf]);
+    await p.getByRole('heading', { name: 'Which space?' }).waitFor();
+    await inspect('space-choice');
+    await button('Close').click();
+    assert.equal((await s.api('GET', '/api/uploads')).body.length, 0);
+    await input.setInputFiles([pdf]);
     await p.getByRole('dialog').getByRole('button', { name: 'Pro' }).click();
-    await avis('1 fichier reçu');
-    await s.repos();
-    await filtre.getByRole('button', { name: 'Pro' }).click();
-    await p.waitForURL(/espaces=2/);
-    await jusqua(async () => (await p.locator('.docs tbody tr').count()) === 1);
-    await inspecter('espace-filtre');
-    // Le filtre suit dans la recherche, où il se change aussi.
-    await p.getByRole('searchbox').fill('garantie machine à laver');
+    await toast('1 file received');
+    await s.idle();
+    await filter.getByRole('button', { name: 'Pro' }).click();
+    await p.waitForURL(/spaces=2/);
+    await until(async () => (await p.locator('.docs tbody tr').count()) === 1);
+    await inspect('space-filter');
+    // The filter follows into the search, where it can be changed too.
+    await p.getByRole('searchbox').fill('washer warranty');
     await p.getByRole('searchbox').press('Enter');
-    await p.waitForURL(/search.*espaces=2/);
-    await jusqua(async () => (await p.locator('.resultats li').getByText('Garantie du lave-linge').count()) === 0);
-    await filtre.getByRole('button', { name: 'Perso' }).click();
-    await p.locator('.resultats li').first().getByText('Garantie du lave-linge').waitFor();
-    assert.equal(await filtre.getByRole('button', { name: 'Pro' }).getAttribute('aria-pressed'), 'false');
-    await filtre.getByRole('button', { name: 'Tous les espaces' }).click();
-    await inspecter('espace-recherche');
-    await p.locator('.resultats a').first().click();
-    await p.getByLabel('Espace').selectOption('Pro');
-    await avis('Déplacé dans l’espace Pro.');
-    await inspecter('espace-fiche');
-    await bouton('Annuler').click();
-    await jusqua(async () => (await p.getByLabel('Espace').inputValue()) === '1');
-    await menu.getByRole('link', { name: 'Espaces' }).click();
-    await bouton('Modifier Pro').click();
-    await p.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
-    await bouton('Supprimer l’espace').click();
-    await avis('Espace « Pro » supprimé.');
-    await s.api('DELETE', `/api/documents/${(await s.api('GET', '/api/envois/' + s.base.un<{ id: string }>('SELECT id FROM envoi ORDER BY recu_le DESC LIMIT 1')!.id)).corps.documents[0].id}`);
-    // Une adresse gardée avec un espace disparu montre tout.
-    await p.goto(`${adresse}/?espaces=2`);
+    await p.waitForURL(/search.*spaces=2/);
+    await until(async () => (await p.locator('.results li').getByText('Washing machine warranty').count()) === 0);
+    await filter.getByRole('button', { name: 'Home' }).click();
+    await p.locator('.results li').first().getByText('Washing machine warranty').waitFor();
+    assert.equal(await filter.getByRole('button', { name: 'Pro' }).getAttribute('aria-pressed'), 'false');
+    await filter.getByRole('button', { name: 'All spaces' }).click();
+    await inspect('space-search');
+    await p.locator('.results a').first().click();
+    await p.getByLabel('Space').selectOption('Pro');
+    await toast('Moved to the space Pro.');
+    await inspect('space-document');
+    await button('Undo').click();
+    await until(async () => (await p.getByLabel('Space').inputValue()) === '1');
+    await menu.getByRole('link', { name: 'Spaces' }).click();
+    await button('Edit Pro').click();
+    await p.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await button('Delete the space').click();
+    await toast('Space “Pro” deleted.');
+    await s.api('DELETE', `/api/documents/${(await s.api('GET', '/api/uploads/' + s.db.one<{ id: string }>('SELECT id FROM upload ORDER BY received_at DESC LIMIT 1')!.id)).body.documents[0].id}`);
+    // A bookmarked address with a space that is gone shows everything.
+    await p.goto(`${address}/?spaces=2`);
     await p.locator('.docs tbody tr').nth(5).waitFor();
-    await menu.getByRole('link', { name: /Achats/ }).click();
+    await menu.getByRole('link', { name: /Purchases/ }).click();
   });
 
-  await etape('séparer puis supprimer', async () => {
-    await p.locator('.docs').getByRole('link', { name: 'Garantie du lave-linge' }).click();
-    await bouton('Pages mal séparées').click();
-    await p.locator('.coupes li').nth(5).waitFor();
+  await step('split, then delete', async () => {
+    await p.locator('.docs').getByRole('link', { name: 'Washing machine warranty' }).click();
+    await button('Pages split wrongly').click();
+    await p.locator('.splits li').nth(5).waitFor();
     assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 3);
-    await inspecter('separer');
+    await inspect('split');
     await p.getByRole('listitem').filter({ hasText: 'Page 2,' }).getByRole('checkbox').check();
-    await bouton('Séparer en 5 documents').click();
-    await avis(/séparées/);
-    await s.repos();
-    await jusqua(async () => (await p.locator('.docs tbody tr').count()) === 7);
-    await p.locator('.docs').getByRole('link', { name: 'Quittance de loyer de mars' }).click();
-    await bouton('Supprimer').click();
-    await p.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
-    await avis('Document supprimé.');
-    await jusqua(async () => (await p.locator('.docs tbody tr').count()) === 6);
+    await button('Split into 5 documents').click();
+    await toast(/have been split/);
+    await s.idle();
+    await until(async () => (await p.locator('.docs tbody tr').count()) === 7);
+    await p.locator('.docs').getByRole('link', { name: 'March rent receipt' }).click();
+    await button('Delete').click();
+    await p.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await toast('Document deleted.');
+    await until(async () => (await p.locator('.docs tbody tr').count()) === 6);
   });
 
-  await etape('moteur : essai, erreur, plafond', async () => {
-    await p.getByRole('link', { name: 'Moteur IA' }).click();
-    await p.getByLabel('Clé', { exact: true }).fill('sk-essai-1234');
-    await bouton('Enregistrer et tester').first().click();
-    await p.getByText('La facture d’exemple est bien lue').waitFor();
-    await p.getByText('finit par 1234').waitFor();
-    await inspecter('moteur');
-    modele.panne = 'Clé refusée';
-    await bouton('Enregistrer et tester').first().click();
-    await p.getByText(/le test échoue/).waitFor();
-    modele.panne = '';
-    const sens = p.getByRole('region', { name: 'Recherche par le sens' });
-    await sens.getByLabel('Service', { exact: true }).selectOption('autre');
-    await sens.getByLabel('Adresse du service').fill('http://127.0.0.1:2/v1');
-    await sens.getByLabel('Clé', { exact: true }).fill('sk-sens-5678');
-    await sens.getByRole('button', { name: 'Enregistrer et tester' }).click();
-    await sens.getByText('la recherche par le sens marche').waitFor();
-    await sens.getByText('finit par 5678').waitFor();
-    await inspecter('moteur-recherche');
-    await sens.getByLabel('Service', { exact: true }).selectOption('meme');
-    await sens.getByRole('button', { name: 'Enregistrer et tester' }).click();
-    await sens.getByText('la recherche par le sens marche').waitFor();
-    assert.equal(await sens.getByLabel('Clé', { exact: true }).count(), 0);
-    assert.equal((await s.api('GET', '/api/reglages')).corps.url_recherche, '');
-    await p.getByLabel(/Dépense maximale/).fill('2,5');
-    await p.getByRole('region', { name: 'Plafond de dépense' }).getByRole('button', { name: 'Enregistrer' }).click();
-    await p.getByText(/sur 2,50/).waitFor();
+  await step('engine: test, error, limit', async () => {
+    await p.getByRole('link', { name: 'AI engine' }).click();
+    await p.getByLabel('Key', { exact: true }).fill('sk-test-1234');
+    await button('Save and test').first().click();
+    await p.getByText('The sample invoice was read correctly').waitFor();
+    await p.getByText('ends in 1234').waitFor();
+    await inspect('engine');
+    model.outage = 'Key refused';
+    await button('Save and test').first().click();
+    await p.getByText(/the test fails/).waitFor();
+    model.outage = '';
+    const by_meaning = p.getByRole('region', { name: 'Search by meaning' });
+    await by_meaning.getByLabel('Service', { exact: true }).selectOption('other');
+    await by_meaning.getByLabel('Service address').fill('http://127.0.0.1:2/v1');
+    await by_meaning.getByLabel('Key', { exact: true }).fill('sk-meaning-5678');
+    await by_meaning.getByRole('button', { name: 'Save and test' }).click();
+    await by_meaning.getByText('search by meaning works').waitFor();
+    await by_meaning.getByText('ends in 5678').waitFor();
+    await inspect('engine-search');
+    await by_meaning.getByLabel('Service', { exact: true }).selectOption('same');
+    await by_meaning.getByRole('button', { name: 'Save and test' }).click();
+    await by_meaning.getByText('search by meaning works').waitFor();
+    assert.equal(await by_meaning.getByLabel('Key', { exact: true }).count(), 0);
+    assert.equal((await s.api('GET', '/api/settings')).body.search_url, '');
+    await p.getByLabel(/Maximum spending/).fill('2.5');
+    await p.getByRole('region', { name: 'Spending limit' }).getByRole('button', { name: 'Save' }).click();
+    await p.getByText(/of \$2\.50/).waitFor();
   });
 
-  await etape('Telegram : jeton, liaison, retrait', async () => {
+  await step('Telegram: token, linking, removal', async () => {
     await p.getByRole('link', { name: 'Telegram' }).click();
-    await p.getByLabel('Jeton du bot').fill('faux');
-    await bouton('Vérifier').click();
-    await p.locator('.champ .erreur').waitFor();
-    await inspecter('telegram-erreur');
-    await p.getByLabel('Jeton du bot').fill(JETON);
-    await bouton('Vérifier').click();
+    await p.getByLabel('Bot token').fill('wrong');
+    await button('Check').click();
+    await p.locator('.field .error').waitFor();
+    await inspect('telegram-error');
+    await p.getByLabel('Bot token').fill(TOKEN);
+    await button('Check').click();
     await p.getByText('@cartafol_test_bot').waitFor();
-    await bouton('Afficher le code').click();
-    const lien = await p.getByRole('link', { name: 'Ouvrir sur cet appareil' }).getAttribute('href');
-    assert.ok(await p.getByRole('img', { name: /Code à scanner/ }).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0));
-    await inspecter('telegram');
-    tg.compte(7).ecrire(`/start ${new URL(lien!).searchParams.get('start')}`);
-    await avis(/Personne 7/);
+    await button('Show the code').click();
+    const link = await p.getByRole('link', { name: 'Open on this device' }).getAttribute('href');
+    assert.ok(await p.getByRole('img', { name: /Code to scan/ }).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0));
+    await inspect('telegram');
+    tg.account(7).write(`/start ${new URL(link!).searchParams.get('start')}`);
+    await toast(/Person 7/);
     await p.getByRole('switch').click();
     await p.getByRole('switch', { checked: true }).waitFor();
-    await jusqua(async () => (await s.api('GET', '/api/telegram')).corps.effacer === true);
-    await inspecter('telegram-relie');
-    await bouton('Retirer l’accès de Personne 7').click();
-    await bouton('Afficher le code').waitFor();
-    await bouton('Arrêter le bot').click();
-    await p.getByLabel('Jeton du bot').waitFor();
+    await until(async () => (await s.api('GET', '/api/telegram')).body.erase === true);
+    await inspect('telegram-linked');
+    await button('Remove access for Person 7').click();
+    await button('Show the code').waitFor();
+    await button('Stop the bot').click();
+    await p.getByLabel('Bot token').waitFor();
   });
 
-  await etape('relier un agent IA avec le texte affiché, puis le retirer', async () => {
-    await p.getByRole('link', { name: 'Agents IA' }).click();
-    await p.getByLabel('Nom de l’agent').fill('Claude du bureau');
-    await inspecter('agents');
-    await bouton('Créer l’accès').click();
-    await p.getByText('En attente de sa première connexion').waitFor();
-    await inspecter('agents-config');
-    for (const app of ['Claude Desktop', 'Codex', 'Cursor', 'Une autre application']) { await p.getByLabel('Votre application').selectOption(app); assert.match((await p.locator('.code').textContent())!, /Bearer cartafol_[\w-]{43}/); }
-    await bouton('Copier').click();
-    await avis('Copié.');
-    const [url, entete] = (await p.locator('.code').textContent())!.split('\n');
-    assert.equal(url, `${adresse}/mcp`);
-    const client = new Client({ name: 'essai', version: '1' });
-    await client.connect(new StreamableHTTPClientTransport(new URL(url!), { requestInit: { headers: { Authorization: entete!.replace('Authorization: ', '') } } }));
+  await step('connect an AI agent with the text shown, then remove it', async () => {
+    await p.getByRole('link', { name: 'AI agents' }).click();
+    await p.getByLabel('Agent name').fill('Office Claude');
+    await inspect('agents');
+    await button('Create access').click();
+    await p.getByText('Waiting for its first connection').waitFor();
+    await inspect('agents-setup');
+    for (const app of ['Claude Desktop', 'Codex', 'Cursor', 'Another application']) { await p.getByLabel('Your application').selectOption(app); assert.match((await p.locator('.code').textContent())!, /Bearer cartafol_[\w-]{43}/); }
+    await button('Copy').click();
+    await toast('Copied.');
+    const [url, header] = (await p.locator('.code').textContent())!.split('\n');
+    assert.equal(url, `${address}/mcp`);
+    const client = new Client({ name: 'test', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url!), { requestInit: { headers: { Authorization: header!.replace('Authorization: ', '') } } }));
     assert.equal((await client.listTools()).tools.length, 10);
     await client.close();
-    await p.getByText('Votre agent est connecté.').waitFor();
-    await inspecter('agents-relie');
-    await bouton('J’ai fini').click();
-    await p.getByText(/Lit et modifie, vu le/).waitFor();
-    await bouton('Retirer Claude du bureau').click();
-    await p.getByText('Aucun pour l’instant.').waitFor();
+    await p.getByText('Your agent is connected.').waitFor();
+    await inspect('agents-linked');
+    await button('I’m done').click();
+    await p.getByText(/Reads and changes, last seen on/).waitFor();
+    await button('Remove Office Claude').click();
+    await p.getByText('None yet.').waitFor();
   });
 
-  await etape('relier et retirer un téléphone', async () => {
-    await p.getByRole('link', { name: 'Téléphones' }).click();
-    await p.getByLabel('Adresse que le téléphone utilisera').fill('http://localhost:8080');
-    await bouton('Afficher le code').click();
-    await p.getByText(/ne peut pas joindre/).waitFor();
-    await inspecter('telephones');
-    await p.getByLabel('Adresse que le téléphone utilisera').fill('http://192.168.1.20:8080');
-    const [r] = await Promise.all([p.waitForResponse(/appareils\/lien/), bouton('Afficher le code').click()]), { lien } = await r.json() as { lien: string };
-    assert.equal(new URL(lien).searchParams.get('serveur'), 'http://192.168.1.20:8080');
-    assert.ok(await p.getByRole('img', { name: /Code à scanner/ }).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0));
-    await inspecter('telephones-code');
-    assert.equal((await fetch(`${adresse}/api/appareils`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: new URL(lien).searchParams.get('code'), nom: 'Pixel 9' }) })).status, 201);
-    await avis('Pixel 9 est relié.');
-    await inspecter('telephones-relie');
-    await bouton('Retirer Pixel 9').click();
-    await p.getByText('Aucun pour l’instant.').waitFor();
+  await step('link and remove a phone', async () => {
+    await p.getByRole('link', { name: 'Phones' }).click();
+    await p.getByLabel('Address the phone will use').fill('http://localhost:8080');
+    await button('Show the code').click();
+    await p.getByText(/cannot reach/).waitFor();
+    await inspect('phones');
+    await p.getByLabel('Address the phone will use').fill('http://192.168.1.20:8080');
+    const [r] = await Promise.all([p.waitForResponse(/devices\/link/), button('Show the code').click()]), { link } = await r.json() as { link: string };
+    assert.equal(new URL(link).searchParams.get('server'), 'http://192.168.1.20:8080');
+    assert.ok(await p.getByRole('img', { name: /Code to scan/ }).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0));
+    await inspect('phones-code');
+    assert.equal((await fetch(`${address}/api/devices`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: new URL(link).searchParams.get('code'), name: 'Pixel 9' }) })).status, 201);
+    await toast('Pixel 9 is linked.');
+    await inspect('phones-linked');
+    await button('Remove Pixel 9').click();
+    await p.getByText('None yet.').waitFor();
   });
 
-  await etape('téléphone : menu', async () => {
+  await step('phone: menu', async () => {
     await p.setViewportSize({ width: 390, height: 844 });
-    await bouton('Menu').click();
-    if (captures) await p.screenshot({ path: path.join(captures, 'menu-390.png') });
-    await p.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Documents' }).click();
-    await p.getByRole('heading', { name: 'Tous les documents' }).waitFor();
-    assert.equal(await p.locator('nav.ouvert').count(), 0);
-    // Le domaine ne change que la fin de l'adresse : le menu doit se fermer aussi.
-    await bouton('Menu').click();
-    await p.locator('nav.ouvert .domaine').first().click();
-    await p.waitForURL(/domaine=/);
-    assert.equal(await p.locator('nav.ouvert').count(), 0);
+    await button('Menu').click();
+    if (screenshots) await p.screenshot({ path: path.join(screenshots, 'menu-390.png') });
+    await p.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Documents' }).click();
+    await p.getByRole('heading', { name: 'All documents' }).waitFor();
+    assert.equal(await p.locator('nav.open').count(), 0);
+    // The category only changes the end of the address: the menu must close too.
+    await button('Menu').click();
+    await p.locator('nav.open .category').first().click();
+    await p.waitForURL(/category=/);
+    assert.equal(await p.locator('nav.open').count(), 0);
     await p.setViewportSize({ width: 1440, height: 960 });
   });
 
-  await etape('compte : mot de passe, session expirée, connexion', async () => {
-    await p.getByRole('link', { name: 'Compte' }).click();
-    await p.getByLabel('Mot de passe actuel').fill('faux');
-    await p.getByLabel('Nouveau mot de passe').fill('nouveau tiroir');
-    await bouton('Changer').click();
+  await step('account: password, expired session, sign-in', async () => {
+    await p.getByRole('link', { name: 'Account' }).click();
+    await p.getByLabel('Current password').fill('wrong');
+    await p.getByLabel('New password').fill('another drawer');
+    await button('Change').click();
     await p.getByRole('alert').waitFor();
-    await inspecter('compte');
-    await p.getByLabel('Mot de passe actuel').fill('tiroir à papiers');
-    await bouton('Changer').click();
-    await avis(/Mot de passe changé/);
-    await contexte.clearCookies();
-    await p.getByRole('link', { name: 'Domaines' }).or(p.getByRole('link', { name: 'Documents', exact: true })).first().click();
-    await p.getByRole('heading', { name: 'Connectez-vous' }).waitFor({ timeout: 20_000 });
-    await inspecter('connexion');
-    await p.getByLabel('Mot de passe', { exact: true }).fill('nouveau tiroir');
-    await bouton('Se connecter').click();
-    await p.getByRole('heading', { name: 'Tous les documents' }).waitFor();
-    await p.goto(`${adresse}/documents/9999`);
-    await p.getByRole('heading', { name: 'Ce document n’existe plus' }).waitFor();
-    await p.goto(`${adresse}/account`);
-    await bouton('Se déconnecter').click();
-    await p.getByRole('heading', { name: 'Connectez-vous' }).waitFor();
+    await inspect('account');
+    await p.getByLabel('Current password').fill('drawer of papers');
+    await button('Change').click();
+    await toast(/Password changed/);
+    await context.clearCookies();
+    await p.getByRole('link', { name: 'Categories' }).or(p.getByRole('link', { name: 'Documents', exact: true })).first().click();
+    await p.getByRole('heading', { name: 'Please sign in' }).waitFor({ timeout: 20_000 });
+    await inspect('sign-in');
+    await p.getByLabel('Password', { exact: true }).fill('another drawer');
+    await button('Sign in').click();
+    await p.getByRole('heading', { name: 'All documents' }).waitFor();
+    await p.goto(`${address}/documents/9999`);
+    await p.getByRole('heading', { name: 'This document no longer exists' }).waitFor();
+    await p.goto(`${address}/account`);
+    await button('Sign out').click();
+    await p.getByRole('heading', { name: 'Please sign in' }).waitFor();
   });
 } catch (e) { console.error(e); process.exitCode = 1; } finally {
-  await nav.close(); await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true });
+  await browser.close(); await s.close(); tg.close(); fs.rmSync(dir, { recursive: true, force: true });
 }
-for (const [titre, liste] of [['Erreurs dans la console', alertes], ['Défauts', defauts]] as const) if (liste.length) { process.exitCode = 1; console.log(`\n${titre} :\n${[...new Set(liste)].join('\n')}`); }
+for (const [title, list] of [['Errors in the console', alerts], ['Defects', defects]] as const) if (list.length) { process.exitCode = 1; console.log(`\n${title}:\n${[...new Set(list)].join('\n')}`); }

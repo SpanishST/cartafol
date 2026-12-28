@@ -1,525 +1,532 @@
 import { randomBytes } from 'node:crypto';
-import { setTimeout as attendre } from 'node:timers/promises';
-import { comprendreCorrection } from '@cartafol/core/correction.ts';
-import { ILLISIBLE, type Domaine } from '@cartafol/core/harness.ts';
-import { reconnaitre } from '@cartafol/core/images.ts';
-import { MoteurIndisponible, type Moteur } from '@cartafol/core/engine.ts';
-import { choisirLangue, estLangue, langue, MENU_LANGUES } from '@cartafol/core/shared/i18n.ts';
-import { basculerEspace, espacesValides } from '@cartafol/core/shared/spaces.ts';
-import { jour } from '@cartafol/core/shared/text.ts';
+import { setTimeout as wait } from 'node:timers/promises';
+import { understandCorrection } from '@cartafol/core/correction.ts';
+import { ILLEGIBLE, type Category } from '@cartafol/core/harness.ts';
+import { recognize } from '@cartafol/core/images.ts';
+import { EngineUnavailable, type Engine } from '@cartafol/core/engine.ts';
+import { CODES, pickLanguage, isLanguage, LANGUAGE_MENU, rules } from '@cartafol/core/shared/i18n.ts';
+import { toggleSpace, validSpaces } from '@cartafol/core/shared/spaces.ts';
+import { formatDay } from '@cartafol/core/shared/text.ts';
+import { LOCALES } from '@cartafol/core/shared/translations.ts';
 import { Bot, GrammyError, HttpError, InputFile, type Context } from 'grammy';
-import type { Base } from './database.ts';
+import type { Database } from './database.ts';
 import type { Config } from './config.ts';
-import { espaceOuDefaut, espaces, maintenant } from './documents.ts';
-import { enClair, enLangue, t, type Langue } from './i18n.ts';
-import { Refus, type Operations } from './operations.ts';
-import { chercher, extrait } from './search.ts';
-import type { Stockage } from './storage.ts';
-import type { File, Journal } from './tasks.ts';
-import { bouton, boutonsEspaces, carte, clavierCorriger, clavierDocument, couper, enDocuments, enPages, gras, h, parLignes, question, range, type Clavier } from './telegram-messages.ts';
+import { spaceOrDefault, spaces, now } from './documents.ts';
+import { toText, inLanguage, t, type Key, type Language } from './i18n.ts';
+import { Refusal, type Operations } from './operations.ts';
+import { search, excerpt } from './search.ts';
+import type { FileStore } from './storage.ts';
+import type { Queue, Logger } from './tasks.ts';
+import { button, spaceButtons, card, correctKeyboard, documentKeyboard, cut, documentCount, pageCount, bold, h, inRows, question, filedIn, type Keyboard } from './telegram-messages.ts';
 
-const RECU_MAX = 20 * 1024 * 1024, ENVOI_MAX = 50 * 1024 * 1024;
-const LIEN_MS = 60 * 60_000;
-/** Le menu du bot. Telegram n'accepte que des lettres sans accent : en français les commandes françaises, partout ailleurs les anglaises. Les deux marchent toujours. */
-const commandes = () => ([['chercher', 'search', 'Retrouver un document'], ['ajouter', 'add', 'Envoyer un long dossier'], ['derniers', 'recent', 'Voir les derniers classés'], ['verifier', 'review', 'Répondre aux questions'], ['langue', 'language', 'Changer de langue'], ['aide', 'help', 'Comprendre le bot']] as const)
-  .map(([fr, en, description]) => ({ command: langue() === 'fr' ? fr : en, description: t(description) }));
-const aide = () => t('Envoyez-moi une photo, un album ou un PDF, je le range.\nPour retrouver un document, écrivez ce que vous cherchez.\nPour corriger, répondez à mon message, par exemple « range-le dans Logement ».\n\n/ajouter : envoyer un long dossier en plusieurs fois\n/derniers : revoir les derniers documents\n/verifier : répondre aux questions en attente\n/langue : changer de langue\n\nPour un texte en petits caractères, envoyez la photo comme fichier : elle garde toute sa netteté.');
+const MAX_RECEIVED = 20 * 1024 * 1024, MAX_UPLOAD = 50 * 1024 * 1024;
+const LINK_MS = 60 * 60_000;
+/** The bot's commands. A language can also give them local names: both always work, whatever the language of the chat. */
+const COMMANDS = { search: 'Find a document', add: 'Send a long document', recent: 'See the latest documents', review: 'Answer the questions', language: 'Change language', help: 'How the bot works' } as const satisfies Record<string, Key>;
+type Command = keyof typeof COMMANDS;
+const commands = () => (Object.keys(COMMANDS) as Command[]).map((c) => ({ command: rules().commands?.[c] ?? c, description: t(COMMANDS[c]) }));
+const everyName = (c: Command) => [c, ...CODES.map((l) => LOCALES[l].commands?.[c]).filter((x) => x !== undefined)];
+const help = () => t('Send me a photo, an album or a PDF and I will file it.\nTo find a document, write what you are looking for.\nTo correct something, reply to my message, for example “move it to Housing”.\n\n/add: send a long document in several goes\n/recent: see the latest documents\n/review: answer the pending questions\n/language: change language\n\nIf the text is small, send the photo as a file: it stays perfectly sharp.');
 
-type Lot = { chat_id: number; envoi_id: string; mode: 'auto' | 'dossier'; statut: number | null };
-type Suivi = { envoi_id: string; chat_id: number; messages: string; compressee: number; statut: number | null; attente: string | null };
+type Batch = { chat_id: number; upload_id: string; mode: 'auto' | 'folder'; status_message: number | null };
+type Tracking = { upload_id: string; chat_id: number; messages: string; compressed: number; status_message: number | null; waiting_reason: string | null };
 
-export const creerTelegram = (c: { b: Base; stockage: Stockage; moteur: Moteur; file: File; ops: Operations; config: Config & { TELEGRAM_TOKEN: string }; effacer: () => boolean; langue: () => Langue; journal: Journal }) => {
-  const { b, stockage, moteur, file, ops, config, journal } = c;
+export const createTelegram = (c: { b: Database; store: FileStore; engine: Engine; queue: Queue; ops: Operations; config: Config & { TELEGRAM_TOKEN: string }; erase: () => boolean; language: () => Language; logger: Logger }) => {
+  const { b, store, engine, queue, ops, config, logger } = c;
   const bot = new Bot(config.TELEGRAM_TOKEN, { client: { apiRoot: config.TELEGRAM_URL } });
-  let arrete = false;
-  const langueDe = (chat: number): Langue => { const l = b.un<{ langue: string | null }>('SELECT langue FROM telegram_compte WHERE chat_id = ?', chat)?.langue; return estLangue(l) ? l : c.langue(); };
-  /** Dans la langue de cette conversation. */
-  const pour = <T>(chat: number, f: () => T): T => enLangue(langueDe(chat), f);
-  const fin = new AbortController();
-  let etat: 'connexion' | 'connecte' | 'injoignable' | 'refuse' = 'connexion';
+  let stopped = false;
+  const languageOf = (chat: number): Language => { const l = b.one<{ language: string | null }>('SELECT language FROM telegram_account WHERE chat_id = ?', chat)?.language; return isLanguage(l) ? l : c.language(); };
+  /** In the language of this chat. */
+  const inChat = <T>(chat: number, f: () => T): T => inLanguage(languageOf(chat), f);
+  const end = new AbortController();
+  let status: 'connecting' | 'connected' | 'unreachable' | 'refused' = 'connecting';
 
-  // Trop de messages d'un coup : Telegram dit combien de secondes attendre.
-  // grammY réessaie sans rien dire quand le réseau manque : le journal doit le signaler, une fois par panne.
-  let coupe = false;
-  bot.api.config.use(async (suite, methode, corps, signal) => {
-    for (let essai = 1; ; essai++) {
-      const r = await suite(methode, corps, signal).catch((e: unknown) => {
-        // Le message d'origine contient l'adresse, donc le jeton : ne garder que le code.
-        if (!coupe && !arrete && !signal?.aborted) journal.warn({ code: (e instanceof HttpError && (e.error as { code?: string } | null)?.code) || 'inconnu' }, 'Telegram est injoignable, nouveaux essais en cours');
-        coupe = true;
-        etat = 'injoignable';
+  // Too many messages at once: Telegram says how many seconds to wait.
+  // grammY silently tries again when the network is missing: the log must report it, once per outage.
+  let outage = false;
+  bot.api.config.use(async (next, method, body, signal) => {
+    for (let attempt = 1; ; attempt++) {
+      const r = await next(method, body, signal).catch((e: unknown) => {
+        // The original message contains the address, so the token: only keep the code.
+        if (!outage && !stopped && !signal?.aborted) logger.warn({ code: (e instanceof HttpError && (e.error as { code?: string } | null)?.code) || 'unknown' }, 'Telegram cannot be reached, retrying');
+        outage = true;
+        status = 'unreachable';
         throw e;
       });
-      if (coupe) { coupe = false; etat = 'connecte'; journal.info({}, 'Telegram répond de nouveau'); }
+      if (outage) { outage = false; status = 'connected'; logger.info({}, 'Telegram is answering again'); }
       const pause = r.ok ? 0 : r.parameters?.retry_after ?? 0;
-      if (r.ok || r.error_code !== 429 || pause > 60 || essai === 4 || arrete) return r;
-      await attendre(pause * 1000);
+      if (r.ok || r.error_code !== 429 || pause > 60 || attempt === 4 || stopped) return r;
+      await wait(pause * 1000);
     }
   });
 
-  // Travaux longs : ils ne doivent pas bloquer la réception des photos suivantes.
-  const enCours = new Set<Promise<void>>();
-  const enFond = (f: () => Promise<unknown>, chat?: number) => {
+  // Long jobs: they must not block the photos that follow.
+  const running = new Set<Promise<void>>();
+  const inBackground = (f: () => Promise<unknown>, chat?: number) => {
     const p: Promise<void> = (async () => {
-      try { await (chat === undefined ? f() : pour(chat, f)); } catch (e) {
-        if (arrete) return;
-        if (chat !== undefined) await bot.api.sendMessage(chat, h(pour(chat, () => excuse(e))), { parse_mode: 'HTML' }).catch(() => {});
-        if (!(e instanceof Refus)) journal.warn({ raison: String(e) }, 'erreur telegram');
+      try { await (chat === undefined ? f() : inChat(chat, f)); } catch (e) {
+        if (stopped) return;
+        if (chat !== undefined) await bot.api.sendMessage(chat, h(inChat(chat, () => apology(e))), { parse_mode: 'HTML' }).catch(() => {});
+        if (!(e instanceof Refusal)) logger.warn({ reason: String(e) }, 'Telegram error');
       }
-    })().finally(() => enCours.delete(p));
-    enCours.add(p);
+    })().finally(() => running.delete(p));
+    running.add(p);
   };
-  const excuse = (e: unknown) => e instanceof Refus ? enClair(e) : e instanceof MoteurIndisponible ? t('Le modèle ne répond pas pour l’instant. Réessayez plus tard, ou utilisez les boutons.') : t('Je n’ai pas réussi. Réessayez, le détail est dans le journal du serveur.');
+  const apology = (e: unknown) => e instanceof Refusal ? toText(e) : e instanceof EngineUnavailable ? t('The model is not answering right now. Try again later, or use the buttons.') : t('I could not do it. Try again, the details are in the server log.');
 
   // --- Messages
-  const retenir = (chat: number, message: number, role: 'document' | 'decoupe' | 'recherche', cible: string | number) => b.faire('INSERT INTO telegram_message (chat_id, message_id, role, cible) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role, cible = excluded.cible', chat, message, role, String(cible));
-  const dire = async (chat: number, texte: string, o: { clavier?: Clavier; document?: number; repondreA?: number | undefined; discret?: boolean } = {}) => {
-    const m = await bot.api.sendMessage(chat, texte, { parse_mode: 'HTML', disable_notification: o.discret ?? false,
-      ...(o.clavier ? { reply_markup: { inline_keyboard: o.clavier } } : {}), ...(o.repondreA ? { reply_parameters: { message_id: o.repondreA, allow_sending_without_reply: true } } : {}) });
-    if (o.document !== undefined) retenir(chat, m.message_id, 'document', o.document);
+  const remember = (chat: number, message: number, role: 'document' | 'split' | 'search', target: string | number) => b.run('INSERT INTO telegram_message (chat_id, message_id, role, target) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role, target = excluded.target', chat, message, role, String(target));
+  const say = async (chat: number, text: string, o: { keyboard?: Keyboard; document?: number; replyTo?: number | undefined; muted?: boolean } = {}) => {
+    const m = await bot.api.sendMessage(chat, text, { parse_mode: 'HTML', disable_notification: o.muted ?? false,
+      ...(o.keyboard ? { reply_markup: { inline_keyboard: o.keyboard } } : {}), ...(o.replyTo ? { reply_parameters: { message_id: o.replyTo, allow_sending_without_reply: true } } : {}) });
+    if (o.document !== undefined) remember(chat, m.message_id, 'document', o.document);
     return m.message_id;
   };
-  const effacer = async (chat: number, ids: number[]) => { for (let i = 0; i < ids.length; i += 100) await bot.api.deleteMessages(chat, ids.slice(i, i + 100)).catch(() => {}); };
+  const erase = async (chat: number, ids: number[]) => { for (let i = 0; i < ids.length; i += 100) await bot.api.deleteMessages(chat, ids.slice(i, i + 100)).catch(() => {}); };
 
-  const fiche = (id: number) => { const d = ops.document(id); return question(d) ?? { texte: carte(d), clavier: clavierDocument(d) }; };
-  const resteAVerifier = (sauf = 0) => b.un<{ id: number }>("SELECT id FROM document WHERE etat = 'a_verifier' AND id <> ? ORDER BY id LIMIT 1", sauf)?.id;
-  const montrer = (chat: number, id: number, o: { note?: string; repondreA?: number | undefined } = {}) => { const f = fiche(id); return dire(chat, f.texte + (o.note ? `\n\n${o.note}` : ''), { clavier: f.clavier, document: id, repondreA: o.repondreA }); };
+  const details = (id: number) => { const d = ops.document(id); return question(d) ?? { text: card(d), keyboard: documentKeyboard(d) }; };
+  const nextToReview = (except = 0) => b.one<{ id: number }>("SELECT id FROM document WHERE status = 'to_review' AND id <> ? ORDER BY id LIMIT 1", except)?.id;
+  const show = (chat: number, id: number, o: { note?: string; replyTo?: number | undefined } = {}) => { const f = details(id); return say(chat, f.text + (o.note ? `\n\n${o.note}` : ''), { keyboard: f.keyboard, document: id, replyTo: o.replyTo }); };
 
-  const envoyerPdf = async (chat: number, id: number) => {
+  const sendPdf = async (chat: number, id: number) => {
     await bot.api.sendChatAction(chat, 'upload_document').catch(() => {});
-    const { nom, contenu } = await ops.pdf(id), d = ops.document(id);
-    if (contenu.length > ENVOI_MAX) throw new Refus(413, 'Ce PDF dépasse 50 Mo, la limite de Telegram. Ouvrez-le depuis Cartafol.');
-    const m = await bot.api.sendDocument(chat, new InputFile(contenu, nom), { caption: carte(d), parse_mode: 'HTML', reply_markup: { inline_keyboard: clavierDocument(d, { pdf: false }) } });
-    retenir(chat, m.message_id, 'document', id);
+    const { name, content } = await ops.pdf(id), d = ops.document(id);
+    if (content.length > MAX_UPLOAD) throw new Refusal(413, 'This PDF is over 50 MB, Telegram’s limit. Open it from Cartafol.');
+    const m = await bot.api.sendDocument(chat, new InputFile(content, name), { caption: card(d), parse_mode: 'HTML', reply_markup: { inline_keyboard: documentKeyboard(d, { pdf: false }) } });
+    remember(chat, m.message_id, 'document', id);
   };
 
-  const liste = (lignes: { id: number; titre: string; detail: string; citation?: string }[]) => ({
-    texte: lignes.map((l, i) => `${gras(`${i + 1}. ${couper(l.titre, 90)}`)}\n${h(l.detail)}${l.citation ? `\n<i>${h(t('« {citation} »', { citation: l.citation }))}</i>` : ''}`).join('\n\n'),
-    clavier: parLignes(lignes.map((l, i) => bouton(t('Ouvrir {i}', { i: i + 1 }), `ouv:${l.id}`)), 3),
+  const list = (lines: { id: number; title: string; detail: string; quote?: string }[]) => ({
+    text: lines.map((l, i) => `${bold(`${i + 1}. ${cut(l.title, 90)}`)}\n${h(l.detail)}${l.quote ? `\n<i>${h(t('“{quote}”', { quote: l.quote }))}</i>` : ''}`).join('\n\n'),
+    keyboard: inRows(lines.map((l, i) => button(t('Open {i}', { i: i + 1 }), `open:${l.id}`)), 3),
   });
 
-  /** Cherche dans les espaces choisis, tous si aucun ne l'est. S'il y en a plusieurs, des boutons sous le résultat permettent de changer. */
-  const resultat = async (q: string, demandes: number[]) => {
-    const tous = espaces(b), choisis = espacesValides(demandes, tous.map((e) => e.id));
-    const { resultats } = await chercher(b, moteur, q, { limite: 3, espaces: ops.filtreEspaces(choisis) });
-    const filtres = tous.length > 1 ? parLignes([bouton(`${choisis.length ? '' : '✓ '}${t('Tous les espaces')}`, 'che:0'), ...boutonsEspaces(tous, choisis, 'che')], 3) : [];
-    if (!resultats.length) return { choisis, texte: choisis.length ? h(t('Je n’ai rien trouvé dans {espaces}.', { espaces: tous.filter((e) => choisis.includes(e.id)).map((e) => e.nom).join(', ') })) : t('Je n’ai rien trouvé. Essayez avec d’autres mots.'), clavier: filtres };
-    const l = liste(resultats.map((r) => { const d = ops.document(r.document); return { id: d.id, titre: d.titre, detail: t('{domaine}, page {page}', { domaine: [d.domaine, d.espace].filter(Boolean).join(', '), page: r.page }), citation: extrait(r.extrait, q) }; }));
-    return { choisis, texte: l.texte, clavier: [...l.clavier, ...filtres] };
+  /** Searches the chosen spaces, all of them if none is. When there are several, buttons under the result let the user change. */
+  const result = async (q: string, requested: number[]) => {
+    const all = spaces(b), chosen = validSpaces(requested, all.map((e) => e.id));
+    const { results } = await search(b, engine, q, { limit: 3, spaces: ops.spaceFilter(chosen) });
+    const filters = all.length > 1 ? inRows([button(`${chosen.length ? '' : '✓ '}${t('All spaces')}`, 'search:0'), ...spaceButtons(all, chosen, 'search')], 3) : [];
+    if (!results.length) return { chosen, text: chosen.length ? h(t('I found nothing in {spaces}.', { spaces: all.filter((e) => chosen.includes(e.id)).map((e) => e.name).join(', ') })) : t('I found nothing. Try other words.'), keyboard: filters };
+    const l = list(results.map((r) => { const d = ops.document(r.document); return { id: d.id, title: d.title, detail: t('{category}, page {page}', { category: [d.category, d.space].filter(Boolean).join(', '), page: r.page }), quote: excerpt(r.excerpt, q) }; }));
+    return { chosen, text: l.text, keyboard: [...l.keyboard, ...filters] };
   };
-  const noterRecherche = (chat: number, message: number, q: string, choisis: number[]) => retenir(chat, message, 'recherche', JSON.stringify({ q, choisis }));
-  const rechercheDe = (chat: number, message: number) => { const n = b.un<{ cible: string }>("SELECT cible FROM telegram_message WHERE chat_id = ? AND message_id = ? AND role = 'recherche'", chat, message)?.cible; return n ? JSON.parse(n) as { q: string; choisis: number[] } : null; };
-  const rechercher = async (chat: number, demande: string) => {
+  const saveSearch = (chat: number, message: number, q: string, chosen: number[]) => remember(chat, message, 'search', JSON.stringify({ q, chosen }));
+  const searchOf = (chat: number, message: number) => { const n = b.one<{ target: string }>("SELECT target FROM telegram_message WHERE chat_id = ? AND message_id = ? AND role = 'search'", chat, message)?.target; return n ? JSON.parse(n) as { q: string; chosen: number[] } : null; };
+  const runSearch = async (chat: number, text: string) => {
     await bot.api.sendChatAction(chat, 'typing').catch(() => {});
-    const q = demande.slice(0, 500), r = await resultat(q, []);
-    noterRecherche(chat, await dire(chat, r.texte, { clavier: r.clavier }), q, r.choisis);
+    const q = text.slice(0, 500), r = await result(q, []);
+    saveSearch(chat, await say(chat, r.text, { keyboard: r.keyboard }), q, r.chosen);
   };
-  const derniers = async (chat: number) => {
-    const ids = b.tous<{ id: number }>("SELECT id FROM document WHERE etat <> 'en_cours' ORDER BY id DESC LIMIT 5");
-    if (!ids.length) { await dire(chat, t('Aucun document pour l’instant. Envoyez-moi une photo.')); return; }
-    const l = liste(ids.map(({ id }) => { const d = ops.document(id); return { id, titre: d.titre, detail: [d.domaine, d.espace, d.emetteur, d.date && jour(d.date), d.etat === 'a_verifier' && t('à vérifier')].filter(Boolean).join(', ') }; }));
-    await dire(chat, l.texte, { clavier: l.clavier });
+  const latest = async (chat: number) => {
+    const ids = b.all<{ id: number }>("SELECT id FROM document WHERE status <> 'reading' ORDER BY id DESC LIMIT 5");
+    if (!ids.length) { await say(chat, t('No documents yet. Send me a photo.')); return; }
+    const l = list(ids.map(({ id }) => { const d = ops.document(id); return { id, title: d.title, detail: [d.category, d.space, d.sender, d.date && formatDay(d.date), d.status === 'to_review' && t('to review')].filter(Boolean).join(', ') }; }));
+    await say(chat, l.text, { keyboard: l.keyboard });
   };
-  const verifier = async (chat: number, sauf = 0) => { const id = resteAVerifier(sauf); if (id) await montrer(chat, id); else await dire(chat, t('Rien à vérifier.')); };
+  const review = async (chat: number, except = 0) => { const id = nextToReview(except); if (id) await show(chat, id); else await say(chat, t('Nothing to review.')); };
 
-  const domaines = () => b.tous<Domaine & { id: number }>('SELECT id, nom, description FROM domaine ORDER BY ordre, id');
-  const corrigerParEcrit = async (chat: number, id: number, phrase: string) => {
-    const tous = domaines(), direct = tous.find((d) => d.nom.toLowerCase() === phrase.trim().toLowerCase());
-    const espace = direct ? undefined : espaces(b).find((e) => e.nom.toLowerCase() === phrase.trim().toLowerCase().replace(/^(espace|space) /, ''));
-    if (!direct && !espace) await bot.api.sendChatAction(chat, 'typing').catch(() => {});
-    const p = direct ? { domaine: direct.nom } : espace ? { espace: espace.id } : await comprendreCorrection(moteur, ops.document(id), phrase.slice(0, 500), tous);
-    if (!p) { await dire(chat, t('Je n’ai pas compris la correction. Écrivez par exemple « la date est le 12 mars 2026 » ou « range-le dans Logement ».')); return; }
-    const [correction] = ops.corriger(id, p);
-    const f = fiche(id);
-    await dire(chat, `${correction ? t('C’est corrigé.') : t('C’était déjà le cas.')}\n\n${f.texte}`, { document: id, clavier: [...(correction ? [[bouton(t('Annuler cette correction'), `und:${correction}`)]] : []), ...f.clavier] });
+  const categories = () => b.all<Category & { id: number }>('SELECT id, name, description FROM category ORDER BY position, id');
+  const correctInWriting = async (chat: number, id: number, sentence: string) => {
+    const all = categories(), direct = all.find((d) => d.name.toLowerCase() === sentence.trim().toLowerCase());
+    /** "Work" or "space Work", in English or in the language of the chat. */
+    const said = sentence.trim().toLowerCase(), word = [t('Space').toLowerCase(), 'space'].find((x) => said.startsWith(`${x} `)), named = word ? said.slice(word.length + 1) : said;
+    const space = direct ? undefined : spaces(b).find((e) => [said, named].includes(e.name.toLowerCase()));
+    if (!direct && !space) await bot.api.sendChatAction(chat, 'typing').catch(() => {});
+    const p = direct ? { category: direct.name } : space ? { space: space.id } : await understandCorrection(engine, ops.document(id), sentence.slice(0, 500), all);
+    if (!p) { await say(chat, t('I did not understand the correction. Write for example “the date is 12 March 2026” or “move it to Housing”.')); return; }
+    const [correction] = ops.correct(id, p);
+    const f = details(id);
+    await say(chat, `${correction ? t('Corrected.') : t('It was already so.')}\n\n${f.text}`, { document: id, keyboard: [...(correction ? [[button(t('Undo this correction'), `undo:${correction}`)]] : []), ...f.keyboard] });
   };
 
-  // --- Réception des pages
-  const minuteries = new Map<number, NodeJS.Timeout>();
-  const stopper = (chat: number) => { clearTimeout(minuteries.get(chat)); minuteries.delete(chat); };
-  const lotDe = (chat: number) => b.un<Lot>('SELECT * FROM telegram_lot WHERE chat_id = ?', chat);
-  const pagesDuLot = (chat: number) => b.tous<{ message_id: number; nom: string; chemin: string; compressee: number }>('SELECT * FROM telegram_page WHERE chat_id = ? ORDER BY message_id', chat);
-  const ouvrirLot = (chat: number, mode: Lot['mode']) => b.faire("INSERT INTO telegram_lot (chat_id, envoi_id, mode) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET mode = CASE WHEN mode = 'dossier' THEN mode ELSE excluded.mode END", chat, crypto.randomUUID(), mode);
-  const fermerLot = async (chat: number) => { const chemins = pagesDuLot(chat).map((p) => p.chemin); b.faire('DELETE FROM telegram_lot WHERE chat_id = ?', chat); for (const x of chemins) await stockage.supprimer(x); };
+  // --- Receiving pages
+  const timers = new Map<number, NodeJS.Timeout>();
+  const stopTimer = (chat: number) => { clearTimeout(timers.get(chat)); timers.delete(chat); };
+  const batchOf = (chat: number) => b.one<Batch>('SELECT * FROM telegram_batch WHERE chat_id = ?', chat);
+  const batchPages = (chat: number) => b.all<{ message_id: number; name: string; path: string; compressed: number }>('SELECT * FROM telegram_page WHERE chat_id = ? ORDER BY message_id', chat);
+  const openBatch = (chat: number, mode: Batch['mode']) => b.run("INSERT INTO telegram_batch (chat_id, upload_id, mode) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET mode = CASE WHEN mode = 'folder' THEN mode ELSE excluded.mode END", chat, crypto.randomUUID(), mode);
+  const closeBatch = async (chat: number) => { const paths = batchPages(chat).map((p) => p.path); b.run('DELETE FROM telegram_batch WHERE chat_id = ?', chat); for (const x of paths) await store.remove(x); };
 
-  /** Retire les pages traitées. Une photo arrivée entre-temps reste, dans un nouveau lot. */
-  const terminerLot = async (chat: number, pages: { message_id: number; chemin: string }[]) => {
+  /** Removes the pages that were handled. A photo that arrived in the meantime stays, in a new batch. */
+  const finishBatch = async (chat: number, pages: { message_id: number; path: string }[]) => {
     b.transaction(() => {
-      for (const p of pages) b.faire('DELETE FROM telegram_page WHERE chat_id = ? AND message_id = ?', chat, p.message_id);
-      if (b.un('SELECT 1 FROM telegram_page WHERE chat_id = ?', chat)) b.faire("UPDATE telegram_lot SET envoi_id = ?, mode = 'auto', statut = NULL WHERE chat_id = ?", crypto.randomUUID(), chat);
-      else b.faire('DELETE FROM telegram_lot WHERE chat_id = ?', chat);
+      for (const p of pages) b.run('DELETE FROM telegram_page WHERE chat_id = ? AND message_id = ?', chat, p.message_id);
+      if (b.one('SELECT 1 FROM telegram_page WHERE chat_id = ?', chat)) b.run("UPDATE telegram_batch SET upload_id = ?, mode = 'auto', status_message = NULL WHERE chat_id = ?", crypto.randomUUID(), chat);
+      else b.run('DELETE FROM telegram_batch WHERE chat_id = ?', chat);
     });
-    for (const p of pages) await stockage.supprimer(p.chemin);
+    for (const p of pages) await store.remove(p.path);
   };
 
-  /** L'espace où iront les pages : le dernier choisi dans cette conversation. */
-  const espaceDe = (chat: number) => espaceOuDefaut(b, b.un<{ espace_id: number | null }>('SELECT espace_id FROM telegram_compte WHERE chat_id = ?', chat)?.espace_id);
-  /** Ce que dit le compteur, et ses boutons. S'il y a plusieurs espaces, celui de l'envoi se voit et se change ici. */
-  const compteur = (chat: number, lot: Lot) => {
-    const n = pagesDuLot(chat).length, auto = lot.mode === 'auto', tous = espaces(b), choisi = espaceDe(chat);
-    const suite = auto ? t('Une autre page ? Envoyez-la. Sinon, touchez « Terminé ».') : t('Envoyez la suite, puis touchez « Terminé ».');
-    const vers = tous.length > 1 ? `\n${t('Espace : {espace}', { espace: gras(tous.find((e) => e.id === choisi)!.nom) })}` : '';
-    const texte = (n ? `${gras(t('{n} fichier reçu|{n} fichiers reçus', { n }))}\n${suite}` : t('Envoyez vos pages, en plusieurs fois si besoin. Je les lis quand vous touchez « Terminé ».')) + vers;
-    const clavier: Clavier = auto ? [[bouton(t('Ajouter une page'), 'lot:plus'), bouton(t('Terminé'), 'lot:fin')], [bouton(t('Tout annuler'), 'lot:non')]] : [...(n ? [[bouton(t('Terminé'), 'lot:fin')], [bouton(t('Retirer le dernier'), 'lot:moins'), bouton(t('Tout annuler'), 'lot:non')]] : [[bouton(t('Annuler'), 'lot:non')]])];
-    return { texte, clavier: [...(tous.length > 1 ? parLignes(boutonsEspaces(tous, [choisi], 'lot:esp'), 2) : []), ...clavier] };
+  /** The space where the pages will go: the last one chosen in this chat. */
+  const spaceOf = (chat: number) => spaceOrDefault(b, b.one<{ space_id: number | null }>('SELECT space_id FROM telegram_account WHERE chat_id = ?', chat)?.space_id);
+  /** What the counter says, and its buttons. When there are several spaces, the one of the upload is shown and changed here. */
+  const counter = (chat: number, batch: Batch) => {
+    const n = batchPages(chat).length, auto = batch.mode === 'auto', all = spaces(b), chosen = spaceOf(chat);
+    const hint = auto ? t('Another page? Send it. Otherwise, tap “Done”.') : t('Send the next ones, then tap “Done”.');
+    const to = all.length > 1 ? `\n${t('Space: {space}', { space: bold(all.find((e) => e.id === chosen)!.name) })}` : '';
+    const text = (n ? `${bold(t('{n} file received|{n} files received', { n }))}\n${hint}` : t('Send your pages, in several goes if needed. I will read them when you tap “Done”.')) + to;
+    const keyboard: Keyboard = auto ? [[button(t('Add a page'), 'batch:more'), button(t('Done'), 'batch:end')], [button(t('Cancel everything'), 'batch:cancel')]] : [...(n ? [[button(t('Done'), 'batch:end')], [button(t('Remove the last one'), 'batch:remove'), button(t('Cancel everything'), 'batch:cancel')]] : [[button(t('Cancel'), 'batch:cancel')]])];
+    return { text, keyboard: [...(all.length > 1 ? inRows(spaceButtons(all, [chosen], 'batch:space'), 2) : []), ...keyboard] };
   };
-  /** Le compteur reste en bas de la conversation. Rien n'est lu avant « Terminé ». */
-  const compter = async (chat: number) => {
-    const lot = lotDe(chat);
-    if (!lot || (lot.mode === 'auto' && !pagesDuLot(chat).length)) return;
-    const { texte, clavier } = compteur(chat, lot), m = await dire(chat, texte, { discret: true, clavier });
-    // Le lot a pu partir pendant l'envoi de ce message : il n'a plus rien à proposer.
-    const garde = b.faire('UPDATE telegram_lot SET statut = ? WHERE chat_id = ? AND envoi_id = ?', m, chat, lot.envoi_id).changes;
-    await effacer(chat, [...(lot.statut ? [lot.statut] : []), ...(garde ? [] : [m])]);
+  /** The counter stays at the bottom of the chat. Nothing is read before "Done". */
+  const showCounter = async (chat: number) => {
+    const batch = batchOf(chat);
+    if (!batch || (batch.mode === 'auto' && !batchPages(chat).length)) return;
+    const { text, keyboard } = counter(chat, batch), m = await say(chat, text, { muted: true, keyboard });
+    // The batch may have left while this message was being sent: it has nothing left to offer.
+    const kept = b.run('UPDATE telegram_batch SET status_message = ? WHERE chat_id = ? AND upload_id = ?', m, chat, batch.upload_id).changes;
+    await erase(chat, [...(batch.status_message ? [batch.status_message] : []), ...(kept ? [] : [m])]);
   };
-  const armer = (chat: number, secondes: number, f: (chat: number) => Promise<void>) => {
-    stopper(chat);
-    minuteries.set(chat, setTimeout(() => { minuteries.delete(chat); enFond(() => f(chat), chat); }, secondes * 1000));
+  const arm = (chat: number, seconds: number, f: (chat: number) => Promise<void>) => {
+    stopTimer(chat);
+    timers.set(chat, setTimeout(() => { timers.delete(chat); inBackground(() => f(chat), chat); }, seconds * 1000));
   };
-  /** Sans ce message, les photos resteraient en attente sans que personne le sache : insister si le réseau manque. */
-  const demander = async (chat: number) => {
-    try { await compter(chat); } catch (e) { if (e instanceof GrammyError) throw e; if (!arrete && !minuteries.has(chat)) armer(chat, 30, demander); }
+  /** Without this message, the photos would keep waiting without anyone knowing: insist if the network is missing. */
+  const ask = async (chat: number) => {
+    try { await showCounter(chat); } catch (e) { if (e instanceof GrammyError) throw e; if (!stopped && !timers.has(chat)) arm(chat, 30, ask); }
   };
-  /** Après un court silence, demande s'il y a une autre page. Des PDF seuls sont complets : ils sont lus aussitôt, sauf s'il faut choisir un espace. */
-  const programmer = (chat: number) => {
-    stopper(chat);
-    const lot = lotDe(chat);
-    if (!lot || arrete) return;
-    const complet = lot.mode === 'auto' && espaces(b).length === 1 && pagesDuLot(chat).every((p) => p.chemin.endsWith('.pdf'));
-    armer(chat, complet ? config.TELEGRAM_WAIT_SECONDS : Math.min(1, config.TELEGRAM_WAIT_SECONDS), complet ? lancer : demander);
+  /** After a short silence, asks whether there is another page. PDFs on their own are complete: they are read right away, unless a space must be chosen. */
+  const schedule = (chat: number) => {
+    stopTimer(chat);
+    const batch = batchOf(chat);
+    if (!batch || stopped) return;
+    const complete = batch.mode === 'auto' && spaces(b).length === 1 && batchPages(chat).every((p) => p.path.endsWith('.pdf'));
+    arm(chat, complete ? config.TELEGRAM_WAIT_SECONDS : Math.min(1, config.TELEGRAM_WAIT_SECONDS), complete ? sendBatch : ask);
   };
 
-  const lancements = new Set<number>();
-  const lancer = async (chat: number) => {
-    if (lancements.has(chat)) return; // « Terminé » touché deux fois
-    lancements.add(chat);
-    try { await lire(chat); } finally { lancements.delete(chat); }
-    if (lotDe(chat)) programmer(chat);
+  const sending = new Set<number>();
+  const sendBatch = async (chat: number) => {
+    if (sending.has(chat)) return; // "Done" tapped twice
+    sending.add(chat);
+    try { await readBatch(chat); } finally { sending.delete(chat); }
+    if (batchOf(chat)) schedule(chat);
   };
-  const lire = async (chat: number) => {
-    stopper(chat);
-    const lot = lotDe(chat), pages = pagesDuLot(chat);
-    if (!lot || !pages.length) return;
-    const reception = ops.recevoir(), refuses: string[] = [];
+  const readBatch = async (chat: number) => {
+    stopTimer(chat);
+    const batch = batchOf(chat), pages = batchPages(chat);
+    if (!batch || !pages.length) return;
+    const intake = ops.receive(), refused: string[] = [];
     try {
-      for (const p of pages) try { await reception.ajouter(p.nom, await stockage.lire(p.chemin)); } catch (e) { if (!(e instanceof Refus)) throw e; refuses.push(enClair(e)); }
-      for (const r of refuses) await dire(chat, h(r));
-      if (refuses.length === pages.length) { await terminerLot(chat, pages); return; }
-      const r = reception.terminer(lot.envoi_id, null, espaceDe(chat));
-      if (r.envoi) {
-        const deja = r.doublons.length ? ` ${t('{n} fichier déjà connu, ignoré.|{n} fichiers déjà connus, ignorés.', { n: r.doublons.length })}` : '';
-        const n = pages.length - refuses.length - r.doublons.length;
-        const m = await dire(chat, t('Je lis votre document…|Je lis vos {n} fichiers…', { n: Math.max(n, 1) }) + deja, { discret: true }).catch(() => null);
-        // Le suivi est noté avant de fermer le lot : après une coupure, le lot repart et retrouve le même envoi.
-        b.faire('INSERT OR IGNORE INTO telegram_envoi (envoi_id, chat_id, messages, compressee, statut) VALUES (?, ?, ?, ?, ?)', r.envoi, chat, JSON.stringify(pages.map((p) => p.message_id)), Number(pages.some((p) => p.compressee)), m);
+      for (const p of pages) try { await intake.add(p.name, await store.read(p.path)); } catch (e) { if (!(e instanceof Refusal)) throw e; refused.push(toText(e)); }
+      for (const r of refused) await say(chat, h(r));
+      if (refused.length === pages.length) { await finishBatch(chat, pages); return; }
+      const r = intake.finish(batch.upload_id, null, spaceOf(chat));
+      if (r.upload) {
+        const already = r.duplicates.length ? ` ${t('{n} file already known, skipped.|{n} files already known, skipped.', { n: r.duplicates.length })}` : '';
+        const n = pages.length - refused.length - r.duplicates.length;
+        const m = await say(chat, t('Reading your document…|Reading your {n} files…', { n: Math.max(n, 1) }) + already, { muted: true }).catch(() => null);
+        // The upload is recorded for follow-up before the batch is closed: after an outage, the batch starts again and finds the same upload.
+        b.run('INSERT OR IGNORE INTO telegram_upload (upload_id, chat_id, messages, compressed, status_message) VALUES (?, ?, ?, ?, ?)', r.upload, chat, JSON.stringify(pages.map((p) => p.message_id)), Number(pages.some((p) => p.compressed)), m);
       }
-      await terminerLot(chat, pages);
-      if (lot.statut) await effacer(chat, [lot.statut]);
-      if (r.envoi) annoncer();
-      else await dejaRecu(chat, [...new Set(r.doublons.map((d) => d.envoi).filter((x) => x !== null))]);
-    } finally { await reception.nettoyer(); }
+      await finishBatch(chat, pages);
+      if (batch.status_message) await erase(chat, [batch.status_message]);
+      if (r.upload) announce();
+      else await alreadyReceived(chat, [...new Set(r.duplicates.map((d) => d.upload).filter((x) => x !== null))]);
+    } finally { await intake.cleanUp(); }
   };
-  const dejaRecu = async (chat: number, envois: string[]) => {
-    for (const id of envois) {
-      const e = ops.etatEnvoi(id);
-      if (e.etat !== 'termine') { await dire(chat, e.etat === 'echec' ? h(t('Je l’ai déjà reçu, mais je n’ai pas pu le lire : {erreur}', { erreur: e.erreur! })) : t('Je l’ai déjà reçu, la lecture est en cours.'), e.etat === 'echec' ? { clavier: clavierEchec(id) } : {}); continue; }
-      await dire(chat, t('Je l’ai déjà.'));
-      for (const d of e.documents.slice(0, 3)) await montrer(chat, d.id);
+  const alreadyReceived = async (chat: number, uploads: string[]) => {
+    for (const id of uploads) {
+      const e = ops.uploadStatus(id);
+      if (e.status !== 'done') { await say(chat, e.status === 'failed' ? h(t('I already received it, but could not read it: {error}', { error: e.error! })) : t('I already received it, it is being read.'), e.status === 'failed' ? { keyboard: failureKeyboard(id) } : {}); continue; }
+      await say(chat, t('I already have it.'));
+      for (const d of e.documents.slice(0, 3)) await show(chat, d.id);
     }
   };
-  const clavierEchec = (id: string): Clavier => [[bouton(t('Réessayer'), `env:${id}:re`), bouton(t('Supprimer'), `env:${id}:sup`)]];
+  const failureKeyboard = (id: string): Keyboard => [[button(t('Try again'), `upload:${id}:retry`), button(t('Delete'), `upload:${id}:delete`)]];
 
-  const telecharger = async (fichier: string): Promise<Buffer> => {
-    for (let essai = 1; ; essai++) {
+  const download = async (file: string): Promise<Buffer> => {
+    for (let attempt = 1; ; attempt++) {
       try {
-        const { file_path } = await bot.api.getFile(fichier);
+        const { file_path } = await bot.api.getFile(file);
         const r = await fetch(`${config.TELEGRAM_URL}/file/bot${config.TELEGRAM_TOKEN}/${file_path}`, { signal: AbortSignal.timeout(60_000) });
-        if (!r.ok) throw new Error(`téléchargement refusé, code ${r.status}`);
+        if (!r.ok) throw new Error(`download refused, code ${r.status}`);
         return Buffer.from(await r.arrayBuffer());
-      } catch (e) { if (essai === 3 || arrete) throw e; await attendre(1000 * essai); }
+      } catch (e) { if (attempt === 3 || stopped) throw e; await wait(1000 * attempt); }
     }
   };
 
-  // --- Résultats à annoncer
-  const annoncerUn = async (s: Suivi) => {
-    const e = ops.etatEnvoi(s.envoi_id), chat = s.chat_id;
-    if (e.etat === 'en_cours') {
-      if (e.attente && e.attente !== s.attente && s.statut) {
-        b.faire('UPDATE telegram_envoi SET attente = ? WHERE envoi_id = ?', e.attente, s.envoi_id);
-        await bot.api.editMessageText(chat, s.statut, h(t('C’est bien reçu et gardé. La lecture attend et reprendra toute seule : {raison}', { raison: couper(e.attente, 300) })), { parse_mode: 'HTML' }).catch(() => {});
+  // --- Results to announce
+  const announceOne = async (s: Tracking) => {
+    const e = ops.uploadStatus(s.upload_id), chat = s.chat_id;
+    if (e.status === 'reading') {
+      if (e.waiting_reason && e.waiting_reason !== s.waiting_reason && s.status_message) {
+        b.run('UPDATE telegram_upload SET waiting_reason = ? WHERE upload_id = ?', e.waiting_reason, s.upload_id);
+        await bot.api.editMessageText(chat, s.status_message, h(t('Received and kept safe. Reading is on hold and will resume by itself: {reason}', { reason: cut(e.waiting_reason, 300) })), { parse_mode: 'HTML' }).catch(() => {});
       }
       return;
     }
     const messages = JSON.parse(s.messages) as number[];
-    const efface = c.effacer() && e.etat === 'termine', repondreA = efface ? undefined : messages[0];
-    if (e.etat === 'echec') await dire(chat, `${gras(t('Je n’ai pas pu lire cet envoi.'))}\n${h(couper(e.erreur!, 300))}`, { clavier: clavierEchec(e.id), repondreA });
+    const erased = c.erase() && e.status === 'done', replyTo = erased ? undefined : messages[0];
+    if (e.status === 'failed') await say(chat, `${bold(t('I could not read this upload.'))}\n${h(cut(e.error!, 300))}`, { keyboard: failureKeyboard(e.id), replyTo });
     else {
-      const flou = s.compressee && e.documents.some((d) => ops.document(d.id).contenu.some((p) => ILLISIBLE.test(p.contenu)));
-      const note = flou ? t('Des passages sont illisibles. Pour plus de netteté, renvoyez la photo comme fichier.') : '';
-      if (e.documents.length === 1) await montrer(chat, e.documents[0]!.id, { note, repondreA });
+      const blurry = s.compressed && e.documents.some((d) => ops.document(d.id).content.some((p) => ILLEGIBLE.test(p.content)));
+      const note = blurry ? t('Some passages cannot be read. For a sharper result, send the photo again as a file.') : '';
+      if (e.documents.length === 1) await show(chat, e.documents[0]!.id, { note, replyTo });
       else {
-        const montres = e.documents.slice(0, 20), l = parLignes(montres.map((d, i) => bouton(t('Voir le {i}', { i: i + 1 }), `ouv:${d.id}`)), 3);
-        const lignes = montres.map((d, i) => `${i + 1}. ${t('{titre}, {pages}, dans {domaine}', { titre: h(couper(d.titre, 90)), pages: enPages(d.pages), domaine: gras(d.domaine ?? '') })}${d.etat === 'a_verifier' ? `, ${t('à vérifier')}` : ''}`);
-        if (e.documents.length > 20) lignes.push(t('et {n} autre|et {n} autres', { n: e.documents.length - 20 }));
-        await dire(chat, `${gras(t('{documents} trouvés dans vos {pages}', { documents: enDocuments(e.documents.length), pages: enPages(e.pages) }))}\n${lignes.join('\n')}${note ? `\n\n${note}` : ''}`,
-          { repondreA, clavier: [...l, ...(e.documents.some((d) => d.etat === 'a_verifier') ? [[bouton(t('Répondre aux questions'), 'sui:0')]] : []), [bouton(t('Mal séparés ?'), `sep:${montres[0]!.id}`)]] });
+        const shown = e.documents.slice(0, 20), l = inRows(shown.map((d, i) => button(t('View {i}', { i: i + 1 }), `open:${d.id}`)), 3);
+        const lines = shown.map((d, i) => `${i + 1}. ${t('{title}, {pages}, in {category}', { title: h(cut(d.title, 90)), pages: pageCount(d.pages), category: bold(d.category ?? '') })}${d.status === 'to_review' ? `, ${t('to review')}` : ''}`);
+        if (e.documents.length > 20) lines.push(t('and {n} more|and {n} more', { n: e.documents.length - 20 }));
+        await say(chat, `${bold(t('{documents} found in your {pages}', { documents: documentCount(e.documents.length), pages: pageCount(e.pages) }))}\n${lines.join('\n')}${note ? `\n\n${note}` : ''}`,
+          { replyTo, keyboard: [...l, ...(e.documents.some((d) => d.status === 'to_review') ? [[button(t('Answer the questions'), 'next:0')]] : []), [button(t('Split wrongly?'), `split:${shown[0]!.id}`)]] });
       }
     }
-    b.faire("UPDATE telegram_envoi SET annonce = 1, attente = NULL, statut = NULL, messages = CASE WHEN ? THEN '[]' ELSE messages END WHERE envoi_id = ?", Number(efface), s.envoi_id);
-    await effacer(chat, [...(s.statut ? [s.statut] : []), ...(efface ? messages : [])]);
+    b.run("UPDATE telegram_upload SET announced = 1, waiting_reason = NULL, status_message = NULL, messages = CASE WHEN ? THEN '[]' ELSE messages END WHERE upload_id = ?", Number(erased), s.upload_id);
+    await erase(chat, [...(s.status_message ? [s.status_message] : []), ...(erased ? messages : [])]);
   };
-  let annonce = false, encore = false, rappel: NodeJS.Timeout | undefined;
-  /** Un seul passage à la fois. Ce qui n'a pas pu partir est retenté plus tard. */
-  const annoncer = () => {
-    if (arrete) return;
-    if (annonce) { encore = true; return; }
-    annonce = true;
-    enFond(async () => {
-      let rate = false;
+  let announcing = false, again = false, reminder: NodeJS.Timeout | undefined;
+  /** One run at a time. What could not be sent is tried again later. */
+  const announce = () => {
+    if (stopped) return;
+    if (announcing) { again = true; return; }
+    announcing = true;
+    inBackground(async () => {
+      let failed = false;
       do {
-        encore = false;
-        for (const s of b.tous<Suivi>('SELECT * FROM telegram_envoi WHERE annonce = 0')) {
-          if (arrete) break;
-          try { await pour(s.chat_id, () => annoncerUn(s)); } catch (e) {
-            // Compte bloqué ou conversation supprimée : inutile d'insister.
-            if (e instanceof GrammyError && [400, 403].includes(e.error_code)) b.faire('UPDATE telegram_envoi SET annonce = 1 WHERE envoi_id = ?', s.envoi_id); else rate = true;
-            journal.warn({ envoi: s.envoi_id, raison: String(e) }, 'annonce telegram impossible');
+        again = false;
+        for (const s of b.all<Tracking>('SELECT * FROM telegram_upload WHERE announced = 0')) {
+          if (stopped) break;
+          try { await inChat(s.chat_id, () => announceOne(s)); } catch (e) {
+            // Blocked account or deleted chat: no point in insisting.
+            if (e instanceof GrammyError && [400, 403].includes(e.error_code)) b.run('UPDATE telegram_upload SET announced = 1 WHERE upload_id = ?', s.upload_id); else failed = true;
+            logger.warn({ upload: s.upload_id, reason: String(e) }, 'could not send a Telegram result');
           }
         }
-      } while (encore && !arrete);
-      annonce = false;
-      clearTimeout(rappel);
-      if (rate && !arrete) rappel = setTimeout(annoncer, 30_000);
+      } while (again && !stopped);
+      announcing = false;
+      clearTimeout(reminder);
+      if (failed && !stopped) reminder = setTimeout(announce, 30_000);
     });
   };
-  /** Le résultat d'une nouvelle lecture sera annoncé dans cette conversation. */
-  const suivre = async (chat: number, envoi: string, texte: string) => {
-    const m = await dire(chat, texte, { discret: true }).catch(() => null);
-    b.faire('INSERT INTO telegram_envoi (envoi_id, chat_id, statut) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET chat_id = excluded.chat_id, statut = excluded.statut, annonce = 0, attente = NULL', envoi, chat, m);
-    annoncer();
+  /** The result of a new reading will be announced in this chat. */
+  const follow = async (chat: number, upload: string, text: string) => {
+    const m = await say(chat, text, { muted: true }).catch(() => null);
+    b.run('INSERT INTO telegram_upload (upload_id, chat_id, status_message) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET chat_id = excluded.chat_id, status_message = excluded.status_message, announced = 0, waiting_reason = NULL', upload, chat, m);
+    announce();
   };
-  const recouper = async (chat: number, envoi: string, coupes: number[]) => { ops.recouper(envoi, coupes); await suivre(chat, envoi, t('Je reclasse ces pages…')); };
+  const resplit = async (chat: number, upload: string, splits: number[]) => { ops.resplit(upload, splits); await follow(chat, upload, t('Filing these pages again…')); };
 
-  // --- Liaison
-  const liens = new Map<string, number>();
-  const creerLien = () => {
-    for (const [code, fin] of liens) if (fin < Date.now()) liens.delete(code);
+  // --- Linking
+  const links = new Map<string, number>();
+  const createLink = () => {
+    for (const [code, end] of links) if (end < Date.now()) links.delete(code);
     const code = randomBytes(16).toString('base64url');
-    liens.set(code, Date.now() + LIEN_MS);
-    return { lien: `https://t.me/${bot.botInfo.username}?start=${code}`, expire: new Date(Date.now() + LIEN_MS).toISOString() };
+    links.set(code, Date.now() + LINK_MS);
+    return { link: `https://t.me/${bot.botInfo.username}?start=${code}`, expires_at: new Date(Date.now() + LINK_MS).toISOString() };
   };
-  const menu = (chat: number) => bot.api.setMyCommands(pour(chat, commandes), { scope: { type: 'chat', chat_id: chat } }).catch(() => {});
+  const menu = (chat: number) => bot.api.setMyCommands(inChat(chat, commands), { scope: { type: 'chat', chat_id: chat } }).catch(() => {});
 
-  // --- Filtre : rien ne passe pour un groupe ou un compte inconnu, pas même une réponse.
-  bot.use(async (ctx, suite) => {
+  // --- Filter: nothing gets through for a group or an unknown account, not even an answer.
+  bot.use(async (ctx, next) => {
     if (ctx.chat?.type !== 'private' || ctx.from?.id !== ctx.chat.id) return;
     const chat = ctx.chat.id;
     const code = /^\/start (\S+)$/.exec(ctx.message?.text ?? '')?.[1];
-    if (code && (liens.get(code) ?? 0) > Date.now()) {
-      liens.delete(code);
-      b.faire('INSERT INTO telegram_compte (chat_id, nom, relie_le, langue) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET nom = excluded.nom', chat, [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '), maintenant(), choisirLangue(ctx.from.language_code));
-      journal.info({ compte: chat }, 'compte telegram relié');
+    if (code && (links.get(code) ?? 0) > Date.now()) {
+      links.delete(code);
+      b.run('INSERT INTO telegram_account (chat_id, name, linked_at, language) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', chat, [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '), now(), pickLanguage(ctx.from.language_code));
+      logger.info({ account: chat }, 'Telegram account linked');
       await menu(chat);
-      await pour(chat, () => dire(chat, `${gras(t('Votre compte est relié.'))}\n${h(aide())}`));
+      await inChat(chat, () => say(chat, `${bold(t('Your account is linked.'))}\n${h(help())}`));
       return;
     }
-    if (b.un('SELECT 1 FROM telegram_compte WHERE chat_id = ?', chat)) await pour(chat, suite);
+    if (b.one('SELECT 1 FROM telegram_account WHERE chat_id = ?', chat)) await inChat(chat, next);
   });
 
-  // --- Photos et fichiers
+  // --- Photos and files
   bot.on(['message:photo', 'message:document'], async (ctx) => {
     const chat = ctx.chat.id, photo = ctx.message.photo?.at(-1), doc = ctx.message.document, f = photo ?? doc!;
-    if ((f.file_size ?? 0) > RECU_MAX) { await dire(chat, t('Ce fichier dépasse 20 Mo, la limite de Telegram pour les bots. Envoyez-le en plusieurs parties.'), { repondreA: ctx.msgId }); return; }
-    stopper(chat);
+    if ((f.file_size ?? 0) > MAX_RECEIVED) { await say(chat, t('This file is over 20 MB, Telegram’s limit for bots. Send it in several parts.'), { replyTo: ctx.msgId }); return; }
+    stopTimer(chat);
     try {
-      const contenu = await telecharger(f.file_id);
-      const nom = doc?.file_name ?? `photo-${ctx.msgId}.jpg`, format = reconnaitre(contenu);
-      if (!format) { await dire(chat, h(t('{nom} : format non pris en charge. Utilisez JPEG, PNG, WebP ou PDF.', { nom })), { repondreA: ctx.msgId }); return; }
-      const chemin = `inbox/${chat}-${ctx.msgId}.${format}`;
-      await stockage.ecrire(chemin, contenu);
+      const content = await download(f.file_id);
+      const name = doc?.file_name ?? `photo-${ctx.msgId}.jpg`, format = recognize(content);
+      if (!format) { await say(chat, h(t('{name}: unsupported format. Use JPEG, PNG, WebP or PDF.', { name })), { replyTo: ctx.msgId }); return; }
+      const path = `inbox/${chat}-${ctx.msgId}.${format}`;
+      await store.write(path, content);
       b.transaction(() => {
-        ouvrirLot(chat, 'auto');
-        b.faire('INSERT OR REPLACE INTO telegram_page (chat_id, message_id, nom, chemin, compressee) VALUES (?, ?, ?, ?, ?)', chat, ctx.msgId, nom, chemin, Number(!!photo));
+        openBatch(chat, 'auto');
+        b.run('INSERT OR REPLACE INTO telegram_page (chat_id, message_id, name, path, compressed) VALUES (?, ?, ?, ?, ?)', chat, ctx.msgId, name, path, Number(!!photo));
       });
     } catch (e) {
-      journal.warn({ raison: String(e) }, 'fichier telegram non reçu');
-      await dire(chat, t('Je n’ai pas pu récupérer ce fichier. Renvoyez-le.'), { repondreA: ctx.msgId });
-    } finally { programmer(chat); }
+      logger.warn({ reason: String(e) }, 'Telegram file not received');
+      await say(chat, t('I could not fetch this file. Send it again.'), { replyTo: ctx.msgId });
+    } finally { schedule(chat); }
   });
 
-  // --- Commandes et texte
-  bot.command(['start', 'aide', 'help'], (ctx) => dire(ctx.chat.id, h(aide())));
-  bot.command(['langue', 'language'], (ctx) => dire(ctx.chat.id, h(t('Dans quelle langue dois-je vous répondre ?')), { clavier: Array.from({ length: Math.ceil(MENU_LANGUES.length / 3) }, (_, i) => MENU_LANGUES.slice(i * 3, i * 3 + 3).map((l) => bouton(l.nom, `lan:${l.code}`))) }));
-  bot.command(['ajouter', 'add'], async (ctx) => { stopper(ctx.chat.id); ouvrirLot(ctx.chat.id, 'dossier'); await compter(ctx.chat.id); });
-  bot.command(['chercher', 'search'], async (ctx) => { const q = ctx.match.trim(); if (q) enFond(() => rechercher(ctx.chat.id, q), ctx.chat.id); else await dire(ctx.chat.id, t('Écrivez simplement ce que vous cherchez, par exemple « garantie du lave-linge ».')); });
-  bot.command(['derniers', 'recent'], (ctx) => derniers(ctx.chat.id));
-  bot.command(['verifier', 'review'], (ctx) => verifier(ctx.chat.id));
+  // --- Commands and text
+  bot.command(['start', ...everyName('help')], (ctx) => say(ctx.chat.id, h(help())));
+  bot.command(everyName('language'), (ctx) => say(ctx.chat.id, h(t('Which language should I answer in?')), { keyboard: Array.from({ length: Math.ceil(LANGUAGE_MENU.length / 3) }, (_, i) => LANGUAGE_MENU.slice(i * 3, i * 3 + 3).map((l) => button(l.name, `language:${l.code}`))) }));
+  bot.command(everyName('add'), async (ctx) => { stopTimer(ctx.chat.id); openBatch(ctx.chat.id, 'folder'); await showCounter(ctx.chat.id); });
+  bot.command(everyName('search'), async (ctx) => { const q = ctx.match.trim(); if (q) inBackground(() => runSearch(ctx.chat.id, q), ctx.chat.id); else await say(ctx.chat.id, t('Just write what you are looking for, for example “washing machine warranty”.')); });
+  bot.command(everyName('recent'), (ctx) => latest(ctx.chat.id));
+  bot.command(everyName('review'), (ctx) => review(ctx.chat.id));
   bot.on('message:text', async (ctx) => {
-    const chat = ctx.chat.id, texte = ctx.message.text, cite = ctx.message.reply_to_message;
-    if (texte.startsWith('/')) { await dire(chat, `${h(t('Je ne connais pas cette commande.'))}\n\n${h(aide())}`); return; }
-    const lien = cite && b.un<{ role: string; cible: string }>('SELECT role, cible FROM telegram_message WHERE chat_id = ? AND message_id = ?', chat, cite.message_id);
-    if (lien?.role === 'document') enFond(() => corrigerParEcrit(chat, Number(lien.cible), texte), chat);
-    else if (lien?.role === 'decoupe') enFond(async () => {
-      if (!/^\D*\d+(\D+\d+)*\D*$/.test(texte)) throw new Refus(400, 'Écrivez la première page de chaque document, par exemple « 1, 4 ».');
-      await recouper(chat, lien.cible, texte.match(/\d+/g)!.map(Number).filter((n) => n > 0));
+    const chat = ctx.chat.id, text = ctx.message.text, quoted = ctx.message.reply_to_message;
+    if (text.startsWith('/')) { await say(chat, `${h(t('I do not know this command.'))}\n\n${h(help())}`); return; }
+    const about = quoted && b.one<{ role: string; target: string }>('SELECT role, target FROM telegram_message WHERE chat_id = ? AND message_id = ?', chat, quoted.message_id);
+    if (about?.role === 'document') inBackground(() => correctInWriting(chat, Number(about.target), text), chat);
+    else if (about?.role === 'split') inBackground(async () => {
+      if (!/^\D*\d+(\D+\d+)*\D*$/.test(text)) throw new Refusal(400, 'Write the first page of each document, for example “1, 4”.');
+      await resplit(chat, about.target, text.match(/\d+/g)!.map(Number).filter((n) => n > 0));
     }, chat);
-    else enFond(() => rechercher(chat, texte), chat);
+    else inBackground(() => runSearch(chat, text), chat);
   });
-  bot.on('message', (ctx) => dire(ctx.chat.id, t('Je sais lire les photos, les PDF et le texte. Envoyez-moi un document, ou écrivez ce que vous cherchez.')));
+  bot.on('message', (ctx) => say(ctx.chat.id, t('I can read photos, PDFs and text. Send me a document, or write what you are looking for.')));
 
-  // --- Boutons
-  /** Remplace le contenu du message touché, qu'il s'agisse d'un texte ou d'un PDF légendé. */
-  const remplacer = async (ctx: Context, texte: string, clavier: Clavier) => {
-    const o = { parse_mode: 'HTML' as const, reply_markup: { inline_keyboard: clavier } };
-    try { if (ctx.callbackQuery?.message && 'document' in ctx.callbackQuery.message) await ctx.editMessageCaption({ caption: texte, ...o }); else await ctx.editMessageText(texte, o); }
+  // --- Buttons
+  /** Replaces the content of the tapped message, whether it is a text or a PDF with a caption. */
+  const replace = async (ctx: Context, text: string, keyboard: Keyboard) => {
+    const o = { parse_mode: 'HTML' as const, reply_markup: { inline_keyboard: keyboard } };
+    try { if (ctx.callbackQuery?.message && 'document' in ctx.callbackQuery.message) await ctx.editMessageCaption({ caption: text, ...o }); else await ctx.editMessageText(text, o); }
     catch (e) { if (!(e instanceof GrammyError && e.description.includes('not modified'))) throw e; }
   };
-  const menuSeul = (ctx: Context, clavier: Clavier) => ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: clavier } });
+  const keyboardOnly = (ctx: Context, keyboard: Keyboard) => ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: keyboard } });
 
   bot.on('callback_query:data', async (ctx) => {
     const chat = ctx.chat!.id, message = ctx.callbackQuery.message?.message_id, [action = '', x = '', y = '', ...z] = ctx.callbackQuery.data.split(':'), id = Number(x);
-    const estPdf = !!ctx.callbackQuery.message && 'document' in ctx.callbackQuery.message;
-    let avis: string | undefined;
-    /** Après une réponse : la question suivante du même document, sinon sa carte. */
-    const rafraichir = async (n = id, note = '') => {
-      const f = fiche(n), suivant = ops.document(n).etat === 'classe' && resteAVerifier(n);
-      if (message) retenir(chat, message, 'document', n);
-      await remplacer(ctx, f.texte + note, [...(ops.document(n).etat === 'classe' && estPdf ? clavierDocument(ops.document(n), { pdf: false }) : f.clavier), ...(suivant ? [[bouton(t('Question suivante'), `sui:${n}`)]] : [])]);
+    const isPdf = !!ctx.callbackQuery.message && 'document' in ctx.callbackQuery.message;
+    let toast: string | undefined;
+    /** After an answer: the next question about the same document, otherwise its card. */
+    const refresh = async (n = id, note = '') => {
+      const f = details(n), next = ops.document(n).status === 'filed' && nextToReview(n);
+      if (message) remember(chat, message, 'document', n);
+      await replace(ctx, f.text + note, [...(ops.document(n).status === 'filed' && isPdf ? documentKeyboard(ops.document(n), { pdf: false }) : f.keyboard), ...(next ? [[button(t('Next question'), `next:${n}`)]] : [])]);
     };
     const actions: Record<string, () => unknown> = {
-      ouv: () => { ops.document(id); enFond(() => envoyerPdf(chat, id), chat); },
-      cor: () => menuSeul(ctx, clavierCorriger(id, ops.etatEnvoi(ops.document(id).envoi).pages > 1)),
-      ret: () => menuSeul(ctx, estPdf ? clavierDocument(ops.document(id), { pdf: false }) : fiche(id).clavier),
-      dom: async () => {
-        if (!y) return menuSeul(ctx, [...parLignes(domaines().filter((d) => d.nom !== ops.document(id).domaine).map((d) => bouton(d.nom, `dom:${id}:${d.id}`)), 2), [bouton(t('Annuler'), `ret:${id}`)]]);
-        const d = domaines().find((k) => k.id === Number(y));
-        if (!d) throw new Refus(404, 'Ce domaine n’existe plus.');
-        ops.corriger(id, { domaine: d.nom });
-        avis = t('Rangé dans {domaine}', { domaine: d.nom });
-        await rafraichir();
+      open: () => { ops.document(id); inBackground(() => sendPdf(chat, id), chat); },
+      correct: () => keyboardOnly(ctx, correctKeyboard(id, ops.uploadStatus(ops.document(id).upload).pages > 1)),
+      back: () => keyboardOnly(ctx, isPdf ? documentKeyboard(ops.document(id), { pdf: false }) : details(id).keyboard),
+      category: async () => {
+        if (!y) return keyboardOnly(ctx, [...inRows(categories().filter((d) => d.name !== ops.document(id).category).map((d) => button(d.name, `category:${id}:${d.id}`)), 2), [button(t('Cancel'), `back:${id}`)]]);
+        const d = categories().find((k) => k.id === Number(y));
+        if (!d) throw new Refusal(404, 'This category no longer exists.');
+        ops.correct(id, { category: d.name });
+        toast = t('Filed in {category}', { category: d.name });
+        await refresh();
       },
-      esp: async () => {
+      space: async () => {
         const d = ops.document(id);
-        if (!y) return menuSeul(ctx, [...parLignes(boutonsEspaces(espaces(b).filter((e) => e.id !== d.espace_id), [], `esp:${id}`), 2), [bouton(t('Annuler'), `ret:${id}`)]]);
-        ops.corriger(id, { espace: Number(y) });
+        if (!y) return keyboardOnly(ctx, [...inRows(spaceButtons(spaces(b).filter((e) => e.id !== d.space_id), [], `space:${id}`), 2), [button(t('Cancel'), `back:${id}`)]]);
+        ops.correct(id, { space: Number(y) });
         const n = ops.document(id);
-        avis = range(n.domaine ?? '', n.espace);
-        await rafraichir();
+        toast = filedIn(n.category ?? '', n.space);
+        await refresh();
       },
-      che: async () => {
-        const note = rechercheDe(chat, message ?? 0);
-        if (!note) { avis = t('Refaites cette recherche, je l’ai oubliée.'); return; }
-        const { q, choisis } = note, tous = espaces(b).map((e) => e.id);
-        const voulus = id && tous.includes(id) ? basculerEspace(espacesValides(choisis, tous), id, tous) : [];
-        // Noté avant de chercher : deux boutons touchés vite s'ajoutent.
-        noterRecherche(chat, message!, q, voulus);
-        enFond(async () => {
-          const r = await resultat(q, voulus);
-          if (rechercheDe(chat, message!)?.choisis.join() === voulus.join()) await remplacer(ctx, r.texte, r.clavier);
+      search: async () => {
+        const saved = searchOf(chat, message ?? 0);
+        if (!saved) { toast = t('Please search again, I no longer remember this one.'); return; }
+        const { q, chosen } = saved, all = spaces(b).map((e) => e.id);
+        const wanted = id && all.includes(id) ? toggleSpace(validSpaces(chosen, all), id, all) : [];
+        // Recorded before searching: two buttons tapped quickly add up.
+        saveSearch(chat, message!, q, wanted);
+        inBackground(async () => {
+          const r = await result(q, wanted);
+          if (searchOf(chat, message!)?.chosen.join() === wanted.join()) await replace(ctx, r.text, r.keyboard);
         }, chat);
       },
-      ecr: async () => {
+      write: async () => {
         const d = ops.document(id);
-        const m = await bot.api.sendMessage(chat, `${gras(couper(d.titre, 120))}\n${h(t('Que faut-il corriger ? Par exemple « la date est le 12 mars 2026 », « l’émetteur est Garage Perrin » ou « range-le dans Logement ».'))}`, { parse_mode: 'HTML', reply_markup: { force_reply: true, input_field_placeholder: t('Votre correction') } });
-        retenir(chat, m.message_id, 'document', id);
+        const m = await bot.api.sendMessage(chat, `${bold(cut(d.title, 120))}\n${h(t('What should I correct? For example “the date is 12 March 2026”, “the sender is Perrin Garage” or “move it to Housing”.'))}`, { parse_mode: 'HTML', reply_markup: { force_reply: true, input_field_placeholder: t('Your correction') } });
+        remember(chat, m.message_id, 'document', id);
       },
-      sep: async () => {
-        const envoi = ops.document(id).envoi, { pages, documents } = ops.etatEnvoi(envoi);
-        const m = await dire(chat, `${gras(t('Cet envoi compte {pages}, en {documents}.', { pages: enPages(pages), documents: enDocuments(documents.length) }))}\n${h(t('Répondez à ce message avec la première page de chaque document, par exemple « 1, 4 ». Vos corrections sur ces documents seront à refaire.'))}`,
-          { clavier: [...(documents.length > 1 ? [[bouton(t('Un seul document'), `cut:${envoi}:un`)]] : []), ...(documents.length < pages ? [[bouton(t('Un document par page'), `cut:${envoi}:page`)]] : [])] });
-        retenir(chat, m, 'decoupe', envoi);
+      split: async () => {
+        const upload = ops.document(id).upload, { pages, documents } = ops.uploadStatus(upload);
+        const m = await say(chat, `${bold(t('This upload has {pages}, in {documents}.', { pages: pageCount(pages), documents: documentCount(documents.length) }))}\n${h(t('Reply to this message with the first page of each document, for example “1, 4”. You will have to redo your corrections on these documents.'))}`,
+          { keyboard: [...(documents.length > 1 ? [[button(t('A single document'), `cut:${upload}:one`)]] : []), ...(documents.length < pages ? [[button(t('One document per page'), `cut:${upload}:page`)]] : [])] });
+        remember(chat, m, 'split', upload);
       },
-      cut: async () => { const n = ops.etatEnvoi(x).pages; await recouper(chat, x, y === 'un' ? [] : Array.from({ length: n }, (_, i) => i + 1)); if (message) await effacer(chat, [message]); },
-      sup: async () => {
-        if (y !== 'oui') return menuSeul(ctx, [[bouton(t('Supprimer pour de bon'), `sup:${id}:oui`)], [bouton(t('Annuler'), `ret:${id}`)]]);
-        const { titre } = ops.document(id);
-        await ops.supprimer(id);
-        await remplacer(ctx, h(t('Supprimé : {titre}', { titre: couper(titre, 120) })), []);
+      cut: async () => { const n = ops.uploadStatus(x).pages; await resplit(chat, x, y === 'one' ? [] : Array.from({ length: n }, (_, i) => i + 1)); if (message) await erase(chat, [message]); },
+      delete: async () => {
+        if (y !== 'yes') return keyboardOnly(ctx, [[button(t('Delete for good'), `delete:${id}:yes`)], [button(t('Cancel'), `back:${id}`)]]);
+        const { title } = ops.document(id);
+        await ops.remove(id);
+        await replace(ctx, h(t('Deleted: {title}', { title: cut(title, 120) })), []);
       },
-      und: async () => { const n = ops.annuler(id); avis = t('Correction annulée'); await rafraichir(n); },
-      dat: () => { ops.corriger(id, { date: y || null }); return rafraichir(); },
-      emi: () => { ops.corriger(id, { emetteur: '' }); return rafraichir(); },
-      cha: () => { const c = ops.document(id).champs.find((k) => k.id === Number(y)); if (!c) throw new Refus(404, 'Ce champ n’existe plus.'); ops.corriger(id, { champs: [{ id: c.id, valeur: z[0] ?? c.valeur }] }); return rafraichir(); },
-      ver: () => { ops.corriger(id, { verifie: true }); return rafraichir(); },
-      rec: async () => { const { envoi } = ops.document(id); ops.reclasser(id); await suivre(chat, envoi, t('Je réessaie…')); if (message) await effacer(chat, [message]); },
-      sui: () => verifier(chat, id),
-      env: async () => {
-        if (y === 're') { ops.relancerEnvoi(x); await suivre(chat, x, t('Je réessaie…')); if (message) await effacer(chat, [message]); }
-        else { await ops.supprimerEnvoi(x); await remplacer(ctx, t('Envoi supprimé.'), []); }
+      undo: async () => { const n = ops.undo(id); toast = t('Correction undone'); await refresh(n); },
+      date: () => { ops.correct(id, { date: y || null }); return refresh(); },
+      sender: () => { ops.correct(id, { sender: '' }); return refresh(); },
+      field: () => { const c = ops.document(id).fields.find((k) => k.id === Number(y)); if (!c) throw new Refusal(404, 'This field no longer exists.'); ops.correct(id, { fields: [{ id: c.id, value: z[0] ?? c.value }] }); return refresh(); },
+      confirm: () => { ops.correct(id, { verified: true }); return refresh(); },
+      reclassify: async () => { const { upload } = ops.document(id); ops.reclassify(id); await follow(chat, upload, t('Trying again…')); if (message) await erase(chat, [message]); },
+      next: () => review(chat, id),
+      upload: async () => {
+        if (y === 'retry') { ops.retryUpload(x); await follow(chat, x, t('Trying again…')); if (message) await erase(chat, [message]); }
+        else { await ops.deleteUpload(x); await replace(ctx, t('Upload deleted.'), []); }
       },
-      lan: async () => {
-        if (!estLangue(x)) return;
-        b.faire('UPDATE telegram_compte SET langue = ? WHERE chat_id = ?', x, chat);
+      language: async () => {
+        if (!isLanguage(x)) return;
+        b.run('UPDATE telegram_account SET language = ? WHERE chat_id = ?', x, chat);
         await menu(chat);
-        await pour(chat, () => remplacer(ctx, h(aide()), []));
+        await inChat(chat, () => replace(ctx, h(help()), []));
       },
-      lot: async () => {
-        const lot = lotDe(chat);
-        if (!lot) { avis = t('Ce dossier est déjà parti.'); return; }
-        if (x === 'fin') enFond(() => lancer(chat), chat);
-        else if (x === 'plus') { stopper(chat); ouvrirLot(chat, 'dossier'); await compter(chat); }
-        else if (x === 'esp') {
-          if (!espaces(b).some((e) => e.id === Number(y))) throw new Refus(404, 'Cet espace n’existe plus.');
-          b.faire('UPDATE telegram_compte SET espace_id = ? WHERE chat_id = ?', Number(y), chat);
-          const { texte, clavier } = compteur(chat, lot);
-          await remplacer(ctx, texte, clavier);
+      batch: async () => {
+        const batch = batchOf(chat);
+        if (!batch) { toast = t('This batch has already been sent.'); return; }
+        if (x === 'end') inBackground(() => sendBatch(chat), chat);
+        else if (x === 'more') { stopTimer(chat); openBatch(chat, 'folder'); await showCounter(chat); }
+        else if (x === 'space') {
+          if (!spaces(b).some((e) => e.id === Number(y))) throw new Refusal(404, 'This space no longer exists.');
+          b.run('UPDATE telegram_account SET space_id = ? WHERE chat_id = ?', Number(y), chat);
+          const { text, keyboard } = counter(chat, batch);
+          await replace(ctx, text, keyboard);
         }
-        else if (x === 'moins') { const p = pagesDuLot(chat).at(-1); if (p) { b.faire('DELETE FROM telegram_page WHERE chat_id = ? AND message_id = ?', chat, p.message_id); await stockage.supprimer(p.chemin); } await compter(chat); }
-        else { stopper(chat); await fermerLot(chat); await remplacer(ctx, t('Dossier annulé, rien n’a été gardé.'), []); }
+        else if (x === 'remove') { const p = batchPages(chat).at(-1); if (p) { b.run('DELETE FROM telegram_page WHERE chat_id = ? AND message_id = ?', chat, p.message_id); await store.remove(p.path); } await showCounter(chat); }
+        else { stopTimer(chat); await closeBatch(chat); await replace(ctx, t('Batch cancelled, nothing was kept.'), []); }
       },
     };
-    try { await actions[action]?.(); } catch (e) {
-      avis = couper(excuse(e), 190);
-      if (!(e instanceof Refus)) journal.warn({ raison: String(e), action }, 'bouton telegram');
+    // Messages sent before an update can have buttons that no longer exist.
+    const run = actions[action] ?? (() => { toast = t('This button comes from an older version. Search for the document again.'); });
+    try { await run(); } catch (e) {
+      toast = cut(apology(e), 190);
+      if (!(e instanceof Refusal)) logger.warn({ reason: String(e), action }, 'Telegram button');
     }
-    await ctx.answerCallbackQuery(avis ? { text: avis } : {}).catch(() => {});
+    await ctx.answerCallbackQuery(toast ? { text: toast } : {}).catch(() => {});
   });
 
-  bot.catch(({ error }) => { if (!arrete) journal.warn({ raison: String(error) }, 'erreur telegram'); });
+  bot.catch(({ error }) => { if (!stopped) logger.warn({ reason: String(error) }, 'Telegram error'); });
 
-  /** Se connecte et reste à l'écoute. Une panne de réseau ou un ancien serveur encore allumé ne l'arrêtent pas. */
-  const ecouter = async (pret: () => void) => {
-    while (!arrete) {
+  /** Connects and keeps listening. A network outage or an old server still running does not stop it. */
+  const listen = async (ready: () => void) => {
+    while (!stopped) {
       try {
-        await bot.init(fin.signal as Parameters<typeof bot.init>[0]);
-        if (arrete) return;
-        etat = 'connecte';
-        journal.info({ bot: bot.botInfo.username }, 'connecté à Telegram');
-        pret();
-        for (const { chat_id } of b.tous<{ chat_id: number }>('SELECT chat_id FROM telegram_compte')) await menu(chat_id);
-        for (const l of b.tous<Lot>('SELECT * FROM telegram_lot WHERE statut IS NULL')) programmer(l.chat_id);
-        annoncer();
+        await bot.init(end.signal as Parameters<typeof bot.init>[0]);
+        if (stopped) return;
+        status = 'connected';
+        logger.info({ bot: bot.botInfo.username }, 'connected to Telegram');
+        ready();
+        for (const { chat_id } of b.all<{ chat_id: number }>('SELECT chat_id FROM telegram_account')) await menu(chat_id);
+        for (const l of b.all<Batch>('SELECT * FROM telegram_batch WHERE status_message IS NULL')) schedule(l.chat_id);
+        announce();
         await bot.start({ allowed_updates: ['message', 'callback_query'] });
       } catch (e) {
-        if (arrete) return;
-        if (e instanceof GrammyError && [401, 404].includes(e.error_code)) { etat = 'refuse'; journal.warn({}, 'Telegram refuse le jeton : vérifiez-le. Le bot est arrêté, le reste fonctionne.'); return; }
-        journal.warn({ raison: String(e) }, 'Telegram ne répond pas, nouvel essai dans 10 s');
-        await attendre(10_000, undefined, { ref: false });
+        if (stopped) return;
+        if (e instanceof GrammyError && [401, 404].includes(e.error_code)) { status = 'refused'; logger.warn({}, 'Telegram refuses the token: check it. The bot is stopped, everything else works.'); return; }
+        logger.warn({ reason: String(e) }, 'Telegram is not answering, trying again in 10 s');
+        await wait(10_000, undefined, { ref: false });
       }
     }
   };
 
-  let boucle: Promise<void> | undefined;
+  let loop: Promise<void> | undefined;
   return {
-    /** `relier` reçoit un lien au premier démarrage, quand aucun compte n'est relié. */
-    demarrer(relier: (lien: string) => void) {
-      file.ecouter(annoncer);
-      let dit = false;
-      boucle = ecouter(() => { if (!dit && !b.un('SELECT 1 FROM telegram_compte')) relier(creerLien().lien); dit = true; });
+    /** `onLink` receives a link on first start, when no account is linked. */
+    start(onLink: (link: string) => void) {
+      queue.listen(announce);
+      let said = false;
+      loop = listen(() => { if (!said && !b.one('SELECT 1 FROM telegram_account')) onLink(createLink().link); said = true; });
     },
-    etat: () => ({ etat, bot: bot.isInited() ? bot.botInfo.username : null }),
-    lien() { if (!bot.isInited()) throw new Refus(503, 'Le bot n’est pas connecté à Telegram, voir le journal du serveur.'); return creerLien(); },
-    async delier(chat: number) { stopper(chat); await fermerLot(chat); b.faire('DELETE FROM telegram_compte WHERE chat_id = ?', chat); await bot.api.deleteMyCommands({ scope: { type: 'chat', chat_id: chat } }).catch(() => {}); },
-    async arreter() {
-      arrete = true;
-      fin.abort();
-      for (const chat of minuteries.keys()) stopper(chat);
-      clearTimeout(rappel);
-      const delai = attendre(5000, undefined, { ref: false });
-      if (bot.isRunning()) await Promise.race([bot.stop().catch(() => {}), delai]);
-      await Promise.race([Promise.allSettled([...enCours]), delai]);
-      await Promise.race([boucle, delai]);
+    status: () => ({ status, bot: bot.isInited() ? bot.botInfo.username : null }),
+    link() { if (!bot.isInited()) throw new Refusal(503, 'The bot is not connected to Telegram, see the server log.'); return createLink(); },
+    async unlink(chat: number) { stopTimer(chat); await closeBatch(chat); b.run('DELETE FROM telegram_account WHERE chat_id = ?', chat); await bot.api.deleteMyCommands({ scope: { type: 'chat', chat_id: chat } }).catch(() => {}); },
+    async stop() {
+      stopped = true;
+      end.abort();
+      for (const chat of timers.keys()) stopTimer(chat);
+      clearTimeout(reminder);
+      const delay = wait(5000, undefined, { ref: false });
+      if (bot.isRunning()) await Promise.race([bot.stop().catch(() => {}), delay]);
+      await Promise.race([Promise.allSettled([...running]), delay]);
+      await Promise.race([loop, delay]);
     },
   };
 };
-export type Telegram = ReturnType<typeof creerTelegram>;
+export type Telegram = ReturnType<typeof createTelegram>;

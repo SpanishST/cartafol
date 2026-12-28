@@ -1,23 +1,23 @@
 import type { z } from 'zod';
-import { ErreurTraduisible, type Message } from './shared/i18n.ts';
+import { TranslatableError, type Message } from './shared/i18n.ts';
 
-export type Usage = { cout: number; entree: number; sortie: number; ms: number };
-export const RIEN: Usage = { cout: 0, entree: 0, sortie: 0, ms: 0 };
-export const additionner = (a: Usage, b: Usage): Usage => ({ cout: a.cout + b.cout, entree: a.entree + b.entree, sortie: a.sortie + b.sortie, ms: a.ms + b.ms });
+export type Usage = { cost: number; input: number; output: number; ms: number };
+export const NO_USAGE: Usage = { cost: 0, input: 0, output: 0, ms: 0 };
+export const addUsage = (a: Usage, b: Usage): Usage => ({ cost: a.cost + b.cost, input: a.input + b.input, output: a.output + b.output, ms: a.ms + b.ms });
 
-/** Le service ne répond pas, refuse la clé, ou le plafond est atteint : réessayer plus tard, le document n'y est pour rien. */
-export class MoteurIndisponible extends ErreurTraduisible {}
-export class BudgetAtteint extends MoteurIndisponible {}
-/** Le modèle a répondu, mais pas dans le format demandé, même après une relance. */
-export class ReponseInvalide extends ErreurTraduisible {
+/** The service does not answer, refuses the key, or the limit is reached: try again later, the document is not to blame. */
+export class EngineUnavailable extends TranslatableError {}
+export class BudgetReached extends EngineUnavailable {}
+/** The model answered, but not in the requested format, even after a second try. */
+export class InvalidReply extends TranslatableError {
   usage: Usage;
   constructor(message: Message | string, usage: Usage) { super(message); this.usage = usage; }
 }
 
-export type Demande<T> = { nom: string; schema: z.ZodType<T>; consigne: string; texte: string; images?: Buffer[] };
+export type EngineRequest<T> = { name: string; schema: z.ZodType<T>; prompt: string; text: string; images?: Buffer[] };
 
-/** Contrat commun à tous les moteurs : API compatible OpenAI aujourd'hui, Claude Code et Codex plus tard. */
-export type Moteur = {
-  demander<T>(d: Demande<T>): Promise<{ valeur: T; usage: Usage }>;
-  vectoriser(textes: string[]): Promise<{ vecteurs: Float32Array[]; usage: Usage }>;
+/** The contract shared by all engines: an OpenAI-compatible API today, Claude Code and Codex later. */
+export type Engine = {
+  ask<T>(d: EngineRequest<T>): Promise<{ value: T; usage: Usage }>;
+  embed(texts: string[]): Promise<{ vectors: Float32Array[]; usage: Usage }>;
 };

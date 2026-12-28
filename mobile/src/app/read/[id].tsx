@@ -8,49 +8,49 @@ import { Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { t } from '../../logic/i18n.ts';
-import { lireContenu, type Segment } from '../../logic/content.ts';
+import { parseContent, type Segment } from '../../logic/content.ts';
 import { useDocument } from '../../document.ts';
-import { image, messageDe, telechargerPdf } from '../../native/api.ts';
-import { Bouton, BoutonIcone, C, Ecran, Info, P, Texte, Titre, useAvis, useRetour } from '../../ui.tsx';
+import { image, messageOf, downloadPdf } from '../../native/api.ts';
+import { Button, IconButton, C, Screen, Info, FONTS, Txt, Heading, useToast, useGoBack } from '../../ui.tsx';
 
-export default function Lecture() {
-  const p = useLocalSearchParams<{ id: string; page?: string; citation?: string }>(), { data: d, error } = useDocument(Number(p.id)), revenir = useRetour(), avis = useAvis();
-  const [page, setPage] = useState(Math.max(1, Number(p.page) || 1)), [vue, setVue] = useState<'page' | 'contenu'>(p.citation ? 'contenu' : 'page'), [occupe, setOccupe] = useState(false);
-  const n = d?.contenu.length ?? 1, c = d?.contenu[Math.min(page, n) - 1], i = Math.min(page, n);
-  const partager = async () => { if (!d) return; setOccupe(true); try { await Sharing.shareAsync(await telechargerPdf(d), { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: d.titre }); } catch (e) { avis({ texte: messageDe(e) }); } setOccupe(false); };
-  return <Ecran sombre retour={false} defile={false} pied={<View style={{ flexDirection: 'row', gap: 12 }}>{n > 1 && <><Bouton petit seul genre="contourBlanc" icone="arrow" titre={t('Page précédente')} inactif={i === 1} onPress={() => setPage(i - 1)} style={{ width: 64 }} /><Bouton petit seul genre="contourBlanc" icone="suivant" titre={t('Page suivante')} inactif={i === n} onPress={() => setPage(i + 1)} style={{ width: 64 }} /></>}<Bouton petit genre="blanc" titre={t('Partager')} occupe={occupe} inactif={!!d?.horsLigne} onPress={() => void partager()} style={{ flex: 1 }} /></View>}>
+export default function Reading() {
+  const p = useLocalSearchParams<{ id: string; page?: string; quote?: string }>(), { data: d, error } = useDocument(Number(p.id)), goBack = useGoBack(), toast = useToast();
+  const [page, setPage] = useState(Math.max(1, Number(p.page) || 1)), [view, setView] = useState<'page' | 'content'>(p.quote ? 'content' : 'page'), [busy, setBusy] = useState(false);
+  const n = d?.content.length ?? 1, c = d?.content[Math.min(page, n) - 1], i = Math.min(page, n);
+  const share = async () => { if (!d) return; setBusy(true); try { await Sharing.shareAsync(await downloadPdf(d), { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: d.title }); } catch (e) { toast({ text: messageOf(e) }); } setBusy(false); };
+  return <Screen dark back={false} scrolls={false} footer={<View style={{ flexDirection: 'row', gap: 12 }}>{n > 1 && <><Button small iconOnly variant="outlineWhite" icon="arrow" title={t('Previous page')} inactive={i === 1} onPress={() => setPage(i - 1)} style={{ width: 64 }} /><Button small iconOnly variant="outlineWhite" icon="next" title={t('Next page')} inactive={i === n} onPress={() => setPage(i + 1)} style={{ width: 64 }} /></>}<Button small variant="white" title={t('Share')} busy={busy} inactive={!!d?.offline} onPress={() => void share()} style={{ flex: 1 }} /></View>}>
     <StatusBar style="light" />
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24 }}><BoutonIcone nom="close" label={t('Fermer')} couleur="#FFFFFF" onPress={revenir} /><Texte couleur="#FFFFFF">{t('{page} sur {total}', { page: i, total: n })}</Texte></View>
-    <View style={{ flexDirection: 'row', gap: 4, marginTop: 6, marginHorizontal: 24, padding: 4, borderRadius: 14, backgroundColor: '#2A3330' }}>{(['page', 'contenu'] as const).map((v) => <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: vue === v }} onPress={() => setVue(v)} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: vue === v ? C.surface : 'transparent' }}><Texte gras couleur={vue === v ? C.encre : '#FFFFFF'}>{v === 'page' ? t('Page') : t('Contenu')}</Texte></Pressable>)}</View>
-    {error && <View style={{ padding: 24 }}><Info ton="erreur">{messageDe(error)}</Info></View>}
-    {c && (vue === 'page' ? <PageZoom key={c.id} id={c.id} n={i} /> : <Contenu key={c.id} texte={c.contenu} citation={i === Number(p.page) ? p.citation : undefined} />)}
-  </Ecran>;
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24 }}><IconButton name="close" label={t('Close')} color="#FFFFFF" onPress={goBack} /><Txt color="#FFFFFF">{t('{page} of {total}', { page: i, total: n })}</Txt></View>
+    <View style={{ flexDirection: 'row', gap: 4, marginTop: 6, marginHorizontal: 24, padding: 4, borderRadius: 14, backgroundColor: '#2A3330' }}>{(['page', 'content'] as const).map((v) => <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: view === v }} onPress={() => setView(v)} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: view === v ? C.surface : 'transparent' }}><Txt bold color={view === v ? C.ink : '#FFFFFF'}>{v === 'page' ? t('Page') : t('Text')}</Txt></Pressable>)}</View>
+    {error && <View style={{ padding: 24 }}><Info tone="error">{messageOf(error)}</Info></View>}
+    {c && (view === 'page' ? <PageZoom key={c.id} id={c.id} n={i} /> : <Content key={c.id} text={c.content} quote={i === Number(p.page) ? p.quote : undefined} />)}
+  </Screen>;
 }
 
-/** Deux doigts pour agrandir, un pour déplacer, deux touches pour basculer. */
+/** Two fingers to zoom, one to move, a double tap to switch. */
 const PageZoom = ({ id, n }: { id: number; n: number }) => {
-  const e = useSharedValue(1), e0 = useSharedValue(1), x = useSharedValue(0), y = useSharedValue(0), x0 = useSharedValue(0), y0 = useSharedValue(0), l = useSharedValue(0), h = useSharedValue(0), [rate, setRate] = useState(false), [essai, setEssai] = useState(0);
-  const borner = (v: number, cote: number, k: number) => { 'worklet'; const m = (cote * (k - 1)) / 2; return Math.min(m, Math.max(-m, v)); };
-  const pince = Gesture.Pinch().onStart(() => { e0.value = e.value; x0.value = x.value; y0.value = y.value; })
-    .onUpdate((g) => { const k = Math.min(6, Math.max(1, e0.value * g.scale)), r = k / e0.value, fx = g.focalX - l.value / 2, fy = g.focalY - h.value / 2; e.value = k; x.value = borner(fx - (fx - x0.value) * r, l.value, k); y.value = borner(fy - (fy - y0.value) * r, h.value, k); });
-  const glisse = Gesture.Pan().maxPointers(1).onStart(() => { x0.value = x.value; y0.value = y.value; }).onUpdate((g) => { x.value = borner(x0.value + g.translationX, l.value, e.value); y.value = borner(y0.value + g.translationY, h.value, e.value); });
-  const deux = Gesture.Tap().numberOfTaps(2).onEnd((g) => { const k = e.value > 1 ? 1 : 2.5; x.value = withTiming(k === 1 ? 0 : borner(-(g.x - l.value / 2) * (k - 1), l.value, k)); y.value = withTiming(k === 1 ? 0 : borner(-(g.y - h.value / 2) * (k - 1), h.value, k)); e.value = withTiming(k); });
+  const e = useSharedValue(1), e0 = useSharedValue(1), x = useSharedValue(0), y = useSharedValue(0), x0 = useSharedValue(0), y0 = useSharedValue(0), l = useSharedValue(0), h = useSharedValue(0), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
+  const clamp = (v: number, side: number, k: number) => { 'worklet'; const m = (side * (k - 1)) / 2; return Math.min(m, Math.max(-m, v)); };
+  const pinch = Gesture.Pinch().onStart(() => { e0.value = e.value; x0.value = x.value; y0.value = y.value; })
+    .onUpdate((g) => { const k = Math.min(6, Math.max(1, e0.value * g.scale)), r = k / e0.value, fx = g.focalX - l.value / 2, fy = g.focalY - h.value / 2; e.value = k; x.value = clamp(fx - (fx - x0.value) * r, l.value, k); y.value = clamp(fy - (fy - y0.value) * r, h.value, k); });
+  const drag = Gesture.Pan().maxPointers(1).onStart(() => { x0.value = x.value; y0.value = y.value; }).onUpdate((g) => { x.value = clamp(x0.value + g.translationX, l.value, e.value); y.value = clamp(y0.value + g.translationY, h.value, e.value); });
+  const double = Gesture.Tap().numberOfTaps(2).onEnd((g) => { const k = e.value > 1 ? 1 : 2.5; x.value = withTiming(k === 1 ? 0 : clamp(-(g.x - l.value / 2) * (k - 1), l.value, k)); y.value = withTiming(k === 1 ? 0 : clamp(-(g.y - h.value / 2) * (k - 1), h.value, k)); e.value = withTiming(k); });
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }, { scale: e.value }] }));
-  if (rate) return <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 14 }}><Texte couleur="#FFFFFF" style={{ textAlign: 'center' }}>{t('L’image de cette page n’est pas sur ce téléphone, et le serveur ne répond pas.')}</Texte><Bouton petit genre="contourBlanc" titre={t('Réessayer')} onPress={() => { setRate(false); setEssai(essai + 1); }} /></View>;
-  return <GestureDetector gesture={Gesture.Simultaneous(pince, Gesture.Exclusive(deux, glisse))}><View style={{ flex: 1, marginTop: 14, overflow: 'hidden' }} onLayout={(v: LayoutChangeEvent) => { l.value = v.nativeEvent.layout.width; h.value = v.nativeEvent.layout.height; }}>
-    <Animated.View style={[{ flex: 1 }, style]}><Image key={essai} source={image(id)} style={{ flex: 1 }} contentFit="contain" cachePolicy="disk" allowDownscaling={false} accessibilityLabel={t('Page {page} du document', { page: n })} onError={() => setRate(true)} /></Animated.View></View></GestureDetector>;
+  if (failed) return <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 14 }}><Txt color="#FFFFFF" style={{ textAlign: 'center' }}>{t('The image of this page is not on this phone, and the server is not answering.')}</Txt><Button small variant="outlineWhite" title={t('Try again')} onPress={() => { setFailed(false); setAttempt(attempt + 1); }} /></View>;
+  return <GestureDetector gesture={Gesture.Simultaneous(pinch, Gesture.Exclusive(double, drag))}><View style={{ flex: 1, marginTop: 14, overflow: 'hidden' }} onLayout={(v: LayoutChangeEvent) => { l.value = v.nativeEvent.layout.width; h.value = v.nativeEvent.layout.height; }}>
+    <Animated.View style={[{ flex: 1 }, style]}><Image key={attempt} source={image(id)} style={{ flex: 1 }} contentFit="contain" cachePolicy="disk" allowDownscaling={false} accessibilityLabel={t('Page {page} of the document', { page: n })} onError={() => setFailed(true)} /></Animated.View></View></GestureDetector>;
 };
 
-const Ligne = ({ l, taille = 16, gras }: { l: Segment[]; taille?: number; gras?: boolean }) => <Text selectable style={{ fontFamily: gras ? P.gras : P.normal, fontSize: taille, lineHeight: Math.round(taille * 1.45), color: C.encre }}>{l.map((s, i) => <Text key={i} style={[s.gras && { fontFamily: P.gras }, s.italique && { fontStyle: 'italic' }, s.barre && { textDecorationLine: 'line-through' }, s.marque && { backgroundColor: C.marque }]}>{s.t}</Text>)}</Text>;
-const Contenu = ({ texte, citation }: { texte: string; citation: string | undefined }) => {
-  const { blocs, vise } = useMemo(() => lireContenu(texte, citation), [texte, citation]), ref = useRef<ComponentRef<typeof ScrollView>>(null), fait = useRef(false);
+const Line = ({ l, size = 16, bold }: { l: Segment[]; size?: number; bold?: boolean }) => <Text selectable style={{ fontFamily: bold ? FONTS.bold : FONTS.normal, fontSize: size, lineHeight: Math.round(size * 1.45), color: C.ink }}>{l.map((s, i) => <Text key={i} style={[s.bold && { fontFamily: FONTS.bold }, s.italic && { fontStyle: 'italic' }, s.struck && { textDecorationLine: 'line-through' }, s.highlighted && { backgroundColor: C.highlighted }]}>{s.t}</Text>)}</Text>;
+const Content = ({ text, quote }: { text: string; quote: string | undefined }) => {
+  const { blocks, target } = useMemo(() => parseContent(text, quote), [text, quote]), ref = useRef<ComponentRef<typeof ScrollView>>(null), done = useRef(false);
   return <ScrollView ref={ref} style={{ flex: 1, marginTop: 14, marginHorizontal: 24, borderRadius: 14, backgroundColor: C.surface }} contentContainerStyle={{ padding: 22, gap: 12 }}>
-    {citation && vise < 0 && <Info>{t('Passage à retrouver : « {citation} »', { citation })}</Info>}
-    {!blocs.length && <Texte discret>{t('Page vide')}</Texte>}
-    {blocs.map((b, i) => <View key={i} onLayout={i === vise ? (v) => { if (!fait.current) { fait.current = true; ref.current?.scrollTo({ y: Math.max(0, v.nativeEvent.layout.y - 120), animated: false }); } } : undefined}>
-      {b.sorte === 'titre' ? <Titre taille={b.niveau === 1 ? 21 : 18}>{b.segments.map((s, j) => <Text key={j} style={s.marque && { backgroundColor: C.marque }}>{s.t}</Text>)}</Titre>
-        : b.sorte === 'trait' ? <View style={{ height: 1, backgroundColor: C.trait }} />
-          : b.sorte === 'texte' ? <View style={{ flexDirection: 'row', gap: 8, paddingLeft: b.retrait * 10 }}>{b.puce && <Texte>{b.puce}</Texte>}<View style={{ flex: 1 }}><Ligne l={b.segments} /></View></View>
-            : <ScrollView horizontal={(b.lignes[0]?.length ?? 0) > 3} contentContainerStyle={{ flexGrow: 1 }}><View style={{ flex: 1 }}>{b.lignes.map((l, j) => <View key={j} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: C.trait }}>{l.map((s, k) => <View key={k} style={[{ paddingVertical: 7, paddingRight: 10 }, l.length > 3 ? { width: 120 } : { flex: 1 }]}><Ligne l={s} taille={15} gras={j === 0} /></View>)}</View>)}</View></ScrollView>}
+    {quote && target < 0 && <Info>{t('Passage to find: “{quote}”', { quote })}</Info>}
+    {!blocks.length && <Txt muted>{t('Empty page')}</Txt>}
+    {blocks.map((b, i) => <View key={i} onLayout={i === target ? (v) => { if (!done.current) { done.current = true; ref.current?.scrollTo({ y: Math.max(0, v.nativeEvent.layout.y - 120), animated: false }); } } : undefined}>
+      {b.kind === 'title' ? <Heading size={b.level === 1 ? 21 : 18}>{b.segments.map((s, j) => <Text key={j} style={s.highlighted && { backgroundColor: C.highlighted }}>{s.t}</Text>)}</Heading>
+        : b.kind === 'rule' ? <View style={{ height: 1, backgroundColor: C.line }} />
+          : b.kind === 'text' ? <View style={{ flexDirection: 'row', gap: 8, paddingLeft: b.indent * 10 }}>{b.bullet && <Txt>{b.bullet}</Txt>}<View style={{ flex: 1 }}><Line l={b.segments} /></View></View>
+            : <ScrollView horizontal={(b.rows[0]?.length ?? 0) > 3} contentContainerStyle={{ flexGrow: 1 }}><View style={{ flex: 1 }}>{b.rows.map((l, j) => <View key={j} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: C.line }}>{l.map((s, k) => <View key={k} style={[{ paddingVertical: 7, paddingRight: 10 }, l.length > 3 ? { width: 120 } : { flex: 1 }]}><Line l={s} size={15} bold={j === 0} /></View>)}</View>)}</View></ScrollView>}
     </View>)}</ScrollView>;
 };

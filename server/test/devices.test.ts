@@ -2,98 +2,98 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { rangerReception } from '../src/api-devices.ts';
-import { creerStockage } from '../src/storage.ts';
-import { demarrer, DIM, dossierTemporaire, fauxMoteur, photos } from './helpers.ts';
+import { tidyInbox } from '../src/api-devices.ts';
+import { createFileStore } from '../src/storage.ts';
+import { start, DIM, tempDir, fakeEngine, photos } from './helpers.ts';
 
-const menage: (() => unknown)[] = [];
-after(async () => { for (const f of menage) await f(); });
-const nouveau = async () => {
-  const dossier = dossierTemporaire(), s = await demarrer(dossier, fauxMoteur(), DIM);
-  menage.push(async () => { await s.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  const tel = (jeton: string) => async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object | Buffer) => {
-    const r = await s.app.inject({ method, url, headers: { ...(jeton ? { authorization: `Bearer ${jeton}` } : {}), ...(Buffer.isBuffer(payload) ? { 'content-type': 'application/octet-stream' } : {}) }, ...(payload ? { payload } : {}) });
-    return { code: r.statusCode, corps: r.headers['content-type']?.toString().includes('json') ? r.json() : r.body };
+const cleanup: (() => unknown)[] = [];
+after(async () => { for (const f of cleanup) await f(); });
+const setup = async () => {
+  const dir = tempDir(), s = await start(dir, fakeEngine(), DIM);
+  cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const phone = (token: string) => async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object | Buffer) => {
+    const r = await s.app.inject({ method, url, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(Buffer.isBuffer(payload) ? { 'content-type': 'application/octet-stream' } : {}) }, ...(payload ? { payload } : {}) });
+    return { code: r.statusCode, body: r.headers['content-type']?.toString().includes('json') ? r.json() : r.body };
   };
-  const relier = async () => {
-    const { lien } = (await s.api('POST', '/api/appareils/lien', { adresse: 'http://192.168.1.5:8080/telephones' })).corps, u = new URL(lien);
-    assert.equal(u.searchParams.get('serveur'), 'http://192.168.1.5:8080');
-    return { code: u.searchParams.get('code')!, ...(await tel('')('POST', '/api/appareils', { code: u.searchParams.get('code'), nom: 'Pixel' })) .corps };
+  const link = async () => {
+    const { link } = (await s.api('POST', '/api/devices/link', { address: 'http://192.168.1.5:8080/phones' })).body, u = new URL(link);
+    assert.equal(u.searchParams.get('server'), 'http://192.168.1.5:8080');
+    return { code: u.searchParams.get('code')!, ...(await phone('')('POST', '/api/devices', { code: u.searchParams.get('code'), name: 'Pixel' })) .body };
   };
-  return { ...s, dossier, tel, relier };
+  return { ...s, dir, phone, link };
 };
 
-test('liaison par code : une seule fois, jeton révocable, réglages interdits', async () => {
-  const s = await nouveau(), anonyme = s.tel('');
-  assert.equal((await anonyme('GET', '/api/appareils')).code, 401);
-  assert.equal((await anonyme('POST', '/api/appareils/lien', { adresse: 'http://a' })).code, 401);
-  assert.equal((await anonyme('POST', '/api/appareils', { code: 'inventé' })).code, 401);
-  const r = await s.relier(), t = s.tel(r.jeton);
-  assert.equal((await anonyme('POST', '/api/appareils', { code: r.code })).code, 401, 'un code ne sert qu’une fois');
+test('linking by code: only once, revocable token, settings forbidden', async () => {
+  const s = await setup(), anonymous = s.phone('');
+  assert.equal((await anonymous('GET', '/api/devices')).code, 401);
+  assert.equal((await anonymous('POST', '/api/devices/link', { address: 'http://a' })).code, 401);
+  assert.equal((await anonymous('POST', '/api/devices', { code: 'made up' })).code, 401);
+  const r = await s.link(), t = s.phone(r.token);
+  assert.equal((await anonymous('POST', '/api/devices', { code: r.code })).code, 401, 'a code only works once');
   assert.equal((await t('GET', '/api/documents')).code, 200);
-  for (const [m, u] of [['GET', '/api/reglages'], ['PATCH', '/api/reglages'], ['POST', '/api/reglages/tester'], ['GET', '/api/telegram'], ['PUT', '/api/telegram/jeton'], ['GET', '/api/appareils'], ['GET', '/api/%61ppareils'], ['DELETE', '/api/appareils/1'], ['POST', '/api/appareils/lien'], ['DELETE', '/api/compte'], ['PATCH', '/api/compte'], ['POST', '/api/session']] as const) assert.equal((await t(m, u, m === 'GET' || m === 'DELETE' ? undefined : {})).code, 403, `${m} ${u}`);
-  assert.doesNotMatch(JSON.stringify(s.base.tous('SELECT * FROM appareil')), new RegExp(r.jeton));
-  assert.equal((await s.api('GET', '/api/appareils')).corps.appareils[0].nom, 'Pixel');
-  assert.equal((await s.api('DELETE', `/api/appareils/${r.id}`)).code, 204);
+  for (const [m, u] of [['GET', '/api/settings'], ['PATCH', '/api/settings'], ['POST', '/api/settings/test'], ['GET', '/api/telegram'], ['PUT', '/api/telegram/token'], ['GET', '/api/devices'], ['GET', '/api/%64evices'], ['DELETE', '/api/devices/1'], ['POST', '/api/devices/link'], ['DELETE', '/api/account'], ['PATCH', '/api/account'], ['POST', '/api/session']] as const) assert.equal((await t(m, u, m === 'GET' || m === 'DELETE' ? undefined : {})).code, 403, `${m} ${u}`);
+  assert.doesNotMatch(JSON.stringify(s.db.all('SELECT * FROM device')), new RegExp(r.token));
+  assert.equal((await s.api('GET', '/api/devices')).body.devices[0].name, 'Pixel');
+  assert.equal((await s.api('DELETE', `/api/devices/${r.id}`)).code, 204);
   assert.equal((await t('GET', '/api/documents')).code, 401);
 });
 
-test('liaison par mot de passe, et retrait par le téléphone', async () => {
-  const s = await nouveau(), anonyme = s.tel('');
-  assert.equal((await anonyme('POST', '/api/appareils', { motdepasse: 'n’importe quoi' })).code, 401, 'aucun mot de passe choisi : rien ne s’ouvre');
-  await anonyme('POST', '/api/session', { motdepasse: 'tiroir à papiers' });
-  assert.equal((await anonyme('POST', '/api/appareils', { motdepasse: 'faux' })).code, 401);
-  const { corps, code } = await anonyme('POST', '/api/appareils', { motdepasse: 'tiroir à papiers', nom: 'Galaxy' });
+test('linking by password, and removal by the phone', async () => {
+  const s = await setup(), anonymous = s.phone('');
+  assert.equal((await anonymous('POST', '/api/devices', { password: 'anything' })).code, 401, 'no password chosen: nothing opens');
+  await anonymous('POST', '/api/session', { password: 'drawer of papers' });
+  assert.equal((await anonymous('POST', '/api/devices', { password: 'wrong' })).code, 401);
+  const { body, code } = await anonymous('POST', '/api/devices', { password: 'drawer of papers', name: 'Galaxy' });
   assert.equal(code, 201);
-  assert.equal((await s.tel(corps.jeton)('DELETE', '/api/appareils/moi')).code, 204);
-  assert.equal((await s.tel(corps.jeton)('GET', '/api/etat')).code, 401);
+  assert.equal((await s.phone(body.token)('DELETE', '/api/devices/me')).code, 204);
+  assert.equal((await s.phone(body.token)('GET', '/api/status')).code, 401);
 });
 
-test('envoi page par page : reprise, ordre, coupes, répétition sans doublon', async () => {
-  const s = await nouveau(), t = s.tel((await s.relier()).jeton), id = crypto.randomUUID(), p = await photos(1, 2, 3, 4, 5), noms = p.map((_, i) => `page ${i + 1}.jpg`);
-  for (const n of [5, 1, 3]) assert.equal((await t('PUT', `/api/envois/${id}/pages/${n}`, p[n - 1]!)).code, 204);
-  const manque = await t('POST', `/api/envois/${id}/terminer`, { noms, coupes: [4] });
-  assert.equal(manque.code, 409);
-  assert.deepEqual(manque.corps.manquantes, [2, 4]);
-  await t('PUT', `/api/envois/${id}/pages/2`, p[1]!); await t('PUT', `/api/envois/${id}/pages/4`, p[3]!);
-  // Le téléphone n'a pas reçu la réponse et recommence, même en parallèle.
-  const codes = await Promise.all([1, 2, 3].map(() => t('POST', `/api/envois/${id}/terminer`, { noms, coupes: [4] })));
+test('page by page upload: resume, order, splits, repeating without duplicates', async () => {
+  const s = await setup(), t = s.phone((await s.link()).token), id = crypto.randomUUID(), p = await photos(1, 2, 3, 4, 5), names = p.map((_, i) => `page ${i + 1}.jpg`);
+  for (const n of [5, 1, 3]) assert.equal((await t('PUT', `/api/uploads/${id}/pages/${n}`, p[n - 1]!)).code, 204);
+  const missing = await t('POST', `/api/uploads/${id}/finish`, { names, splits: [4] });
+  assert.equal(missing.code, 409);
+  assert.deepEqual(missing.body.missing, [2, 4]);
+  await t('PUT', `/api/uploads/${id}/pages/2`, p[1]!); await t('PUT', `/api/uploads/${id}/pages/4`, p[3]!);
+  // The phone did not get the answer and starts again, even in parallel.
+  const codes = await Promise.all([1, 2, 3].map(() => t('POST', `/api/uploads/${id}/finish`, { names, splits: [4] })));
   assert.ok(codes.some((c) => c.code === 202));
-  await s.repos();
-  const fin = await t('POST', `/api/envois/${id}/terminer`, { noms, coupes: [4] });
-  assert.equal(fin.corps.etat, 'termine');
-  assert.deepEqual(fin.corps.documents.map((d: any) => [d.titre, d.pages]), [['Facture d’électricité de mars', 3], ['Garantie du lave-linge', 2]]);
-  assert.equal(fs.existsSync(path.join(s.dossier, 'inbox', id)), false);
-  assert.equal((await t('PUT', `/api/envois/${id}/pages/1`, p[0]!)).code, 204);
-  assert.equal(fs.existsSync(path.join(s.dossier, 'inbox', id)), false, 'une page en retard ne laisse rien derrière elle');
-  const autre = crypto.randomUUID();
-  await t('PUT', `/api/envois/${autre}/pages/1`, p[0]!);
-  assert.equal((await t('POST', `/api/envois/${autre}/terminer`, { noms: ['x.jpg'] })).corps.etat, 'doublon');
+  await s.idle();
+  const end = await t('POST', `/api/uploads/${id}/finish`, { names, splits: [4] });
+  assert.equal(end.body.status, 'done');
+  assert.deepEqual(end.body.documents.map((d: any) => [d.title, d.pages]), [['March electricity bill', 3], ['Washing machine warranty', 2]]);
+  assert.equal(fs.existsSync(path.join(s.dir, 'inbox', id)), false);
+  assert.equal((await t('PUT', `/api/uploads/${id}/pages/1`, p[0]!)).code, 204);
+  assert.equal(fs.existsSync(path.join(s.dir, 'inbox', id)), false, 'a late page leaves nothing behind');
+  const other = crypto.randomUUID();
+  await t('PUT', `/api/uploads/${other}/pages/1`, p[0]!);
+  assert.equal((await t('POST', `/api/uploads/${other}/finish`, { names: ['x.jpg'] })).body.status, 'duplicate');
 });
 
-test('envoi page par page : demandes refusées, vieux dossiers effacés', async () => {
-  const s = await nouveau(), t = s.tel((await s.relier()).jeton), id = crypto.randomUUID(), [p] = await photos(1);
-  assert.equal((await t('PUT', `/api/envois/..%2F..%2Fx/pages/1`, p!)).code, 400);
-  assert.equal((await t('PUT', `/api/envois/${id}/pages/0`, p!)).code, 400);
-  assert.equal((await t('PUT', `/api/envois/${id}/pages/1`, Buffer.from('ni image ni pdf'))).code, 204);
-  assert.equal((await t('POST', `/api/envois/${id}/terminer`, { noms: ['a.jpg'] })).code, 415);
-  const d = path.join(s.dossier, 'inbox', id), vieux = new Date(Date.now() - 15 * 86_400_000), stockage = creerStockage(s.dossier);
-  await rangerReception(stockage);
+test('page by page upload: refused requests, old folders erased', async () => {
+  const s = await setup(), t = s.phone((await s.link()).token), id = crypto.randomUUID(), [p] = await photos(1);
+  assert.equal((await t('PUT', `/api/uploads/..%2F..%2Fx/pages/1`, p!)).code, 400);
+  assert.equal((await t('PUT', `/api/uploads/${id}/pages/0`, p!)).code, 400);
+  assert.equal((await t('PUT', `/api/uploads/${id}/pages/1`, Buffer.from('neither image nor pdf'))).code, 204);
+  assert.equal((await t('POST', `/api/uploads/${id}/finish`, { names: ['a.jpg'] })).code, 415);
+  const d = path.join(s.dir, 'inbox', id), old = new Date(Date.now() - 15 * 86_400_000), store = createFileStore(s.dir);
+  await tidyInbox(store);
   assert.ok(fs.existsSync(d));
-  fs.utimesSync(d, vieux, vieux);
-  const telegram = path.join(s.dossier, 'inbox', '7-100.jpg');
-  fs.writeFileSync(telegram, 'x'); fs.utimesSync(telegram, vieux, vieux);
-  await rangerReception(stockage);
+  fs.utimesSync(d, old, old);
+  const telegram = path.join(s.dir, 'inbox', '7-100.jpg');
+  fs.writeFileSync(telegram, 'x'); fs.utimesSync(telegram, old, old);
+  await tidyInbox(store);
   assert.equal(fs.existsSync(d), false);
-  assert.ok(fs.existsSync(telegram), 'une photo Telegram attend « Terminé » sans limite');
+  assert.ok(fs.existsSync(telegram), 'a Telegram photo waits for "Done" without any limit');
 });
 
-test('même fichier envoyé deux fois en même temps, l’une échoue : l’original reste', async () => {
-  const s = await nouveau(), [p] = await photos(1);
-  const r = await Promise.all(Array.from({ length: 6 }, (_, i) => (i % 2 ? s.envoyer([p!, Buffer.from('illisible')]) : s.envoyer([p!]))));
+test('same file sent twice at once, one fails: the original stays', async () => {
+  const s = await setup(), [p] = await photos(1);
+  const r = await Promise.all(Array.from({ length: 6 }, (_, i) => (i % 2 ? s.send([p!, Buffer.from('unreadable')]) : s.send([p!]))));
   assert.ok(r.every(({ code }, i) => (i % 2 ? code === 415 : code < 300)), JSON.stringify(r));
-  await s.repos();
-  const { chemin } = s.base.un<{ chemin: string }>('SELECT chemin FROM fichier')!;
-  assert.ok(fs.existsSync(path.join(s.dossier, chemin)));
-  assert.equal((await s.api('GET', '/api/documents')).corps.total, 1);
+  await s.idle();
+  const { stored } = s.db.one<{ stored: string }>('SELECT path stored FROM file')!;
+  assert.ok(fs.existsSync(path.join(s.dir, stored)));
+  assert.equal((await s.api('GET', '/api/documents')).body.total, 1);
 });

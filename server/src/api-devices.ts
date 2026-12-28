@@ -3,91 +3,91 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { Numero, valider } from './api.ts';
-import type { Appareils } from './devices.ts';
+import { IdParams, validate } from './api.ts';
+import type { Devices } from './devices.ts';
 import type { Config } from './config.ts';
 import { t } from './i18n.ts';
-import { dessiner } from './link.ts';
-import { Refus, type Operations } from './operations.ts';
+import { draw } from './link.ts';
+import { Refusal, type Operations } from './operations.ts';
 import type { Sessions } from './sessions.ts';
-import type { Stockage } from './storage.ts';
+import type { FileStore } from './storage.ts';
 
-const OCTETS_MAX = 50 * 1024 * 1024, PAGES_MAX = 200, GARDE_MS = 14 * 86_400_000;
-/** Pages reçues une à une, en attendant la fin de l'envoi. */
-const RECEPTION = 'inbox';
-const Coupes = z.array(z.int().min(2).max(PAGES_MAX)).nullable();
+const MAX_BYTES = 50 * 1024 * 1024, MAX_PAGES = 200, KEEP_MS = 14 * 86_400_000;
+/** Pages received one by one, until the upload is finished. */
+const INBOX = 'inbox';
+const Splits = z.array(z.int().min(2).max(MAX_PAGES)).nullable();
 
-/** Efface les réceptions abandonnées : téléphone perdu, app désinstallée. */
-export const rangerReception = async (stockage: Stockage) => {
-  const racine = stockage.absolu(RECEPTION);
-  for (const id of await fs.readdir(racine).catch(() => [])) {
-    const d = path.join(racine, id), s = await fs.stat(d).catch(() => null);
-    // Seulement les dossiers des téléphones : les fichiers sont des photos Telegram, qui attendent « Terminé » sans limite.
-    if (s?.isDirectory() && Date.now() - s.mtimeMs > GARDE_MS) await fs.rm(d, { recursive: true, force: true });
+/** Erases abandoned uploads: lost phone, uninstalled app. */
+export const tidyInbox = async (store: FileStore) => {
+  const root = store.absolute(INBOX);
+  for (const id of await fs.readdir(root).catch(() => [])) {
+    const d = path.join(root, id), s = await fs.stat(d).catch(() => null);
+    // Only the phones' folders: the files are Telegram photos, which wait for "Done" without any limit.
+    if (s?.isDirectory() && Date.now() - s.mtimeMs > KEEP_MS) await fs.rm(d, { recursive: true, force: true });
   }
 };
 
-/** Adresses de ce serveur sur le réseau local, quand on l'ouvre par « localhost ». */
-const adressesLocales = (port: number) => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map((i) => `http://${i!.address}:${port}`);
+/** Addresses of this server on the local network, for when it is opened as "localhost". */
+const localAddresses = (port: number) => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map((i) => `http://${i!.address}:${port}`);
 
-export const routesAppareils = (app: FastifyInstance, { appareils, sessions, ops, stockage, port }: { appareils: Appareils; sessions: Sessions; ops: Operations; stockage: Stockage; port: Config['PORT'] }) => {
-  // --- Liaison
-  app.get('/api/appareils', async () => ({ appareils: appareils.lister(), adresses: adressesLocales(port) }));
-  /** `adresse` : celle que le téléphone devra appeler. Le serveur ne peut pas la deviner derrière un proxy. */
-  app.post('/api/appareils/lien', async (req) => {
-    const { adresse } = valider(z.strictObject({ adresse: z.url({ protocol: /^https?$/, error: 'adresse invalide' }) }), req.body);
-    const { code, expire } = appareils.creerCode();
-    const lien = `cartafol://link?${new URLSearchParams({ serveur: new URL(adresse).origin, code })}`;
-    return { lien, expire, qr: await dessiner(lien) };
+export const deviceRoutes = (app: FastifyInstance, { devices, sessions, ops, store, port }: { devices: Devices; sessions: Sessions; ops: Operations; store: FileStore; port: Config['PORT'] }) => {
+  // --- Linking
+  app.get('/api/devices', async () => ({ devices: devices.list(), addresses: localAddresses(port) }));
+  /** `address`: the one the phone will have to call. The server cannot guess it behind a proxy. */
+  app.post('/api/devices/link', async (req) => {
+    const { address } = validate(z.strictObject({ address: z.url({ protocol: /^https?$/, error: 'invalid address' }) }), req.body);
+    const { code, expires_at } = devices.createCode();
+    const link = `cartafol://link?${new URLSearchParams({ server: new URL(address).origin, code })}`;
+    return { link, expires_at, qr: await draw(link) };
   });
-  /** Seule route ouverte sans être connecté : il faut un code affiché par le serveur, ou le mot de passe. */
-  app.post('/api/appareils', async (req, rep) => {
-    const nom = z.string().trim().min(1).max(60).default(() => t('Téléphone'));
-    const p = valider(z.union([z.strictObject({ code: z.string().max(100), nom }), z.strictObject({ motdepasse: z.string().max(200), nom })]), req.body);
-    if ('motdepasse' in p) await sessions.controler(p.motdepasse, req.ip);
+  /** The only route open without being signed in: it takes a code shown by the server, or the password. */
+  app.post('/api/devices', async (req, rep) => {
+    const name = z.string().trim().min(1).max(60).default(() => t('Phone'));
+    const p = validate(z.union([z.strictObject({ code: z.string().max(100), name }), z.strictObject({ password: z.string().max(200), name })]), req.body);
+    if ('password' in p) await sessions.check(p.password, req.ip);
     rep.code(201);
-    return 'code' in p ? appareils.relierParCode(p.code, p.nom) : appareils.relier(p.nom);
+    return 'code' in p ? devices.pairByCode(p.code, p.name) : devices.pair(p.name);
   });
-  app.delete('/api/appareils/:id', async (req, rep) => { appareils.retirer(valider(Numero, req.params).id); rep.code(204); });
-  /** Le téléphone se retire lui-même. */
-  app.delete('/api/appareils/moi', async (req, rep) => { if (req.appareil === null) throw new Refus(400, 'Réservé aux téléphones reliés.'); appareils.retirer(req.appareil); rep.code(204); });
+  app.delete('/api/devices/:id', async (req, rep) => { devices.remove(validate(IdParams, req.params).id); rep.code(204); });
+  /** The phone removes itself. */
+  app.delete('/api/devices/me', async (req, rep) => { if (req.device === null) throw new Refusal(400, 'Only available to linked phones.'); devices.remove(req.device); rep.code(204); });
 
-  // --- Envoi page par page : après une coupure, seules les pages manquantes repartent.
-  const Page = z.object({ id: z.uuid(), n: z.coerce.number().int().min(1).max(PAGES_MAX) });
-  const dossier = (id: string) => `${RECEPTION}/${id.toLowerCase()}`;
-  const connu = (id: string) => { try { return ops.etatEnvoi(id); } catch (e) { if (e instanceof Refus) return null; throw e; } };
-  void app.register(async (sous) => {
-    sous.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: OCTETS_MAX }, (_req, corps, fini) => fini(null, corps));
-    sous.put('/api/envois/:id/pages/:n', { bodyLimit: OCTETS_MAX }, async (req, rep) => {
-      const { id, n } = valider(Page, req.params);
-      if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Refus(400, 'Page vide.');
-      if (!connu(id)) await stockage.ecrire(`${dossier(id)}/${n}`, req.body);
+  // --- Page by page upload: after an outage, only the missing pages are sent again.
+  const Page = z.object({ id: z.uuid(), n: z.coerce.number().int().min(1).max(MAX_PAGES) });
+  const dir = (id: string) => `${INBOX}/${id.toLowerCase()}`;
+  const known = (id: string) => { try { return ops.uploadStatus(id); } catch (e) { if (e instanceof Refusal) return null; throw e; } };
+  void app.register(async (scope) => {
+    scope.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_BYTES }, (_req, body, done) => done(null, body));
+    scope.put('/api/uploads/:id/pages/:n', { bodyLimit: MAX_BYTES }, async (req, rep) => {
+      const { id, n } = validate(Page, req.params);
+      if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Refusal(400, 'Empty page.');
+      if (!known(id)) await store.write(`${dir(id)}/${n}`, req.body);
       rep.code(204);
     });
   });
-  // Une demande à la fois par envoi : le téléphone répète la sienne quand la réponse s'est perdue.
-  const enCours = new Map<string, Promise<unknown>>();
-  const chacunSonTour = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
-    const p = (enCours.get(id) ?? Promise.resolve()).then(f, f);
-    enCours.set(id, p);
-    try { return await p; } finally { if (enCours.get(id) === p) enCours.delete(id); }
+  // One request at a time per upload: the phone repeats its own when the answer was lost.
+  const running = new Map<string, Promise<unknown>>();
+  const inTurn = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
+    const p = (running.get(id) ?? Promise.resolve()).then(f, f);
+    running.set(id, p);
+    try { return await p; } finally { if (running.get(id) === p) running.delete(id); }
   };
-  app.post('/api/envois/:id/terminer', async (req, rep) => chacunSonTour((req.params as { id: string }).id, async () => {
-    const { id } = valider(z.object({ id: z.uuid() }), req.params);
-    const p = valider(z.strictObject({ noms: z.array(z.string().trim().min(1).max(200)).min(1).max(PAGES_MAX), coupes: Coupes.default(null), espace: z.int().positive().optional() }), req.body);
-    const deja = connu(id);
-    if (deja) return { ...deja, doublons: [] };
-    const presentes = new Set((await fs.readdir(stockage.absolu(dossier(id))).catch(() => [])).filter((f) => /^\d+$/.test(f)).map(Number));
-    const manquantes = p.noms.map((_, i) => i + 1).filter((n) => !presentes.has(n));
-    if (manquantes.length) return rep.code(409).send({ erreur: t('Des pages manquent encore.'), manquantes });
-    const reception = ops.recevoir();
-    let r: ReturnType<typeof reception.terminer>;
+  app.post('/api/uploads/:id/finish', async (req, rep) => inTurn((req.params as { id: string }).id, async () => {
+    const { id } = validate(z.object({ id: z.uuid() }), req.params);
+    const p = validate(z.strictObject({ names: z.array(z.string().trim().min(1).max(200)).min(1).max(MAX_PAGES), splits: Splits.default(null), space: z.int().positive().optional() }), req.body);
+    const already = known(id);
+    if (already) return { ...already, duplicates: [] };
+    const present = new Set((await fs.readdir(store.absolute(dir(id))).catch(() => [])).filter((f) => /^\d+$/.test(f)).map(Number));
+    const missing = p.names.map((_, i) => i + 1).filter((n) => !present.has(n));
+    if (missing.length) return rep.code(409).send({ error: t('Some pages are still missing.'), missing });
+    const intake = ops.receive();
+    let r: ReturnType<typeof intake.finish>;
     try {
-      for (const [i, nom] of p.noms.entries()) await reception.ajouter(nom, await stockage.lire(`${dossier(id)}/${i + 1}`));
-      r = reception.terminer(id, p.coupes, p.espace);
-    } finally { await reception.nettoyer(); }
-    await fs.rm(stockage.absolu(dossier(id)), { recursive: true, force: true });
-    if (r.nouveau) rep.code(202);
-    return { ...(r.envoi ? ops.etatEnvoi(r.envoi) : { id: null, etat: 'doublon' as const }), doublons: r.doublons };
+      for (const [i, name] of p.names.entries()) await intake.add(name, await store.read(`${dir(id)}/${i + 1}`));
+      r = intake.finish(id, p.splits, p.space);
+    } finally { await intake.cleanUp(); }
+    await fs.rm(store.absolute(dir(id)), { recursive: true, force: true });
+    if (r.created) rep.code(202);
+    return { ...(r.upload ? ops.uploadStatus(r.upload) : { id: null, status: 'duplicate' as const }), duplicates: r.duplicates };
   }));
 };

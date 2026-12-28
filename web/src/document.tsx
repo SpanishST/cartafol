@@ -3,153 +3,153 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link, useLocation, useSearch } from 'wouter';
-import { appeler, Erreur, lire, type Champ as ChampLu, type Envoi, type Fiche as Doc, type Modification, type Question, type Resume } from './api.ts';
-import { copierTexte, Alerte, Dialogue, Icone, messageDe, useAvis, useEspaces, usePage, Vignette } from './common.tsx';
-import { useDomaines } from './domains.tsx';
-import { reperer, surligner } from './highlight.ts';
+import { call, ApiError, read, type Field as StoredField, type Upload, type Details as Doc, type Change, type Question, type Summary } from './api.ts';
+import { copyText, Notice, Dialog, Icon, messageOf, useToast, useSpaces, usePage, Thumbnail } from './common.tsx';
+import { useCategories } from './categories.tsx';
+import { locate, paint } from './highlight.ts';
 import { t } from './i18n.tsx';
-import { jour, lireMontant, majuscule, montant, typo } from '../../core/src/shared/text.ts';
+import { formatDay, parseAmount, capitalize, formatAmount, typeset } from '../../core/src/shared/text.ts';
 
-type Corriger = (m: Modification, texte?: string) => Promise<boolean>;
+type Correct = (m: Change, text?: string) => Promise<boolean>;
 
-export const Fiche = ({ id }: { id: number }) => {
-  const p = new URLSearchParams(useSearch()), verifier = p.has('verifier'), client = useQueryClient(), avis = useAvis(), [, aller] = useLocation();
-  const { data: d, error } = useQuery({ queryKey: ['document', id], queryFn: lire<Doc>(`/api/documents/${id}`), refetchInterval: (q) => (q.state.data?.etat === 'en_cours' ? 1500 : false) });
-  const domaines = useDomaines(), espaces = useEspaces();
-  const reste = useQuery({ queryKey: ['documents', 'a_verifier'], queryFn: lire<{ documents: Resume[] }>('/api/documents?etat=a_verifier&limite=200') });
-  const [page, setPage] = useState(Math.max(1, Number(p.get('page')) || 1)), [vue, setVue] = useState<'page' | 'contenu'>('page'), [cible, setCible] = useState<string | null>(null);
-  const [fenetre, setFenetre] = useState<'supprimer' | 'separer' | null>(null);
-  usePage(d?.titre ?? t('Document'));
-  if (error) return <div className="vide"><h1>{error instanceof Erreur && error.code === 404 ? t('Ce document n’existe plus') : t('Document indisponible')}</h1><p>{typo(messageDe(error))}</p><Link href="/" className="bouton contour">{t('Voir les documents')}</Link></div>;
+export const Details = ({ id }: { id: number }) => {
+  const p = new URLSearchParams(useSearch()), check = p.has('check'), client = useQueryClient(), toast = useToast(), [, go] = useLocation();
+  const { data: d, error } = useQuery({ queryKey: ['document', id], queryFn: read<Doc>(`/api/documents/${id}`), refetchInterval: (q) => (q.state.data?.status === 'reading' ? 1500 : false) });
+  const categories = useCategories(), spaces = useSpaces();
+  const rest = useQuery({ queryKey: ['documents', 'to_review'], queryFn: read<{ documents: Summary[] }>('/api/documents?status=to_review&limit=200') });
+  const [page, setPage] = useState(Math.max(1, Number(p.get('page')) || 1)), [view, setView] = useState<'page' | 'content'>('page'), [target, setTarget] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<'remove' | 'split' | null>(null);
+  usePage(d?.title ?? t('Document'));
+  if (error) return <div className="empty"><h1>{error instanceof ApiError && error.code === 404 ? t('This document no longer exists') : t('Document unavailable')}</h1><p>{typeset(messageOf(error))}</p><Link href="/" className="button outline">{t('See the documents')}</Link></div>;
   if (!d) return null;
 
-  const rafraichir = (n: Doc) => { client.setQueryData(['document', id], n); for (const k of ['documents', 'domaines', 'espaces', 'etat', 'recherche', 'proches']) void client.invalidateQueries({ queryKey: [k], refetchType: 'all' }); };
-  const corriger: Corriger = async (m, texte = t('Corrigé.')) => {
+  const refresh = (n: Doc) => { client.setQueryData(['document', id], n); for (const k of ['documents', 'categories', 'spaces', 'status', 'search', 'similar']) void client.invalidateQueries({ queryKey: [k], refetchType: 'all' }); };
+  const correct: Correct = async (m, text = t('Corrected.')) => {
     try {
-      const n = await appeler<Doc>('PATCH', `/api/documents/${id}`, m), derniere = n.corrections?.at(-1);
-      rafraichir(n);
-      if (n.corrections?.length === 1 && derniere) avis({ texte, action: { libelle: t('Annuler##correction'), faire: () => void appeler<Doc>('POST', `/api/corrections/${derniere}/annuler`).then(rafraichir).catch((e) => avis({ texte: messageDe(e), erreur: true })) } });
+      const n = await call<Doc>('PATCH', `/api/documents/${id}`, m), last = n.corrections?.at(-1);
+      refresh(n);
+      if (n.corrections?.length === 1 && last) toast({ text, action: { label: t('Undo'), run: () => void call<Doc>('POST', `/api/corrections/${last}/undo`).then(refresh).catch((e) => toast({ text: messageOf(e), error: true })) } });
       return true;
-    } catch (e) { avis({ texte: messageDe(e), erreur: true }); return false; }
+    } catch (e) { toast({ text: messageOf(e), error: true }); return false; }
   };
-  const montrer = (c: ChampLu) => { if (c.page) setPage(Math.min(c.page, d.contenu.length)); setVue('contenu'); setCible(c.citation); };
-  const autres = reste.data?.documents.filter((x) => x.id !== id) ?? [], douteux = reste.data && d.etat === 'a_verifier';
+  const show = (c: StoredField) => { if (c.page) setPage(Math.min(c.page, d.content.length)); setView('content'); setTarget(c.quote); };
+  const others = rest.data?.documents.filter((x) => x.id !== id) ?? [], doubtful = rest.data && d.status === 'to_review';
   return <>
-    <div className="rangee entre"><Link href="/" className="retour"><Icone nom="back" />{t('Tous les documents')}</Link>{verifier && douteux && <span className="discret">{autres.length ? t('Encore {n} à vérifier', { n: autres.length + 1 }) : t('Dernier à vérifier')}</span>}</div>
-    <div className="fiche">
-      <Lecteur d={d} rafraichir={rafraichir} page={Math.min(page, d.contenu.length)} setPage={(n) => { setPage(n); setCible(null); }} vue={vue} setVue={setVue} cible={cible} />
-      <section aria-label={t('Informations lues')} className="infos">
-        {d.etat === 'en_cours' ? <><h1>{t('Classement en cours…')}</h1><p className="discret">{t('Cette page se met à jour toute seule.')}</p></> : <>
-          <Titre titre={d.titre} corriger={corriger} />
-          <div className="rangement"><label htmlFor="domaine">{t('Rangé dans')}</label><select id="domaine" value={d.domaine ?? ''} onChange={(e) => void corriger({ domaine: e.target.value }, t('Rangé dans {domaine}.', { domaine: e.target.value }))}>{domaines.data?.map((x) => <option key={x.id}>{x.nom}</option>) ?? <option>{d.domaine}</option>}</select>{d.espace !== null && <span className="paire"><label htmlFor="espace">{t('Espace')}</label><select id="espace" value={d.espace_id} onChange={(e) => void corriger({ espace: Number(e.target.value) }, t('Déplacé dans l’espace {espace}.', { espace: e.target.selectedOptions[0]!.text }))}>{espaces.data?.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>) ?? <option value={d.espace_id}>{d.espace}</option>}</select></span>}</div>
-          {d.description && <p>{typo(d.description)}</p>}
-          {d.question ? <Doute key={`${d.question.sorte}${d.question.champ}`} q={d.question} id={id} corriger={corriger} rafraichir={rafraichir} /> : verifier && <div className="fini" role="status"><strong><Icone nom="check" />{t('Document vérifié')}</strong>{autres.length ? <Link href={`/documents/${autres[0]!.id}?verifier`} className="bouton plein">{t('Document suivant')}</Link> : <Link href="/">{t('C’était le dernier, retour aux documents')}</Link>}</div>}
-          <div className="valeurs">
-            <Valeur label={t('Émetteur')} valeur={d.emetteur ?? ''} vide={t('Inconnu')} enregistrer={(v) => corriger({ emetteur: v })} />
-            <Valeur label={t('Date du document')} type="date" valeur={d.date ?? ''} vide={t('Sans date')} enregistrer={(v) => corriger({ date: v || null })} />
-            {d.champs.map((c) => <Valeur key={c.id} label={majuscule(c.cle)} type={c.nature === 'date' ? 'date' : c.nature === 'montant' ? 'montant' : 'texte'} citation={c.citation} valeur={c.valeur} doute={!!c.probleme} enregistrer={(v) => corriger({ champs: [{ id: c.id, valeur: v }] })}
-              source={c.citation && (c.probleme === 'citation introuvable' ? <span>{t('Passage introuvable dans le document')}</span> : <button type="button" className="source" onClick={() => montrer(c)} title={t('Voir ce passage dans le contenu')}>{t('Lu page {page} : « {citation} »', { page: c.page ?? '', citation: c.citation })}</button>)} />)}
+    <div className="row between"><Link href="/" className="back"><Icon name="back" />{t('All documents')}</Link>{check && doubtful && <span className="muted">{others.length ? t('{n} left to review', { n: others.length + 1 }) : t('Last one to review')}</span>}</div>
+    <div className="details">
+      <Viewer d={d} refresh={refresh} page={Math.min(page, d.content.length)} setPage={(n) => { setPage(n); setTarget(null); }} view={view} setView={setView} target={target} />
+      <section aria-label={t('Information read')} className="facts">
+        {d.status === 'reading' ? <><h1>{t('Filing in progress…')}</h1><p className="muted">{t('This page updates by itself.')}</p></> : <>
+          <Heading title={d.title} correct={correct} />
+          <div className="filing"><label htmlFor="category">{t('Filed in')}</label><select id="category" value={d.category ?? ''} onChange={(e) => void correct({ category: e.target.value }, t('Filed in {category}.', { category: e.target.value }))}>{categories.data?.map((x) => <option key={x.id}>{x.name}</option>) ?? <option>{d.category}</option>}</select>{d.space !== null && <span className="pair"><label htmlFor="space">{t('Space')}</label><select id="space" value={d.space_id} onChange={(e) => void correct({ space: Number(e.target.value) }, t('Moved to the space {space}.', { space: e.target.selectedOptions[0]!.text }))}>{spaces.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>) ?? <option value={d.space_id}>{d.space}</option>}</select></span>}</div>
+          {d.description && <p>{typeset(d.description)}</p>}
+          {d.question ? <Doubt key={`${d.question.kind}${d.question.field}`} q={d.question} id={id} correct={correct} refresh={refresh} /> : check && <div className="finished" role="status"><strong><Icon name="check" />{t('Document reviewed')}</strong>{others.length ? <Link href={`/documents/${others[0]!.id}?check`} className="button filled">{t('Next document')}</Link> : <Link href="/">{t('That was the last one, back to the documents')}</Link>}</div>}
+          <div className="values">
+            <Value label={t('Sender')} value={d.sender ?? ''} empty={t('Unknown')} save={(v) => correct({ sender: v })} />
+            <Value label={t('Document date')} type="date" value={d.date ?? ''} empty={t('No date')} save={(v) => correct({ date: v || null })} />
+            {d.fields.map((c) => <Value key={c.id} label={capitalize(c.key)} type={c.kind === 'date' ? 'date' : c.kind === 'amount' ? 'amount' : 'text'} quote={c.quote} value={c.value} doubt={!!c.problem} save={(v) => correct({ fields: [{ id: c.id, value: v }] })}
+              source={c.quote && (c.problem === 'quote not found' ? <span>{t('Passage not found in the document')}</span> : <button type="button" className="source" onClick={() => show(c)} title={t('See this passage in the text')}>{t('Read on page {page}: “{quote}”', { page: c.page ?? '', quote: c.quote })}</button>)} />)}
           </div>
-          <p className="discret">{t('Cliquez sur une valeur pour la corriger.')}</p>
-          <div className="rangee actions"><a className="bouton contour" href={`/api/documents/${id}/pdf`} target="_blank" rel="noreferrer">{t('Ouvrir le PDF')}</a><button type="button" className="bouton nu" onClick={() => setFenetre('separer')}>{t('Pages mal séparées')}</button><button type="button" className="bouton nu" onClick={() => setFenetre('supprimer')}>{t('Supprimer')}</button></div>
-          <Proches id={id} />
+          <p className="muted">{t('Click a value to correct it.')}</p>
+          <div className="row actions"><a className="button outline" href={`/api/documents/${id}/pdf`} target="_blank" rel="noreferrer">{t('Open the PDF')}</a><button type="button" className="button plain" onClick={() => setDialog('split')}>{t('Pages split wrongly')}</button><button type="button" className="button plain" onClick={() => setDialog('remove')}>{t('Delete')}</button></div>
+          <Similar id={id} />
         </>}
       </section>
     </div>
-    {fenetre === 'supprimer' && <Dialogue titre={t('Supprimer ce document')} fermer={() => setFenetre(null)}><p>{t('« {titre} » et sa page seront effacés pour de bon.|« {titre} » et ses {n} pages seront effacés pour de bon.', { titre: d.titre, n: d.pages })}</p><div className="rangee"><button type="button" className="bouton danger" onClick={() => void appeler('DELETE', `/api/documents/${id}`).then(() => { for (const k of ['documents', 'domaines', 'espaces', 'etat', 'recherche', 'proches']) void client.invalidateQueries({ queryKey: [k] }); avis({ texte: t('Document supprimé.') }); aller('/'); }).catch((e) => avis({ texte: messageDe(e), erreur: true }))}>{t('Supprimer')}</button><button type="button" className="bouton nu" onClick={() => setFenetre(null)}>{t('Annuler')}</button></div></Dialogue>}
-    {fenetre === 'separer' && <Separer envoi={d.envoi} fermer={() => setFenetre(null)} />}</>;
+    {dialog === 'remove' && <Dialog title={t('Delete this document')} close={() => setDialog(null)}><p>{t('“{title}” and its page will be erased for good.|“{title}” and its {n} pages will be erased for good.', { title: d.title, n: d.pages })}</p><div className="row"><button type="button" className="button danger" onClick={() => void call('DELETE', `/api/documents/${id}`).then(() => { for (const k of ['documents', 'categories', 'spaces', 'status', 'search', 'similar']) void client.invalidateQueries({ queryKey: [k] }); toast({ text: t('Document deleted.') }); go('/'); }).catch((e) => toast({ text: messageOf(e), error: true }))}>{t('Delete')}</button><button type="button" className="button plain" onClick={() => setDialog(null)}>{t('Cancel')}</button></div></Dialog>}
+    {dialog === 'split' && <Split upload={d.upload} close={() => setDialog(null)} />}</>;
 };
 
-/** Champ qui ressemble à du texte et s'enregistre en sortant ou avec Entrée. Échap rend l'ancienne valeur. */
-const Valeur = ({ label, valeur, enregistrer, type = 'texte', citation, vide, source, doute }: { label: string; valeur: string; enregistrer: (v: string) => Promise<boolean>; type?: 'texte' | 'date' | 'montant'; citation?: string | null; vide?: string; source?: ReactNode; doute?: boolean }) => {
-  const affiche = type === 'montant' && /^-?\d+(\.\d+)?$/.test(valeur) ? montant(valeur, citation) : valeur;
-  const [saisi, setSaisi] = useState(affiche), [erreur, setErreur] = useState(''), abandon = useRef(false), id = `v-${label.replace(/\W+/g, '-')}`;
-  // Une date mal formée ne s'affiche pas dans un champ date : la laisser en texte.
-  const natif = type === 'date' && (!valeur || /^\d{4}-\d\d-\d\d$/.test(valeur));
-  useEffect(() => { setSaisi(affiche); setErreur(''); }, [affiche]);
-  const sortir = async () => {
-    if (abandon.current) { abandon.current = false; setSaisi(affiche); setErreur(''); return; }
-    if (saisi === affiche) { setErreur(''); return; }
-    const v = type === 'montant' ? lireMontant(saisi) : saisi.trim();
-    if (v === null) { setErreur(t('Écrivez un montant, par exemple 84,20')); return; }
-    if (type === 'date' && v && !/^\d{4}-\d\d-\d\d$/.test(v)) { setErreur(t('Écrivez la date comme 2026-03-18')); return; }
-    if (!v && vide === undefined) { setSaisi(affiche); return; }
-    if (v === valeur || !(await enregistrer(v))) setSaisi(affiche);
+/** A field that looks like text and saves on leaving it or with Enter. Escape restores the previous value. */
+const Value = ({ label, value, save, type = 'text', quote, empty, source, doubt }: { label: string; value: string; save: (v: string) => Promise<boolean>; type?: 'text' | 'date' | 'amount'; quote?: string | null; empty?: string; source?: ReactNode; doubt?: boolean }) => {
+  const displayed = type === 'amount' && /^-?\d+(\.\d+)?$/.test(value) ? formatAmount(value, quote) : value;
+  const [typed, setTyped] = useState(displayed), [failure, setFailure] = useState(''), cancelled = useRef(false), id = `v-${label.replace(/\W+/g, '-')}`;
+  // A malformed date does not show in a date field: leave it as text.
+  const native = type === 'date' && (!value || /^\d{4}-\d\d-\d\d$/.test(value));
+  useEffect(() => { setTyped(displayed); setFailure(''); }, [displayed]);
+  const leave = async () => {
+    if (cancelled.current) { cancelled.current = false; setTyped(displayed); setFailure(''); return; }
+    if (typed === displayed) { setFailure(''); return; }
+    const v = type === 'amount' ? parseAmount(typed) : typed.trim();
+    if (v === null) { setFailure(t('Write an amount, for example 84.20')); return; }
+    if (type === 'date' && v && !/^\d{4}-\d\d-\d\d$/.test(v)) { setFailure(t('Write the date like 2026-03-18')); return; }
+    if (!v && empty === undefined) { setTyped(displayed); return; }
+    if (v === value || !(await save(v))) setTyped(displayed);
   };
-  return <div className={`valeur ${doute ? 'doute' : ''}`}><div><label htmlFor={id}>{label}</label><input id={id} type={natif ? 'date' : 'text'} inputMode={type === 'montant' ? 'decimal' : undefined} value={saisi} placeholder={vide} aria-invalid={erreur ? true : undefined} aria-describedby={erreur ? `${id}-e` : undefined} onChange={(e) => setSaisi(e.target.value)} onBlur={() => void sortir()} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { abandon.current = true; e.currentTarget.blur(); } }} />{erreur && <div id={`${id}-e`} role="alert" className="erreur">{erreur}</div>}</div>{source && <div className="discret">{source}</div>}</div>;
+  return <div className={`value ${doubt ? 'doubt' : ''}`}><div><label htmlFor={id}>{label}</label><input id={id} type={native ? 'date' : 'text'} inputMode={type === 'amount' ? 'decimal' : undefined} value={typed} placeholder={empty} aria-invalid={failure ? true : undefined} aria-describedby={failure ? `${id}-e` : undefined} onChange={(e) => setTyped(e.target.value)} onBlur={() => void leave()} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { cancelled.current = true; e.currentTarget.blur(); } }} />{failure && <div id={`${id}-e`} role="alert" className="error">{failure}</div>}</div>{source && <div className="muted">{source}</div>}</div>;
 };
 
-const Titre = ({ titre, corriger }: { titre: string; corriger: Corriger }) => {
-  const [edite, setEdite] = useState(false), [saisi, setSaisi] = useState(titre), bouton = useRef<HTMLButtonElement>(null);
-  const fermer = () => { setEdite(false); requestAnimationFrame(() => bouton.current?.focus()); };
-  const valider = async (e: FormEvent) => { e.preventDefault(); const v = saisi.trim(); if (!v || v === titre || (await corriger({ titre: v }))) fermer(); };
-  return edite ? <form className="pile" onSubmit={valider}><input className="titre" aria-label={t('Titre du document')} autoFocus maxLength={200} value={saisi} onChange={(e) => setSaisi(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') fermer(); }} /><div className="rangee"><button className="bouton plein">{t('Enregistrer')}</button><button type="button" className="bouton nu" onClick={fermer}>{t('Annuler')}</button></div></form>
-    : <div className="rangee haut"><h1>{typo(titre)}</h1><button ref={bouton} type="button" className="bouton lienb" onClick={() => { setSaisi(titre); setEdite(true); }}>{t('Renommer')}</button></div>;
+const Heading = ({ title, correct }: { title: string; correct: Correct }) => {
+  const [editing, setEditing] = useState(false), [typed, setTyped] = useState(title), button = useRef<HTMLButtonElement>(null);
+  const close = () => { setEditing(false); requestAnimationFrame(() => button.current?.focus()); };
+  const validate = async (e: FormEvent) => { e.preventDefault(); const v = typed.trim(); if (!v || v === title || (await correct({ title: v }))) close(); };
+  return editing ? <form className="stack" onSubmit={validate}><input className="title" aria-label={t('Document title')} autoFocus maxLength={200} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') close(); }} /><div className="row"><button className="button filled">{t('Save')}</button><button type="button" className="button plain" onClick={close}>{t('Cancel')}</button></div></form>
+    : <div className="row top"><h1>{typeset(title)}</h1><button ref={button} type="button" className="button text-link" onClick={() => { setTyped(title); setEditing(true); }}>{t('Rename')}</button></div>;
 };
 
-const Doute = ({ q, id, corriger, rafraichir }: { q: Question; id: number; corriger: Corriger; rafraichir: (d: Doc) => void }) => {
-  const avis = useAvis(), [libre, setLibre] = useState(false), [saisi, setSaisi] = useState(''), [erreur, setErreur] = useState('');
-  const repondre = (v: string) => corriger(q.sorte === 'date' ? { date: v || null } : q.sorte === 'emetteur' ? { emetteur: v } : { champs: [{ id: q.champ!, valeur: v }] }, t('C’est noté.'));
-  const chiffre = q.sorte === 'champ' && q.choix.length > 1;
-  const envoyer = async (e: FormEvent) => { e.preventDefault(); const v = chiffre ? lireMontant(saisi) : saisi.trim(); if (!v) { setErreur(chiffre ? t('Écrivez un montant, par exemple 84,20') : t('Écrivez une réponse.')); return; } await repondre(v); };
-  const saisir = q.sorte === 'date' ? t('Autre date') : q.sorte === 'emetteur' ? t('Écrire son nom') : t('Autre réponse');
-  return <section className="question" aria-labelledby="question"><h2 id="question">{typo(q.question)}</h2>{q.detail && <p>{typo(q.detail)}</p>}
-    {libre ? <form className="rangee" onSubmit={envoyer}><input aria-label={saisir} autoFocus type={q.sorte === 'date' ? 'date' : 'text'} value={saisi} onChange={(e) => setSaisi(e.target.value)} /><button className="bouton encre">{t('Valider')}</button><button type="button" className="bouton souligne" onClick={() => setLibre(false)}>{t('Annuler')}</button>{erreur && <span role="alert">{erreur}</span>}</form>
-      : <div className="rangee">
-        {q.choix.map((c) => <button key={c.valeur} type="button" className="bouton choix" onClick={() => void repondre(c.valeur)}>{typo(c.libelle)}</button>)}
-        {q.sorte === 'classement' && <button type="button" className="bouton choix" onClick={() => void appeler<Doc>('POST', `/api/documents/${id}/reclasser`).then(rafraichir).catch((e) => avis({ texte: messageDe(e), erreur: true }))}>{t('Réessayer')}</button>}
-        {(q.sorte === 'classement' || q.sorte === 'libre') && <button type="button" className="bouton choix" onClick={() => void corriger({ verifie: true })}>{q.sorte === 'libre' ? t('C’est bon') : t('Laisser ainsi')}</button>}
-        {(q.sorte === 'date' || q.sorte === 'emetteur' || q.sorte === 'champ') && <button type="button" className="bouton souligne" onClick={() => setLibre(true)}>{saisir}</button>}
-        {q.sorte === 'date' && <button type="button" className="bouton souligne" onClick={() => void repondre('')}>{t('Classer sans date')}</button>}
-        {q.sorte === 'emetteur' && <button type="button" className="bouton souligne" onClick={() => void repondre('')}>{t('Je ne sais pas')}</button>}
+const Doubt = ({ q, id, correct, refresh }: { q: Question; id: number; correct: Correct; refresh: (d: Doc) => void }) => {
+  const toast = useToast(), [free, setFree] = useState(false), [typed, setTyped] = useState(''), [failure, setFailure] = useState('');
+  const reply = (v: string) => correct(q.kind === 'date' ? { date: v || null } : q.kind === 'sender' ? { sender: v } : { fields: [{ id: q.field!, value: v }] }, t('Got it.'));
+  const isAmount = q.kind === 'field' && q.choices.length > 1;
+  const send = async (e: FormEvent) => { e.preventDefault(); const v = isAmount ? parseAmount(typed) : typed.trim(); if (!v) { setFailure(isAmount ? t('Write an amount, for example 84.20') : t('Write an answer.')); return; } await reply(v); };
+  const type = q.kind === 'date' ? t('Other date') : q.kind === 'sender' ? t('Write the name') : t('Other answer');
+  return <section className="question" aria-labelledby="question"><h2 id="question">{typeset(q.question)}</h2>{q.detail && <p>{typeset(q.detail)}</p>}
+    {free ? <form className="row" onSubmit={send}><input aria-label={type} autoFocus type={q.kind === 'date' ? 'date' : 'text'} value={typed} onChange={(e) => setTyped(e.target.value)} /><button className="button ink">{t('Confirm')}</button><button type="button" className="button underlined" onClick={() => setFree(false)}>{t('Cancel')}</button>{failure && <span role="alert">{failure}</span>}</form>
+      : <div className="row">
+        {q.choices.map((c) => <button key={c.value} type="button" className="button choice" onClick={() => void reply(c.value)}>{typeset(c.label)}</button>)}
+        {q.kind === 'classification' && <button type="button" className="button choice" onClick={() => void call<Doc>('POST', `/api/documents/${id}/reclassify`).then(refresh).catch((e) => toast({ text: messageOf(e), error: true }))}>{t('Try again')}</button>}
+        {(q.kind === 'classification' || q.kind === 'free') && <button type="button" className="button choice" onClick={() => void correct({ verified: true })}>{q.kind === 'free' ? t('It’s fine') : t('Leave as is')}</button>}
+        {(q.kind === 'date' || q.kind === 'sender' || q.kind === 'field') && <button type="button" className="button underlined" onClick={() => setFree(true)}>{type}</button>}
+        {q.kind === 'date' && <button type="button" className="button underlined" onClick={() => void reply('')}>{t('File without a date')}</button>}
+        {q.kind === 'sender' && <button type="button" className="button underlined" onClick={() => void reply('')}>{t('I don’t know')}</button>}
       </div>}</section>;
 };
 
-const Lecteur = ({ d, rafraichir, page, setPage, vue, setVue, cible }: { d: Doc; rafraichir: (d: Doc) => void; page: number; setPage: (n: number) => void; vue: 'page' | 'contenu'; setVue: (v: 'page' | 'contenu') => void; cible: string | null }) => {
-  const [grand, setGrand] = useState(false), [zoom, setZoom] = useState(false), avis = useAvis(), texte = useRef<HTMLDivElement>(null), p = d.contenu[page - 1], n = d.contenu.length;
+const Viewer = ({ d, refresh, page, setPage, view, setView, target }: { d: Doc; refresh: (d: Doc) => void; page: number; setPage: (n: number) => void; view: 'page' | 'content'; setView: (v: 'page' | 'content') => void; target: string | null }) => {
+  const [big, setBig] = useState(false), [zoom, setZoom] = useState(false), toast = useToast(), text = useRef<HTMLDivElement>(null), p = d.content[page - 1], n = d.content.length;
   useLayoutEffect(() => {
-    if (vue !== 'contenu' || !texte.current) return;
-    surligner('lu', reperer(texte.current, d.champs.filter((c) => c.page === page && c.citation).map((c) => c.citation!)));
-    const vise = cible ? reperer(texte.current, [cible]) : [];
-    surligner('vise', vise);
-    const r = vise[0]?.getBoundingClientRect(), b = texte.current.getBoundingClientRect();
-    if (r) { texte.current.scrollTop += r.top - b.top - b.height / 3; if (b.top < 0 || b.top > innerHeight * 0.7) texte.current.scrollIntoView({ block: 'center' }); }
-    return () => { surligner('lu', []); surligner('vise', []); };
-  }, [vue, cible, page, d]);
-  const copier = async () => {
-    const tout = d.contenu.map((x) => x.contenu).join('\n\n');
-    if (!(await copierTexte(tout))) { avis({ texte: t('La copie a échoué. Sélectionnez le texte à la main.'), erreur: true }); return; }
-    avis({ texte: t('Contenu copié.|Contenu des {n} pages copié.', { n }) });
+    if (view !== 'content' || !text.current) return;
+    paint('read', locate(text.current, d.fields.filter((c) => c.page === page && c.quote).map((c) => c.quote!)));
+    const quoted = target ? locate(text.current, [target]) : [];
+    paint('quoted', quoted);
+    const r = quoted[0]?.getBoundingClientRect(), b = text.current.getBoundingClientRect();
+    if (r) { text.current.scrollTop += r.top - b.top - b.height / 3; if (b.top < 0 || b.top > innerHeight * 0.7) text.current.scrollIntoView({ block: 'center' }); }
+    return () => { paint('read', []); paint('quoted', []); };
+  }, [view, target, page, d]);
+  const copy = async () => {
+    const whole = d.content.map((x) => x.content).join('\n\n');
+    if (!(await copyText(whole))) { toast({ text: t('Copying failed. Select the text by hand.'), error: true }); return; }
+    toast({ text: t('Text copied.|Text of all {n} pages copied.', { n }) });
   };
   if (!p) return null;
-  const image = `/api/pages/${p.id}/image${p.recadree ? '?recadree' : ''}`; // une autre adresse, pour que l'image change à l'écran
-  const photoEntiere = () => void appeler<Doc>('DELETE', `/api/pages/${p.id}/recadrage`).then(rafraichir).catch((e) => avis({ texte: messageDe(e), erreur: true }));
-  const pager = n > 1 && <div className="pager"><button type="button" className="rond blanc" aria-label={t('Page précédente')} disabled={page === 1} onClick={() => setPage(page - 1)}><Icone nom="back" /></button><span>{t('Page {page} sur {total}', { page, total: n })}</span><button type="button" className="rond blanc" aria-label={t('Page suivante')} disabled={page === n} onClick={() => setPage(page + 1)}><Icone nom="next" /></button></div>;
-  return <section aria-label={t('Document')} className="lecteur"><div className="rangee"><div className="onglets">{(['page', 'contenu'] as const).map((v) => <button key={v} type="button" aria-pressed={vue === v} onClick={() => setVue(v)}>{v === 'page' ? t('Page') : t('Contenu')}</button>)}</div>{pager}{vue === 'page' ? <button type="button" className="bouton blanc" onClick={() => setGrand(true)}>{t('Agrandir')}</button> : <button type="button" className="bouton blanc" onClick={() => void copier()}>{t('Copier')}</button>}</div>
-    {vue === 'page' ? <button type="button" className="feuille" aria-label={t('Agrandir la page {page}', { page })} onClick={() => setGrand(true)}><img src={image} alt={t('Page {page} du document', { page })} /></button>
-      : <div ref={texte} className="contenu" tabIndex={0} role="region" aria-label={t('Contenu de la page {page}', { page })}><Markdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <span>{alt}</span>, a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer nofollow">{children}</a>, h1: 'h3', h2: 'h3', h3: 'h4' }}>{p.contenu || t('*Page vide*')}</Markdown></div>}
-    {vue === 'page' && p.recadree && <button type="button" className="bouton souligne" onClick={photoEntiere}>{t('Mal recadrée ? Remettre la photo entière')}</button>}
-    {grand && <Dialogue large titre={t('Page {page} sur {total}', { page, total: n })} fermer={() => setGrand(false)}><div className="rangee">{pager}<button type="button" className="bouton contour" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? t('Page entière') : t('Taille réelle')}</button><a className="bouton nu" href={`/api/fichiers/${p.fichier}`} download>{t('Télécharger l’original')}</a></div><div className={`loupe ${zoom ? 'zoom' : ''}`} tabIndex={0} role="region" aria-label={t('Page agrandie')}><img src={image} alt={t('Page {page} du document', { page })} /></div></Dialogue>}</section>;
+  const image = `/api/pages/${p.id}/image${p.cropped ? '?cropped' : ''}`; // another address, so that the image changes on screen
+  const wholePhoto = () => void call<Doc>('DELETE', `/api/pages/${p.id}/crop`).then(refresh).catch((e) => toast({ text: messageOf(e), error: true }));
+  const pager = n > 1 && <div className="pager"><button type="button" className="round white" aria-label={t('Previous page')} disabled={page === 1} onClick={() => setPage(page - 1)}><Icon name="back" /></button><span>{t('Page {page} of {total}', { page, total: n })}</span><button type="button" className="round white" aria-label={t('Next page')} disabled={page === n} onClick={() => setPage(page + 1)}><Icon name="next" /></button></div>;
+  return <section aria-label={t('Document')} className="viewer"><div className="row"><div className="tabs">{(['page', 'content'] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{v === 'page' ? t('Page') : t('Text')}</button>)}</div>{pager}{view === 'page' ? <button type="button" className="button white" onClick={() => setBig(true)}>{t('Enlarge')}</button> : <button type="button" className="button white" onClick={() => void copy()}>{t('Copy')}</button>}</div>
+    {view === 'page' ? <button type="button" className="sheet" aria-label={t('Enlarge page {page}', { page })} onClick={() => setBig(true)}><img src={image} alt={t('Page {page} of the document', { page })} /></button>
+      : <div ref={text} className="content" tabIndex={0} role="region" aria-label={t('Text of page {page}', { page })}><Markdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <span>{alt}</span>, a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer nofollow">{children}</a>, h1: 'h3', h2: 'h3', h3: 'h4' }}>{p.content || t('*Empty page*')}</Markdown></div>}
+    {view === 'page' && p.cropped && <button type="button" className="button underlined" onClick={wholePhoto}>{t('Badly cropped? Restore the whole photo')}</button>}
+    {big && <Dialog large title={t('Page {page} of {total}', { page, total: n })} close={() => setBig(false)}><div className="row">{pager}<button type="button" className="button outline" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? t('Whole page') : t('Actual size')}</button><a className="button plain" href={`/api/files/${p.file}`} download>{t('Download the original')}</a></div><div className={`magnifier ${zoom ? 'zoom' : ''}`} tabIndex={0} role="region" aria-label={t('Enlarged page')}><img src={image} alt={t('Page {page} of the document', { page })} /></div></Dialog>}</section>;
 };
 
-const Proches = ({ id }: { id: number }) => {
-  const { data } = useQuery({ queryKey: ['proches', id], queryFn: lire<Resume[]>(`/api/documents/${id}/proches`) });
+const Similar = ({ id }: { id: number }) => {
+  const { data } = useQuery({ queryKey: ['similar', id], queryFn: read<Summary[]>(`/api/documents/${id}/similar`) });
   if (!data?.length) return null;
-  return <section aria-labelledby="t-proches" className="proches"><h2 id="t-proches">{t('Documents proches')}</h2>{data.map((d) => <Link key={d.id} href={`/documents/${d.id}`}><Vignette page={d.premiere_page} taille="mini" /><span className="pile serre"><strong>{d.titre}</strong><span className="discret">{[d.domaine, d.date && jour(d.date)].filter(Boolean).join(', ')}</span></span></Link>)}</section>;
+  return <section aria-labelledby="t-similar" className="similar"><h2 id="t-similar">{t('Similar documents')}</h2>{data.map((d) => <Link key={d.id} href={`/documents/${d.id}`}><Thumbnail page={d.first_page} size="mini" /><span className="stack tight"><strong>{d.title}</strong><span className="muted">{[d.category, d.date && formatDay(d.date)].filter(Boolean).join(', ')}</span></span></Link>)}</section>;
 };
 
-const Separer = ({ envoi, fermer }: { envoi: string; fermer: () => void }) => {
-  const client = useQueryClient(), avis = useAvis(), [, aller] = useLocation(), { data, error } = useQuery({ queryKey: ['pages', envoi], queryFn: lire<{ id: number; document: number | null }[]>(`/api/envois/${envoi}/pages`), staleTime: 0 });
-  const [coupes, setCoupes] = useState<Set<number> | null>(null), [erreur, setErreur] = useState<string | null>(null);
-  if (error) return <Dialogue titre={t('Séparer les documents')} fermer={fermer}><Alerte>{messageDe(error)}</Alerte></Dialogue>;
+const Split = ({ upload, close }: { upload: string; close: () => void }) => {
+  const client = useQueryClient(), toast = useToast(), [, go] = useLocation(), { data, error } = useQuery({ queryKey: ['pages', upload], queryFn: read<{ id: number; document: number | null }[]>(`/api/uploads/${upload}/pages`), staleTime: 0 });
+  const [splits, setSplits] = useState<Set<number> | null>(null), [failure, setFailure] = useState<string | null>(null);
+  if (error) return <Dialog title={t('Split the documents')} close={close}><Notice>{messageOf(error)}</Notice></Dialog>;
   if (!data) return null;
-  const actuelles = coupes ?? new Set(data.flatMap((p, i) => (i && p.document !== data[i - 1]!.document ? [i + 1] : [])));
+  const current = splits ?? new Set(data.flatMap((p, i) => (i && p.document !== data[i - 1]!.document ? [i + 1] : [])));
   let n = 1;
-  const valider = async () => {
-    try { await appeler<Envoi>('POST', `/api/envois/${envoi}/recouper`, { coupes: [...actuelles].sort((a, b) => a - b) }); client.removeQueries({ queryKey: ['document'] }); void client.invalidateQueries(); avis({ texte: t('Les pages sont séparées, classement en cours.') }); aller('/'); } catch (e) { setErreur(messageDe(e)); }
+  const validate = async () => {
+    try { await call<Upload>('POST', `/api/uploads/${upload}/split`, { splits: [...current].sort((a, b) => a - b) }); client.removeQueries({ queryKey: ['document'] }); void client.invalidateQueries(); toast({ text: t('The pages have been split, filing in progress.') }); go('/'); } catch (e) { setFailure(messageOf(e)); }
   };
-  return <Dialogue large titre={t('Séparer les documents')} fermer={fermer}>{data.length === 1 ? <p>{t('Cet envoi n’a qu’une page, il n’y a rien à séparer.')}</p> : <>
-    <p>{t('Voici les {n} pages reçues ensemble. Cochez celles qui commencent un nouveau document. Vos corrections sur ces documents seront à refaire.', { n: data.length })}</p>
-    <ol className="coupes">{data.map((p, i) => { if (i && actuelles.has(i + 1)) n++; return <li key={p.id} data-pair={n % 2 === 0 || undefined}><Vignette page={p.id} taille="grande" /><span className="discret">{t('Page {page}, document {document}', { page: i + 1, document: n })}</span>{i > 0 && <label><input type="checkbox" checked={actuelles.has(i + 1)} onChange={() => { const s = new Set(actuelles); if (!s.delete(i + 1)) s.add(i + 1); setCoupes(s); }} />{t('Nouveau document')}</label>}</li>; })}</ol>
-    {erreur && <Alerte>{erreur}</Alerte>}<div className="rangee"><button type="button" className="bouton plein" disabled={!coupes} onClick={() => void valider()}>{t('Tout réunir en un document|Séparer en {n} documents', { n })}</button><button type="button" className="bouton nu" onClick={fermer}>{t('Annuler')}</button></div></>}</Dialogue>;
+  return <Dialog large title={t('Split the documents')} close={close}>{data.length === 1 ? <p>{t('This upload has a single page, there is nothing to split.')}</p> : <>
+    <p>{t('Here are the {n} pages received together. Tick the ones that start a new document. You will have to redo your corrections on these documents.', { n: data.length })}</p>
+    <ol className="splits">{data.map((p, i) => { if (i && current.has(i + 1)) n++; return <li key={p.id} data-pair={n % 2 === 0 || undefined}><Thumbnail page={p.id} size="large" /><span className="muted">{t('Page {page}, document {document}', { page: i + 1, document: n })}</span>{i > 0 && <label><input type="checkbox" checked={current.has(i + 1)} onChange={() => { const s = new Set(current); if (!s.delete(i + 1)) s.add(i + 1); setSplits(s); }} />{t('New document')}</label>}</li>; })}</ol>
+    {failure && <Notice>{failure}</Notice>}<div className="row"><button type="button" className="button filled" disabled={!splits} onClick={() => void validate()}>{t('Merge into one document|Split into {n} documents', { n })}</button><button type="button" className="button plain" onClick={close}>{t('Cancel')}</button></div></>}</Dialog>;
 };

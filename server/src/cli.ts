@@ -1,86 +1,86 @@
-// Petit client pour essayer le serveur avant l'arrivée du web et de Telegram.
+// Small command-line client for the server.
 import fs from 'node:fs';
 import path from 'node:path';
-import { setTimeout as attendre } from 'node:timers/promises';
-import { langue } from '@cartafol/core/shared/i18n.ts';
-import { raison } from '@cartafol/core/shared/text.ts';
-import { chargerEnv, lireConfig } from './config.ts';
-import { enClair, enLangue, langueSysteme, t } from './i18n.ts';
-import { montrerLien } from './link.ts';
+import { setTimeout as wait } from 'node:timers/promises';
+import { language } from '@cartafol/core/shared/i18n.ts';
+import { describeReason } from '@cartafol/core/shared/text.ts';
+import { loadEnv, readConfig } from './config.ts';
+import { toText, inLanguage, systemLanguage, t } from './i18n.ts';
+import { showLink } from './link.ts';
 
-type Doc = { id: number; titre: string; description: string; domaine: string | null; espace: string | null; emetteur: string | null; date: string | null; pages: number; etat: string; raisons: string[] };
-type Champ = { cle: string; valeur: string; probleme: string | null };
-type Envoi = { id: string | null; etat: string; erreur: string | null; attente: string | null; pages: number; pages_lues: number; documents: Doc[]; doublons?: { nom: string }[] };
+type Doc = { id: number; title: string; description: string; category: string | null; space: string | null; sender: string | null; date: string | null; pages: number; status: string; reasons: string[] };
+type Field = { key: string; value: string; problem: string | null };
+type Upload = { id: string | null; status: string; error: string | null; waiting_reason: string | null; pages: number; pages_read: number; documents: Doc[]; duplicates?: { name: string }[] };
 
-chargerEnv();
-const principal = async () => {
-  const config = lireConfig();
-  const base = `http://127.0.0.1:${config.PORT}`;
-  const jeton = () => {
+loadEnv();
+const main = async () => {
+  const config = readConfig();
+  const baseUrl = `http://127.0.0.1:${config.PORT}`;
+  const token = () => {
     if (config.CARTAFOL_TOKEN) return config.CARTAFOL_TOKEN;
-    try { return fs.readFileSync(path.join(config.CARTAFOL_DATA, 'token.txt'), 'utf8').trim(); } catch { throw new Error(t('Jeton introuvable : lancez d’abord « npm start ».')); }
+    try { return fs.readFileSync(path.join(config.CARTAFOL_DATA, 'token.txt'), 'utf8').trim(); } catch { throw new Error(t('Token not found: run “npm start” first.')); }
   };
   const api = async <T>(url: string, init: RequestInit = {}): Promise<T> => {
-    const r = await fetch(base + url, { ...init, headers: { Authorization: `Bearer ${jeton()}`, 'Accept-Language': langue() } }).catch(() => { throw new Error(t('Le serveur ne répond pas sur {adresse}. Lancez « npm start » dans un autre terminal.', { adresse: base })); });
+    const r = await fetch(baseUrl + url, { ...init, headers: { Authorization: `Bearer ${token()}`, 'Accept-Language': language() } }).catch(() => { throw new Error(t('The server is not answering on {address}. Run “npm start” in another terminal.', { address: baseUrl })); });
     if (r.status === 204) return undefined as T;
-    const corps = await r.json() as T & { erreur?: string };
-    if (!r.ok) throw new Error(corps.erreur ?? t('Erreur {code}', { code: r.status }));
-    return corps;
+    const body = await r.json() as T & { error?: string };
+    if (!r.ok) throw new Error(body.error ?? t('Error {code}', { code: r.status }));
+    return body;
   };
-  const montrer = (d: Doc) => {
-    console.log(`\n[${d.id}] ${d.titre}`);
-    console.log(`    ${[d.domaine, d.espace, d.emetteur, d.date, t('{n} page|{n} pages', { n: d.pages })].filter(Boolean).join(' · ')}`);
+  const show = (d: Doc) => {
+    console.log(`\n[${d.id}] ${d.title}`);
+    console.log(`    ${[d.category, d.space, d.sender, d.date, t('{n} page|{n} pages', { n: d.pages })].filter(Boolean).join(' · ')}`);
     if (d.description) console.log(`    ${d.description}`);
-    if (d.raisons.length) console.log(`    ${t('À vérifier : {raisons}', { raisons: d.raisons.map(raison).join(', ') })}`);
+    if (d.reasons.length) console.log(`    ${t('To review: {reasons}', { reasons: d.reasons.map(describeReason).join(', ') })}`);
   };
 
-  const [mot = '', ...suite] = process.argv.slice(2), args = suite.filter((a) => !a.startsWith('--space=')), voulu = suite.find((a) => a.startsWith('--space='))?.slice(8) ?? process.env.npm_config_space, ALIAS: Record<string, string> = { send: 'envoyer', search: 'chercher', show: 'voir', link: 'relier', accounts: 'comptes', unlink: 'delier', forget: 'oublier' }, commande = ALIAS[mot] ?? mot;
-  /** Le numéro de l'espace demandé par « --space=Nom ». Sans « -- » devant, npm garde l'option pour lui et la met dans l'environnement. */
-  const espace = async () => {
-    if (voulu === undefined) return null;
-    const tous = await api<{ id: number; nom: string }[]>('/api/espaces'), e = tous.find((x) => x.nom.toLowerCase() === voulu.toLowerCase());
-    if (!e) throw new Error(t('Espace inconnu : {nom}. Vos espaces : {espaces}.', { nom: voulu, espaces: tous.map((x) => x.nom).join(', ') }));
+  const [command = '', ...rest] = process.argv.slice(2), args = rest.filter((a) => !a.startsWith('--space=')), wanted = rest.find((a) => a.startsWith('--space='))?.slice(8) ?? process.env.npm_config_space;
+  /** The id of the space requested with "--space=Name". Without a "--" before it, npm keeps the option for itself and puts it in the environment. */
+  const space = async () => {
+    if (wanted === undefined) return null;
+    const all = await api<{ id: number; name: string }[]>('/api/spaces'), e = all.find((x) => x.name.toLowerCase() === wanted.toLowerCase());
+    if (!e) throw new Error(t('Unknown space: {name}. Your spaces: {spaces}.', { name: wanted, spaces: all.map((x) => x.name).join(', ') }));
     return String(e.id);
   };
-  if (commande === 'envoyer' && args.length) {
-    const f = new FormData(), dans = await espace();
-    if (dans) f.append('espace', dans);
-    // npm lance ce programme à la racine du projet : repartir du dossier de l'utilisateur.
-    for (const a of args) { const p = path.resolve(process.env.INIT_CWD ?? '.', a); if (!fs.existsSync(p)) throw new Error(t('Fichier introuvable : {fichier}', { fichier: p })); f.append('fichiers', await fs.openAsBlob(p), path.basename(p)); }
-    let e = await api<Envoi>('/api/envois', { method: 'POST', body: f });
-    for (const d of e.doublons ?? []) console.log(t('Déjà enregistré : {nom}', { nom: d.nom }));
-    const debut = Date.now();
-    let dit = '';
-    while (e.etat === 'en_cours') {
-      const message = e.attente ? t('En attente : {raison}', { raison: e.attente }) : e.pages_lues < e.pages || !e.pages ? t('Lecture…') : t('Classement…');
-      if (message !== dit) console.log(dit = message);
-      if (e.attente) { console.log(t('L’envoi est gardé, le serveur réessaiera tout seul.')); break; }
-      await attendre(500);
-      e = await api<Envoi>(`/api/envois/${e.id}`);
+  if (command === 'send' && args.length) {
+    const f = new FormData(), within = await space();
+    if (within) f.append('space', within);
+    // npm starts this program at the project root: go back to the user's folder.
+    for (const a of args) { const p = path.resolve(process.env.INIT_CWD ?? '.', a); if (!fs.existsSync(p)) throw new Error(t('File not found: {file}', { file: p })); f.append('files', await fs.openAsBlob(p), path.basename(p)); }
+    let e = await api<Upload>('/api/uploads', { method: 'POST', body: f });
+    for (const d of e.duplicates ?? []) console.log(t('Already saved: {name}', { name: d.name }));
+    const start = Date.now();
+    let said = '';
+    while (e.status === 'reading') {
+      const message = e.waiting_reason ? t('On hold: {reason}', { reason: e.waiting_reason }) : e.pages_read < e.pages || !e.pages ? t('Reading…') : t('Filing…');
+      if (message !== said) console.log(said = message);
+      if (e.waiting_reason) { console.log(t('The upload is kept, the server will try again by itself.')); break; }
+      await wait(500);
+      e = await api<Upload>(`/api/uploads/${e.id}`);
     }
-    if (e.etat === 'echec') throw new Error(t('Lecture impossible : {erreur}', { erreur: e.erreur ?? '' }));
-    if (e.etat === 'termine') { e.documents.forEach(montrer); console.log(`\n${t('Terminé en {duree} s.', { duree: Math.round((Date.now() - debut) / 100) / 10 })}`); }
-  } else if (commande === 'chercher' && args.length) {
-    const r = await api<{ sens: boolean; resultats: { page: number; document: Doc }[] }>(`/api/recherche?${new URLSearchParams({ q: args.join(' '), espaces: await espace() ?? '' })}`);
-    if (!r.sens) console.log(t('Recherche par mots seulement : le modèle de recherche ne répond pas.'));
-    if (!r.resultats.length) console.log(t('Aucun document trouvé.'));
-    for (const x of r.resultats) montrer(x.document);
-  } else if (commande === 'voir' && args.length === 1) {
-    const d = await api<Doc & { champs: Champ[]; contenu: { page: number; contenu: string }[] }>(`/api/documents/${encodeURIComponent(args[0]!)}`);
-    montrer(d);
-    for (const c of d.champs) console.log(`    ${c.probleme ? t('{champ} : {valeur} (à vérifier, {probleme})', { champ: c.cle, valeur: c.valeur, probleme: { m: c.probleme } }) : t('{champ} : {valeur}', { champ: c.cle, valeur: c.valeur })}`);
-    for (const p of d.contenu) console.log(`\n--- page ${p.page} ---\n${p.contenu}`);
-  } else if (commande === 'relier') {
-    await montrerLien((await api<{ lien: string }>('/api/telegram/lien', { method: 'POST' })).lien);
-  } else if (commande === 'comptes') {
-    const { comptes } = await api<{ comptes: { id: number; nom: string }[] }>('/api/telegram');
-    console.log(comptes.map((c) => `${c.id} : ${c.nom}`).join('\n') || t('Aucun compte Telegram relié.'));
-  } else if (commande === 'delier' && args.length === 1) {
-    await api(`/api/telegram/comptes/${encodeURIComponent(args[0]!)}`, { method: 'DELETE' });
-    console.log(t('Compte retiré : le bot ne lui répond plus.'));
-  } else if (commande === 'oublier') {
-    await api('/api/compte', { method: 'DELETE' });
-    console.log(t('Mot de passe effacé. Ouvrez l’interface pour en choisir un nouveau.'));
-  } else { console.log(t('Commandes : envoyer <fichiers…> | chercher <mots…> | voir <numéro> | relier | comptes | delier <numéro> | oublier (le mot de passe). Option pour envoyer et chercher : --space=<espace>')); process.exitCode = 1; }
+    if (e.status === 'failed') throw new Error(t('Could not read: {error}', { error: e.error ?? '' }));
+    if (e.status === 'done') { e.documents.forEach(show); console.log(`\n${t('Done in {duration} s.', { duration: Math.round((Date.now() - start) / 100) / 10 })}`); }
+  } else if (command === 'search' && args.length) {
+    const r = await api<{ by_meaning: boolean; results: { page: number; document: Doc }[] }>(`/api/search?${new URLSearchParams({ q: args.join(' '), spaces: await space() ?? '' })}`);
+    if (!r.by_meaning) console.log(t('Word search only: the search model is not answering.'));
+    if (!r.results.length) console.log(t('No documents found.'));
+    for (const x of r.results) show(x.document);
+  } else if (command === 'show' && args.length === 1) {
+    const d = await api<Doc & { fields: Field[]; content: { page: number; content: string }[] }>(`/api/documents/${encodeURIComponent(args[0]!)}`);
+    show(d);
+    for (const c of d.fields) console.log(`    ${c.problem ? t('{field}: {value} (to review, {problem})', { field: c.key, value: c.value, problem: { m: c.problem } }) : t('{field}: {value}', { field: c.key, value: c.value })}`);
+    for (const p of d.content) console.log(`\n--- page ${p.page} ---\n${p.content}`);
+  } else if (command === 'link') {
+    await showLink((await api<{ link: string }>('/api/telegram/link', { method: 'POST' })).link);
+  } else if (command === 'accounts') {
+    const { accounts } = await api<{ accounts: { id: number; name: string }[] }>('/api/telegram');
+    console.log(accounts.map((c) => `${c.id}: ${c.name}`).join('\n') || t('No linked Telegram account.'));
+  } else if (command === 'unlink' && args.length === 1) {
+    await api(`/api/telegram/accounts/${encodeURIComponent(args[0]!)}`, { method: 'DELETE' });
+    console.log(t('Account removed: the bot no longer answers it.'));
+  } else if (command === 'forget') {
+    await api('/api/account', { method: 'DELETE' });
+    console.log(t('Password cleared. Open the web interface to choose a new one.'));
+  } else { console.log(t('Commands: send <files…> | search <words…> | show <number> | link | accounts | unlink <number> | forget (the password). Option for send and search: --space=<space>')); process.exitCode = 1; }
 };
-await enLangue(langueSysteme(), () => principal().catch((e: unknown) => { console.error(enClair(e)); process.exitCode = 1; }));
+await inLanguage(systemLanguage(), () => main().catch((e: unknown) => { console.error(toText(e)); process.exitCode = 1; }));

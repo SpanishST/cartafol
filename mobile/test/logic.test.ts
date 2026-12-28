@@ -1,150 +1,158 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Fiche } from '../../core/src/shared/contract.ts';
-import { brancherLangue } from '../../core/src/shared/i18n.ts';
-import { FICHIERS } from '../../core/src/shared/translations.ts';
-import { enClair } from '../src/logic/i18n.ts';
-import { lireContenu } from '../src/logic/content.ts';
-import { creerFile, type Lot, type Reponse, type Reseau } from '../src/logic/queue.ts';
-import { espaceChoisi } from '../src/logic/spaces.ts';
-import { lireAdresse, lireCode } from '../src/logic/link.ts';
-import { comparer, lireDate, remplir } from '../src/logic/form.ts';
+import type { Details } from '../../core/src/shared/contract.ts';
+import { connectLanguage } from '../../core/src/shared/i18n.ts';
+import { LOCALES } from '../../core/src/shared/translations.ts';
+import { toText } from '../src/logic/i18n.ts';
+import { parseContent } from '../src/logic/content.ts';
+import { batchFromFrench, linkFromFrench } from '../src/logic/french-storage.ts';
+import { createQueue, type Batch, type Reply, type Network } from '../src/logic/queue.ts';
+import { chosenSpace } from '../src/logic/spaces.ts';
+import { parseAddress, parseCode } from '../src/logic/link.ts';
+import { compare, parseDate, fill } from '../src/logic/form.ts';
 
-const lot = (id: string, n = 3, plus: Partial<Lot> = {}): Lot => ({ id, cree_le: new Date().toISOString(), pages: Array.from({ length: n }, (_, i) => ({ fichier: `${id}/${i + 1}`, nom: `page ${i + 1}.jpg`, envoyee: false })), coupes: null, etat: 'attente', erreur: null, doublons: [], suivi: true, ...plus });
-const monde = (o: { lie?: boolean } = {}) => {
-  const disque = new Map<string, Lot>(), effaces: string[] = [], pages: string[] = [], recus = new Set<string>();
+const batch = (id: string, n = 3, extra: Partial<Batch> = {}): Batch => ({ id, created_at: new Date().toISOString(), pages: Array.from({ length: n }, (_, i) => ({ file: `${id}/${i + 1}`, name: `page ${i + 1}.jpg`, sent: false })), splits: null, status: 'waiting', error: null, duplicates: [], tracked: true, ...extra });
+const world = (o: { paired?: boolean } = {}) => {
+  const disk = new Map<string, Batch>(), erased: string[] = [], pages: string[] = [], received = new Set<string>();
   const m = {
-    disque, effaces, pages, lie: o.lie ?? true, avant: async (_: string): Promise<Reponse | void> => {},
-    reseau: {
-      async page(id, n) { const r = await m.avant(`page ${id}/${n}`); if (r) return r; pages.push(`${id}/${n}`); recus.add(`${id}/${n}`); return { code: 204, corps: null }; },
-      async terminer(id, { noms }) { const r = await m.avant(`terminer ${id}`); if (r) return r; const manquantes = noms.map((_, i) => i + 1).filter((n) => !recus.has(`${id}/${n}`)); return manquantes.length ? { code: 409, corps: { manquantes } } : { code: 202, corps: { id, doublons: [] } }; },
-    } satisfies Reseau,
-    recus,
-    ouvrir: () => creerFile({ lister: async () => structuredClone([...disque.values()]), ecrire: async (l) => { disque.set(l.id, structuredClone(l)); }, effacerPages: async (l) => { effaces.push(l.id); }, supprimer: async (l) => { disque.delete(l.id); } }, () => (m.lie ? m.reseau : null)),
+    disk, erased, pages, paired: o.paired ?? true, before: async (_: string): Promise<Reply | void> => {},
+    network: {
+      async page(id, n) { const r = await m.before(`page ${id}/${n}`); if (r) return r; pages.push(`${id}/${n}`); received.add(`${id}/${n}`); return { code: 204, body: null }; },
+      async finish(id, { names }) { const r = await m.before(`finish ${id}`); if (r) return r; const missing = names.map((_, i) => i + 1).filter((n) => !received.has(`${id}/${n}`)); return missing.length ? { code: 409, body: { missing } } : { code: 202, body: { id, duplicates: [] } }; },
+    } satisfies Network,
+    received,
+    open: () => createQueue({ list: async () => structuredClone([...disk.values()]), write: async (l) => { disk.set(l.id, structuredClone(l)); }, erasePages: async (l) => { erased.push(l.id); }, remove: async (l) => { disk.delete(l.id); } }, () => (m.paired ? m.network : null)),
   };
   return m;
 };
 
-test('file : coupure au milieu, app fermée, puis reprise sans renvoyer les pages reçues', async () => {
-  const m = monde(), f = m.ouvrir();
-  await f.garder(lot('a'));
-  m.avant = async (q) => { if (q === 'page a/3') throw new Error('réseau perdu'); };
-  await f.pousser();
-  assert.equal(f.lots()[0]!.etat, 'attente');
-  assert.match(f.lots()[0]!.erreur!, /injoignable/);
-  assert.deepEqual(m.effaces, [], 'rien n’est effacé avant l’accord du serveur');
-  m.avant = async () => {};
-  const g = m.ouvrir();
-  await g.charger(); await g.pousser();
+test('queue: outage halfway, app closed, then resume without sending received pages again', async () => {
+  const m = world(), f = m.open();
+  await f.keep(batch('a'));
+  m.before = async (q) => { if (q === 'page a/3') throw new Error('network lost'); };
+  await f.push();
+  assert.equal(f.batches()[0]!.status, 'waiting');
+  assert.match(f.batches()[0]!.error!, /Server unreachable/);
+  assert.deepEqual(m.erased, [], 'nothing is erased before the server agrees');
+  m.before = async () => {};
+  const g = m.open();
+  await g.load(); await g.push();
   assert.deepEqual(m.pages, ['a/1', 'a/2', 'a/3']);
-  assert.equal(g.lots()[0]!.etat, 'recu');
-  assert.equal(g.lots()[0]!.erreur, null);
-  assert.deepEqual(m.effaces, ['a']);
+  assert.equal(g.batches()[0]!.status, 'received');
+  assert.equal(g.batches()[0]!.error, null);
+  assert.deepEqual(m.erased, ['a']);
 });
-test('file : le serveur a perdu des pages, elles repartent', async () => {
-  const m = monde(), f = m.ouvrir();
-  let vide = false;
-  m.avant = async (q) => { if (q.startsWith('terminer') && !vide) { vide = true; m.recus.clear(); m.recus.add('a/2'); } };
-  await f.garder(lot('a')); await f.pousser();
+test('queue: the server lost pages, they are sent again', async () => {
+  const m = world(), f = m.open();
+  let empty = false;
+  m.before = async (q) => { if (q.startsWith('finish') && !empty) { empty = true; m.received.clear(); m.received.add('a/2'); } };
+  await f.keep(batch('a')); await f.push();
   assert.deepEqual(m.pages, ['a/1', 'a/2', 'a/3', 'a/1', 'a/3']);
-  assert.equal(f.lots()[0]!.etat, 'recu');
+  assert.equal(f.batches()[0]!.status, 'received');
 });
-test('file : un serveur qui perd toujours tout ne fait pas boucler le téléphone', async () => {
-  const m = monde(), f = m.ouvrir();
-  m.avant = async (q) => { if (q.startsWith('terminer')) m.recus.clear(); };
-  await f.garder(lot('a', 1)); await f.pousser();
-  assert.equal(f.lots()[0]!.etat, 'attente');
+test('queue: a server that keeps losing everything does not make the phone loop', async () => {
+  const m = world(), f = m.open();
+  m.before = async (q) => { if (q.startsWith('finish')) m.received.clear(); };
+  await f.keep(batch('a', 1)); await f.push();
+  assert.equal(f.batches()[0]!.status, 'waiting');
   assert.equal(m.pages.length, 4);
 });
-test('file : une page refusée n’arrête pas les autres envois, un téléphone retiré garde tout', async () => {
-  const m = monde(), f = m.ouvrir();
-  m.avant = async (q) => (q === 'terminer a' ? { code: 415, corps: { erreur: 'format non pris en charge' } } : undefined);
-  await f.garder(lot('a', 1)); await f.garder(lot('b', 1)); await f.garder(lot('c', 1, { etat: 'brouillon' }));
-  await f.pousser();
-  assert.deepEqual(f.lots().map((l) => l.etat), ['refuse', 'recu', 'brouillon']);
-  assert.deepEqual(m.effaces, ['b']);
-  m.avant = async () => ({ code: 401, corps: { erreur: 'x' } });
-  await f.garder(lot('d', 1)); await f.pousser();
-  assert.match(f.lots().at(-1)!.erreur!, /plus relié/);
-  m.lie = false; await f.pousser();
-  assert.equal(f.lots().at(-1)!.etat, 'attente');
+test('queue: a refused page does not stop the other uploads, a removed phone keeps everything', async () => {
+  const m = world(), f = m.open();
+  m.before = async (q) => (q === 'finish a' ? { code: 415, body: { error: 'unsupported format' } } : undefined);
+  await f.keep(batch('a', 1)); await f.keep(batch('b', 1)); await f.keep(batch('c', 1, { status: 'draft' }));
+  await f.push();
+  assert.deepEqual(f.batches().map((l) => l.status), ['refused', 'received', 'draft']);
+  assert.deepEqual(m.erased, ['b']);
+  m.before = async () => ({ code: 401, body: { error: 'x' } });
+  await f.keep(batch('d', 1)); await f.push();
+  assert.match(f.batches().at(-1)!.error!, /no longer linked/);
+  m.paired = false; await f.push();
+  assert.equal(f.batches().at(-1)!.status, 'waiting');
 });
-test('file : appels simultanés, ajout et suppression pendant l’envoi', async () => {
-  const m = monde(), f = m.ouvrir();
-  await f.garder(lot('a', 2));
-  m.avant = async (q) => { if (q === 'page a/1') { await f.garder(lot('b', 1)); void f.pousser(); } if (q === 'page b/1') await f.supprimer('b'); };
-  await Promise.all([f.pousser(), f.pousser()]);
+test('queue: simultaneous calls, adding and deleting during the upload', async () => {
+  const m = world(), f = m.open();
+  await f.keep(batch('a', 2));
+  m.before = async (q) => { if (q === 'page a/1') { await f.keep(batch('b', 1)); void f.push(); } if (q === 'page b/1') await f.remove('b'); };
+  await Promise.all([f.push(), f.push()]);
   assert.deepEqual(m.pages, ['a/1', 'a/2', 'b/1']);
-  assert.deepEqual(f.lots().map((l) => [l.id, l.etat]), [['a', 'recu']]);
-  assert.equal(m.disque.has('b'), false, 'un lot supprimé pendant l’envoi ne réapparaît pas');
+  assert.deepEqual(f.batches().map((l) => [l.id, l.status]), [['a', 'received']]);
+  assert.equal(m.disk.has('b'), false, 'a batch deleted during the upload does not come back');
 });
-test('file : les vieux envois reçus sont oubliés, tout doublon est signalé', async () => {
-  const m = monde(), f = m.ouvrir();
-  m.disque.set('v', lot('v', 1, { etat: 'recu', cree_le: '2020-01-01T00:00:00Z' })); m.disque.set('w', lot('w', 1, { cree_le: '2020-01-01T00:00:00Z' }));
-  await f.charger();
-  assert.deepEqual(f.lots().map((l) => l.id), ['w']);
-  m.avant = async (q) => (q.startsWith('terminer') ? { code: 200, corps: { id: null, doublons: [{ nom: 'page 1.jpg', envoi: 'x' }] } } : undefined);
-  await f.pousser();
-  assert.deepEqual([f.lots()[0]!.suivi, f.lots()[0]!.doublons], [false, ['page 1.jpg']]);
-});
-
-test('espaces : le dernier choix s’il existe encore, et il part avec l’envoi', async () => {
-  const e = (id: number, protege = 0) => ({ id, nom: String(id), protege, documents: 0 });
-  assert.equal(espaceChoisi([e(1, 1)], 1), null);
-  assert.equal(espaceChoisi([], 3), null);
-  assert.equal(espaceChoisi([e(1, 1), e(2)], undefined, 2), 2);
-  assert.equal(espaceChoisi([e(1, 1), e(2)], 9, null), 1);
-  const recus: object[] = [], disque = new Map<string, Lot>();
-  const f = creerFile({ lister: async () => [lot('a', 1, { espace: 2 }), lot('b', 1)], ecrire: async (l) => { disque.set(l.id, l); }, effacerPages: async () => {}, supprimer: async () => {} },
-    () => ({ page: async () => ({ code: 204, corps: null }), terminer: async (id, corps) => { recus.push([id, corps.espace]); return { code: 202, corps: { id, doublons: [] } }; } }));
-  await f.charger(); await f.pousser();
-  assert.deepEqual(recus, [['a', 2], ['b', undefined]]);
+test('queue: old received uploads are forgotten, every duplicate is reported', async () => {
+  const m = world(), f = m.open();
+  m.disk.set('v', batch('v', 1, { status: 'received', created_at: '2020-01-01T00:00:00Z' })); m.disk.set('w', batch('w', 1, { created_at: '2020-01-01T00:00:00Z' }));
+  await f.load();
+  assert.deepEqual(f.batches().map((l) => l.id), ['w']);
+  m.before = async (q) => (q.startsWith('finish') ? { code: 200, body: { id: null, duplicates: [{ name: 'page 1.jpg', upload: 'x' }] } } : undefined);
+  await f.push();
+  assert.deepEqual([f.batches()[0]!.tracked, f.batches()[0]!.duplicates], [false, ['page 1.jpg']]);
 });
 
-test('liaison : adresses et codes', () => {
-  assert.equal(lireAdresse('192.168.1.5:8080'), 'http://192.168.1.5:8080');
-  assert.equal(lireAdresse(' https://Papiers.Maison.lan/recherche?q=1 '), 'https://papiers.maison.lan');
-  assert.equal(lireAdresse('papiers.exemple.fr'), 'https://papiers.exemple.fr');
-  assert.equal(lireAdresse('nas:8080'), 'http://nas:8080');
-  assert.equal(lireAdresse('nas'), 'http://nas');
-  for (const x of ['', 'ftp://a', 'http://', 'https://moi@pirate.fr', 'a b c://']) assert.equal(x === 'a b c://' ? null : lireAdresse(x), null, x);
-  assert.deepEqual(lireCode('cartafol://link?serveur=http%3A%2F%2F192.168.1.5%3A8080&code=abcDEF_-123456'), { serveur: 'http://192.168.1.5:8080', code: 'abcDEF_-123456' });
-  for (const x of ['https://exemple.fr', 'cartafol://link?serveur=javascript%3Aalert&code=abcdefghijk', 'cartafol://link?code=abcdefghijk', 'cartafol://link?serveur=%E0&code=abcdefghijk']) assert.equal(lireCode(x), null, x);
+test('spaces: the last choice if it still exists, and it leaves with the upload', async () => {
+  const e = (id: number, built_in = 0) => ({ id, name: String(id), built_in, documents: 0 });
+  assert.equal(chosenSpace([e(1, 1)], 1), null);
+  assert.equal(chosenSpace([], 3), null);
+  assert.equal(chosenSpace([e(1, 1), e(2)], undefined, 2), 2);
+  assert.equal(chosenSpace([e(1, 1), e(2)], 9, null), 1);
+  const received: object[] = [], disk = new Map<string, Batch>();
+  const f = createQueue({ list: async () => [batch('a', 1, { space: 2 }), batch('b', 1)], write: async (l) => { disk.set(l.id, l); }, erasePages: async () => {}, remove: async () => {} },
+    () => ({ page: async () => ({ code: 204, body: null }), finish: async (id, body) => { received.push([id, body.space]); return { code: 202, body: { id, duplicates: [] } }; } }));
+  await f.load(); await f.push();
+  assert.deepEqual(received, [['a', 2], ['b', undefined]]);
 });
-test('contenu : mise à plat et citation retrouvée', () => {
-  const md = '# Électricité\n\nFacture **du 18 mars**\n\n| Poste | Montant |\n|---|---|\n| Abonnement | 14,10 € |\n\n- un\n- deux\n  1. trois\n\nTotal à payer **84,20 €**\n\n![logo](http://x/y.png)';
-  const { blocs, vise } = lireContenu(md, 'total à  payer 84,20 €');
-  assert.deepEqual(blocs.map((b) => b.sorte), ['titre', 'texte', 'tableau', 'texte', 'texte', 'texte', 'texte', 'texte']);
-  assert.deepEqual(blocs[vise], { sorte: 'texte', retrait: 0, segments: [{ t: 'Total à payer ', marque: true }, { t: '84,20 €', gras: true, marque: true }] });
-  const t = lireContenu(md, 'Abonnement 14,10 €');
-  assert.equal(t.vise, 2);
-  assert.ok((t.blocs[2] as any).lignes[1].flat().every((s: any) => s.marque));
-  assert.equal(lireContenu(md, 'absent').vise, -1);
-  assert.deepEqual(lireContenu('').blocs, []);
+
+test('link: addresses and codes', () => {
+  assert.equal(parseAddress('192.168.1.5:8080'), 'http://192.168.1.5:8080');
+  assert.equal(parseAddress(' https://Papers.Home.lan/search?q=1 '), 'https://papers.home.lan');
+  assert.equal(parseAddress('papers.example.com'), 'https://papers.example.com');
+  assert.equal(parseAddress('nas:8080'), 'http://nas:8080');
+  assert.equal(parseAddress('nas'), 'http://nas');
+  for (const x of ['', 'ftp://a', 'http://', 'https://me@pirate.com', 'a b c://']) assert.equal(x === 'a b c://' ? null : parseAddress(x), null, x);
+  assert.deepEqual(parseCode('cartafol://link?server=http%3A%2F%2F192.168.1.5%3A8080&code=abcDEF_-123456'), { server: 'http://192.168.1.5:8080', code: 'abcDEF_-123456' });
+  for (const x of ['https://example.com', 'cartafol://link?server=javascript%3Aalert&code=abcdefghijk', 'cartafol://link?code=abcdefghijk', 'cartafol://link?server=%E0&code=abcdefghijk']) assert.equal(parseCode(x), null, x);
 });
-test('corrections : dates, montants, seulement ce qui change', () => {
-  assert.equal(lireDate('18/3/26'), '2026-03-18');
-  assert.equal(lireDate('31/02/2026'), null);
-  const d = { titre: 'A', domaine: 'Logement', emetteur: null, date: '2026-03-18', champs: [{ id: 7, cle: 'total', nature: 'montant', valeur: '84.20' }, { id: 8, cle: 'échéance', nature: 'date', valeur: '2026-04-04' }] } as unknown as Fiche, f = remplir(d);
-  assert.deepEqual(comparer(d, f), { modification: null, erreurs: {} });
-  assert.deepEqual(comparer(d, { ...f, date: '', emetteur: ' EDV ', champs: { ...f.champs, 7: '1 284,5' } }).modification, { date: null, emetteur: 'EDV', champs: [{ id: 7, valeur: '1284.5' }] });
-  assert.deepEqual(Object.keys(comparer(d, { ...f, titre: ' ', date: 'hier', champs: { 7: 'x', 8: '' } }).erreurs).sort(), ['7', '8', 'date', 'titre']);
+test('content: flattened, and quote found', () => {
+  const md = '# Electricity\n\nBill **of 18 March**\n\n| Item | Amount |\n|---|---|\n| Standing charge | €14.10 |\n\n- one\n- two\n  1. three\n\nTotal to pay **€84.20**\n\n![logo](http://x/y.png)';
+  const { blocks, target } = parseContent(md, 'total to  pay €84.20');
+  assert.deepEqual(blocks.map((b) => b.kind), ['title', 'text', 'table', 'text', 'text', 'text', 'text', 'text']);
+  assert.deepEqual(blocks[target], { kind: 'text', indent: 0, segments: [{ t: 'Total to pay ', highlighted: true }, { t: '€84.20', bold: true, highlighted: true }] });
+  const t = parseContent(md, 'Standing charge €14.10');
+  assert.equal(t.target, 2);
+  assert.ok((t.blocks[2] as any).rows[1].flat().every((s: any) => s.highlighted));
+  assert.equal(parseContent(md, 'missing').target, -1);
+  assert.deepEqual(parseContent('').blocks, []);
 });
-test('en anglais : dates sans ambiguïté, montants, erreurs gardées', async () => {
-  const m = monde(), f = m.ouvrir();
-  m.avant = async () => { throw new Error('réseau perdu'); };
-  await f.garder(lot('a', 1)); await f.pousser();
-  const garde = f.lots()[0]!.erreur;
-  assert.equal(enClair(garde), 'Serveur injoignable. L’envoi reprendra tout seul.');
+test('corrections: unambiguous dates, amounts, only what changes', () => {
+  assert.deepEqual(['2026-03-18', '18/03/2026', '03/04/2026', '2026-02-31'].map(parseDate), ['2026-03-18', null, null, null]);
+  const d = { title: 'A', category: 'Housing', sender: null, date: '2026-03-18', fields: [{ id: 7, key: 'total', kind: 'amount', value: '84.20' }, { id: 8, key: 'due date', kind: 'date', value: '2026-04-04' }] } as unknown as Details, f = fill(d);
+  assert.deepEqual([f.date, f.fields[7]], ['2026-03-18', '84.20']);
+  assert.deepEqual(compare(d, f), { change: null, errors: {} });
+  assert.deepEqual(compare(d, { ...f, date: '', sender: ' EDV ', fields: { ...f.fields, 7: '1,284.5' } }).change, { date: null, sender: 'EDV', fields: [{ id: 7, value: '1284.5' }] });
+  assert.deepEqual(Object.keys(compare(d, { ...f, title: ' ', date: 'yesterday', fields: { 7: 'x', 8: '' } }).errors).sort(), ['7', '8', 'date', 'title']);
+  assert.deepEqual(compare(d, { ...f, date: '18/03/2026' }).errors, { date: 'Write the date like 2026-03-18.' });
+});
+test('in French: day first, decimal comma, kept errors', async () => {
+  const m = world(), f = m.open();
+  m.before = async () => { throw new Error('network lost'); };
+  await f.keep(batch('a', 1)); await f.push();
+  const kept = f.batches()[0]!.error;
+  assert.equal(toText(kept), 'Server unreachable. Sending will resume by itself.');
   try {
-    brancherLangue(() => 'en', FICHIERS);
-    assert.equal(enClair(garde), 'Server unreachable. Sending will resume by itself.');
-    assert.equal(enClair('écrit par la version 1.0.0'), 'écrit par la version 1.0.0');
-    assert.deepEqual(['2026-03-18', '18/03/2026', '03/04/2026'].map(lireDate), ['2026-03-18', null, null]);
-    const d = { titre: 'A', domaine: 'Housing', emetteur: null, date: '2026-03-18', champs: [{ id: 7, cle: 'total', nature: 'montant', valeur: '84.20' }] } as unknown as Fiche, r = remplir(d);
-    assert.deepEqual([r.date, r.champs[7]], ['2026-03-18', '84.20']);
-    assert.deepEqual(comparer(d, r), { modification: null, erreurs: {} });
-    assert.deepEqual(comparer(d, { ...r, champs: { 7: '1,284.5' } }).modification, { champs: [{ id: 7, valeur: '1284.5' }] });
-    assert.deepEqual(comparer(d, { ...r, date: '18/03/2026' }).erreurs, { date: 'Write the date like 2026-03-18.' });
-  } finally { brancherLangue(() => 'fr', FICHIERS); }
+    connectLanguage(() => 'fr', LOCALES);
+    assert.equal(toText(kept), 'Serveur injoignable. L’envoi reprendra tout seul.');
+    assert.equal(toText('written by version 1.0.0'), 'written by version 1.0.0');
+    assert.deepEqual(['18/3/26', '31/02/2026'].map(parseDate), ['2026-03-18', null]);
+    const d = { title: 'A', category: 'Logement', sender: null, date: '2026-03-18', fields: [{ id: 7, key: 'total', kind: 'amount', value: '84.20' }] } as unknown as Details, r = fill(d);
+    assert.deepEqual([r.date, r.fields[7]], ['18/03/2026', '84,20']);
+    assert.deepEqual(compare(d, r), { change: null, errors: {} });
+    assert.deepEqual(compare(d, { ...r, fields: { 7: '1 284,5' } }).change, { fields: [{ id: 7, value: '1284.5' }] });
+  } finally { connectLanguage(() => 'en', LOCALES); }
+});
+
+test('data of the French versions: pages not sent and the link survive the update', () => {
+  const old = { id: 'a', cree_le: '2026-12-01T10:00:00.000Z', pages: [{ fichier: 'a/x.jpg', nom: 'page 001.jpg', envoyee: true }, { fichier: 'a/y.jpg', nom: 'page 002.jpg', envoyee: false }], coupes: [2], etat: 'attente', erreur: 'Serveur injoignable.', doublons: ['z.jpg'], suivi: true };
+  assert.deepEqual(batchFromFrench(JSON.stringify(old)), { id: 'a', created_at: old.cree_le, pages: [{ file: 'a/x.jpg', name: 'page 001.jpg', sent: true }, { file: 'a/y.jpg', name: 'page 002.jpg', sent: false }], splits: [2], status: 'waiting', error: null, duplicates: ['z.jpg'], tracked: true });
+  assert.equal(batchFromFrench(JSON.stringify({ ...old, espace: 2, etat: 'brouillon' })).space, 2);
+  assert.deepEqual(linkFromFrench('{"serveur":"http://10.0.0.2:8080","jeton":"abc","id":4}'), { server: 'http://10.0.0.2:8080', token: 'abc', id: 4 });
 });

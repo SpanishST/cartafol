@@ -66,8 +66,8 @@ Without a key, uploads are kept and read as soon as you enter one.
 
 Each language is a single file in `core/src/shared/locales`: texts, plurals, number and date formats, starting categories, and what the AI needs to write in it. For Portuguese:
 
-1. Copy `en.ts` to `pt.ts`, translate it, and replace `Anglais` with `Fichier` (twice). The keys are the French texts: leave them as they are.
-2. Add `pt` to `LANGUES` in `core/src/shared/i18n.ts`, and to `core/src/shared/translations.ts`.
+1. Copy `es.ts` to `pt.ts` and translate it. The keys are the English texts: leave them as they are.
+2. Add `pt` to `LANGUAGES` in `core/src/shared/i18n.ts`, and to `core/src/shared/translations.ts`.
 3. Run `npm run types` and `npm test`: they check placeholders, tags, plural forms and categories.
 
 The language then appears in the web interface, the app, Telegram and the AI prompts. A partial translation works: missing texts are shown in English. `npm run languages` shows the progress of each language, and `npm run languages -- pt` lists what is missing. Regions such as `pt-BR` are supported. Right-to-left languages are not: the screens would need work first.
@@ -126,7 +126,7 @@ Categories are shared by all spaces. Spaces are for sorting, not for access cont
 | Send a PDF | Files it straight away, or asks for the space if there are several |
 | Write a few words | Searches and offers to open the PDF |
 | Reply to a message from the bot | Corrects that document, for example “move it to Housing” |
-| `/add` | Sends a long file in several goes |
+| `/add` | Sends a long document in several goes |
 | `/recent`, `/review` | Latest documents, pending questions |
 | `/language`, `/help` | Bot language, help |
 
@@ -167,7 +167,7 @@ Port 8080 is plain HTTP: do not expose it to the Internet without HTTPS in front
 
 ## Benchmark
 
-Optional: compares several models on your own documents. Its commands and output are in French.
+Optional: compares several models on your own documents.
 
 1. Put the documents in `bench/data/documents`:
    - one PDF or image per document, or one folder per document of several pages;
@@ -176,23 +176,23 @@ Optional: compares several models on your own documents. Its commands and output
 
 | Command | Effect |
 | --- | --- |
-| `npm run bench -- verifier` | Checks the files, sends nothing |
-| `npm run bench -- lire` | Has every model read every document. Running it again resumes without paying twice |
-| `npm run bench -- attendus` | Prefills `bench/data/expected.json` with the values read |
-| `npm run bench -- recherche` | Runs the searches in `bench/data/searches.json` |
-| `npm run bench -- rapport` | Compares the models and writes `bench/results/report.md` |
+| `npm run bench -- check` | Checks the files, sends nothing |
+| `npm run bench -- read` | Has every model read every document. Running it again resumes without paying twice |
+| `npm run bench -- expected` | Prefills `bench/data/expected.json` with the values read |
+| `npm run bench -- search` | Runs the searches in `bench/data/searches.json` |
+| `npm run bench -- report` | Compares the models and writes `bench/results/report.md` |
 
-After `attendus`, compare each document with the paper, correct it, then set `verifie` to `true`. Only checked documents are scored.
+After `expected`, compare each document with the paper, correct it, then set `verified` to `true`. Only checked documents are scored.
 
 `searches.json` holds about twenty searches and the expected document, which is the file name without its extension, or the folder name:
 
 ```json
-[{ "requete": "broken washing machine", "document": "washing-machine-warranty" }]
+[{ "query": "broken washing machine", "document": "washing-machine-warranty" }]
 ```
 
 Accepted formats: JPEG, PNG, WebP and PDF. Convert HEIC first.
 
-The models compared are in `bench/models.json`, the categories in `bench/domains.json`.
+The models compared are in `bench/models.json`, the categories in `bench/categories.json`.
 
 ## Privacy
 
@@ -223,13 +223,13 @@ The Android app keeps the last hundred documents you opened on the phone. It acc
 | `mobile` | Android app (Expo), installed separately |
 | `bench` | Model benchmark |
 
-Identifiers and comments in the code are in French.
+The code, its comments and its messages are in English. Other languages only live in `core/src/shared/locales`.
 
 ## Tests
 
 `npm test`, `npm run types`, and `npm run test:web` for journeys in a real browser in every language (Edge, or `TEST_BROWSER=chrome`). They all use a fake model, without any key or real document.
 
-For the app: `npm run types` in `mobile`, then, with an Android emulator running, `node build.mjs --emulator` and `node test/emulator.ts cartafol-1.1.0-emulator.apk`.
+For the app: `npm run types` in `mobile`, then, with an Android emulator running, `node build.mjs --emulator` and `node test/emulator.ts cartafol-1.2.1-emulator.apk`.
 
 ## License
 

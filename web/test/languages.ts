@@ -1,59 +1,60 @@
-/** Les écrans du web dans chaque langue traduite : aucun texte resté en français ou en anglais, rien ne déborde. « node web/test/languages.ts de es » pour en choisir. */
+/** The screens of the web in each translated language except French, which french.ts covers: no text left in English, nothing overflows. "node web/test/languages.ts de es" to pick some. */
 import fs from 'node:fs';
-import { CODES, LANGUES, traduire, type Cle, type Langue } from '@cartafol/core/shared/i18n.ts';
-import { FICHIERS } from '@cartafol/core/shared/translations.ts';
+import { CODES, LANGUAGES, translate, type Key, type Language } from '@cartafol/core/shared/i18n.ts';
+import { TEXTS } from '@cartafol/core/shared/texts.ts';
+import { LOCALES } from '@cartafol/core/shared/translations.ts';
 import { chromium, type Browser } from 'playwright-core';
-import { fauxTelegram } from '../../server/test/fake-telegram.ts';
-import { demarrer, dossierTemporaire, jusqua } from '../../server/test/helpers.ts';
-import { creerInspecteur } from './inspect.ts';
-import { dessiner, fauxModele } from './papers.ts';
+import { fakeTelegram } from '../../server/test/fake-telegram.ts';
+import { start, tempDir, until } from '../../server/test/helpers.ts';
+import { createInspector } from './inspect.ts';
+import { draw, fakeModel } from './papers.ts';
 
-const captures = process.env.SCREENSHOTS;
-if (captures) fs.mkdirSync(captures, { recursive: true });
+const screenshots = process.env.SCREENSHOTS;
+if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
 const net = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ').trim();
-const motif = (x: string) => new RegExp(`^${x.replace(/<\/?\w>/g, '').replace(/[.*+?^$()[\]\\|]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`);
-const formes = (textes: string[]) => textes.flatMap((x) => x.split('##')[0]!.split(/(?<=\S)\|(?=\S)/)).map(net);
+const pattern = (x: string) => new RegExp(`^${x.replace(/<\/?\w>/g, '').replace(/[.*+?^$()[\]\\|]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`);
+const forms = (texts: string[]) => texts.flatMap((x) => x.split('##')[0]!.split(/(?<=\S)\|(?=\S)/)).map(net);
 
-const visiter = async (nav: Browser, papiers: Awaited<ReturnType<typeof dessiner>>, l: Langue) => {
-  const dossier = dossierTemporaire(), modele = fauxModele(), tg = await fauxTelegram(), defauts: string[] = [];
-  const s = await demarrer(dossier, modele, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, OPENROUTER_URL: 'http://127.0.0.1:1/v1' }), adresse = await s.app.listen({ host: '127.0.0.1', port: 0 });
-  const p = await (await nav.newContext({ viewport: { width: 1440, height: 960 }, locale: LANGUES[l].locale })).newPage(), t = (c: Cle, n?: object) => net(traduire(l, c, n as never));
-  p.setDefaultTimeout(15_000); p.on('pageerror', (e) => defauts.push(String(e)));
-  // Un texte est oublié s'il est connu en français ou en anglais, et n'est pas aussi un texte de cette langue.
-  const siens = new Set(formes(Object.values(FICHIERS[l].textes))), ailleurs = formes([...Object.keys(FICHIERS.en.textes), ...Object.values(FICHIERS.en.textes)]).filter((x) => !siens.has(x) && /\p{L}{3}/u.test(x.replace(/\{\w+\}/g, ''))).map(motif), les = [...siens].map(motif);
-  const mesurer = creerInspecteur(p, defauts, captures), bouton = (c: Cle) => p.getByRole('button', { name: t(c), exact: true });
-  const voir = async (nom: string) => {
-    const textes = await p.evaluate(() => { const r: string[] = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement?.closest('script,style,.contenu,.extrait,.source,.valeurs label,option')) r.push(w.currentNode.nodeValue!); for (const e of document.querySelectorAll('*')) for (const a of ['aria-label', 'placeholder', 'alt', 'title']) if (e.hasAttribute(a)) r.push(e.getAttribute(a)!); return r; });
-    for (const x of new Set(textes.map(net))) if (x && ailleurs.some((r) => r.test(x)) && !les.some((r) => r.test(x))) defauts.push(`${l} ${nom} : pas traduit, « ${x} »`);
-    await mesurer(`${l}-${nom}`);
+const visit = async (browser: Browser, papers: Awaited<ReturnType<typeof draw>>, l: Language) => {
+  const dir = tempDir(), model = fakeModel(), tg = await fakeTelegram(), defects: string[] = [];
+  const s = await start(dir, model, 8, { TELEGRAM_URL: tg.env.TELEGRAM_URL, OPENROUTER_URL: 'http://127.0.0.1:1/v1' }), address = await s.app.listen({ host: '127.0.0.1', port: 0 });
+  const p = await (await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: LANGUAGES[l].locale })).newPage(), t = (c: Key, n?: object) => net(translate(l, c, n as never));
+  p.setDefaultTimeout(15_000); p.on('pageerror', (e) => defects.push(String(e)));
+  // A text was forgotten if it is known in English, and is not also a text of this language.
+  const ownTexts = new Set(forms(Object.values<string>(LOCALES[l].texts))), elsewhere = forms([...TEXTS]).filter((x) => !ownTexts.has(x) && /\p{L}{3}/u.test(x.replace(/\{\w+\}/g, ''))).map(pattern), patterns = [...ownTexts].map(pattern);
+  const measure = createInspector(p, defects, screenshots), button = (c: Key) => p.getByRole('button', { name: t(c), exact: true });
+  const view = async (name: string) => {
+    const texts = await p.evaluate(() => { const r: string[] = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement?.closest('script,style,.content,.excerpt,.source,.values label,option')) r.push(w.currentNode.nodeValue!); for (const e of document.querySelectorAll('*')) for (const a of ['aria-label', 'placeholder', 'alt', 'title']) if (e.hasAttribute(a)) r.push(e.getAttribute(a)!); return r; });
+    for (const x of new Set(texts.map(net))) if (x && elsewhere.some((r) => r.test(x)) && !patterns.some((r) => r.test(x))) defects.push(`${l} ${name}: not translated, “${x}”`);
+    await measure(`${l}-${name}`);
   };
   try {
-    await p.goto(adresse); await p.getByRole('heading', { name: t('Choisissez un mot de passe') }).waitFor(); await voir('01-password');
-    await p.getByLabel(t('Mot de passe'), { exact: true }).fill('un tiroir à papiers'); await p.getByLabel(t('Le même, pour vérifier')).fill('un tiroir à papiers'); await bouton('Continuer').click();
-    await p.getByRole('heading', { name: t('Dans quelle langue ranger vos documents ?') }).waitFor(); await p.getByText(FICHIERS[l].redaction.titre).waitFor(); await voir('02-language');
-    await bouton('Commencer').click(); await p.getByText(t('Aucun document pour l’instant. Ajoutez une photo ou un PDF, ou déposez vos fichiers n’importe où sur cette page.')).waitFor(); await voir('03-empty');
-    modele.noms = Object.fromEntries(FICHIERS.fr.depart.domaines.map(([nom], i) => [nom, FICHIERS[l].depart.domaines[i]![0]]));
-    await s.api('POST', '/api/espaces', { nom: 'B2' }); await p.reload(); await p.getByRole('heading', { level: 1 }).waitFor(); await p.waitForLoadState('networkidle');
-    await p.locator('input[type=file]').first().setInputFiles([1, 2, 3, 4, 5, 6, 7].map((n) => ({ name: `photo ${n}.jpg`, mimeType: 'image/jpeg', buffer: papiers[n]! })));
-    await p.getByRole('dialog').waitFor(); await voir('04-which-space'); await p.getByRole('dialog').getByRole('button', { name: FICHIERS[l].depart.espace }).click();
-    await jusqua(() => s.base.un('SELECT 1 FROM envoi')); await s.repos(); await p.goto(adresse); await p.locator('.docs tbody a').first().waitFor(); await voir('05-documents');
-    await p.goto(`${adresse}/review`); await p.locator('.question').waitFor(); await voir('06-question');
-    await p.goto(`${adresse}/documents/1`); await p.locator('.valeurs').waitFor(); await voir('07-document');
-    await bouton('Pages mal séparées').click(); await p.locator('.coupes li').first().waitFor(); await voir('08-split'); await p.keyboard.press('Escape');
-    await bouton('Supprimer').click(); await p.getByRole('dialog').waitFor(); await voir('09-delete'); await p.keyboard.press('Escape');
-    await p.goto(`${adresse}/search?q=garantie`); await p.locator('.resultats li').first().waitFor(); await voir('10-search');
-    for (const [nom, chemin, titre] of [['11-categories', 'domains', 'Domaines'], ['12-spaces', 'spaces', 'Espaces'], ['13-engine', 'engine', 'Qui lit vos documents ?'], ['14-phones', 'phones', 'Relier un téléphone'], ['15-telegram', 'telegram', 'Utiliser Cartafol depuis Telegram'], ['16-agents', 'agents', 'Relier un agent IA'], ['17-account', 'account', 'Compte'], ['18-not-found', 'nulle-part', 'Cette page n’existe pas']] as [string, string, Cle][]) {
-      await p.goto(`${adresse}/${chemin}`); await p.getByRole('heading', { name: t(titre), exact: true }).first().waitFor(); await p.waitForLoadState('networkidle'); await voir(nom);
+    await p.goto(address); await p.getByRole('heading', { name: t('Choose a password') }).waitFor(); await view('01-password');
+    await p.getByLabel(t('Password'), { exact: true }).fill('a drawer of papers'); await p.getByLabel(t('The same again, to check')).fill('a drawer of papers'); await button('Continue').click();
+    await p.getByRole('heading', { name: t('Which language should your documents be filed in?') }).waitFor(); await p.getByText(LOCALES[l].writing.title).waitFor(); await view('02-language');
+    await button('Get started').click(); await p.getByText(t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')).waitFor(); await view('03-empty');
+    model.names = Object.fromEntries(LOCALES.en.start.categories.map(([name], i) => [name, LOCALES[l].start.categories[i]![0]]));
+    await s.api('POST', '/api/spaces', { name: 'B2' }); await p.reload(); await p.getByRole('heading', { level: 1 }).waitFor(); await p.waitForLoadState('networkidle');
+    await p.locator('input[type=file]').first().setInputFiles([1, 2, 3, 4, 5, 6, 7].map((n) => ({ name: `photo ${n}.jpg`, mimeType: 'image/jpeg', buffer: papers[n]! })));
+    await p.getByRole('dialog').waitFor(); await view('04-which-space'); await p.getByRole('dialog').getByRole('button', { name: LOCALES[l].start.space }).click();
+    await until(() => s.db.one('SELECT 1 FROM upload')); await s.idle(); await p.goto(address); await p.locator('.docs tbody a').first().waitFor(); await view('05-documents');
+    await p.goto(`${address}/review`); await p.locator('.question').waitFor(); await view('06-question');
+    await p.goto(`${address}/documents/1`); await p.locator('.values').waitFor(); await view('07-document');
+    await button('Pages split wrongly').click(); await p.locator('.splits li').first().waitFor(); await view('08-split'); await p.keyboard.press('Escape');
+    await button('Delete').click(); await p.getByRole('dialog').waitFor(); await view('09-delete'); await p.keyboard.press('Escape');
+    await p.goto(`${address}/search?q=warranty`); await p.locator('.results li').first().waitFor(); await view('10-search');
+    for (const [name, path, title] of [['11-categories', 'categories', 'Categories'], ['12-spaces', 'spaces', 'Spaces'], ['13-engine', 'engine', 'Who reads your documents?'], ['14-phones', 'phones', 'Link a phone'], ['15-telegram', 'telegram', 'Use Cartafol from Telegram'], ['16-agents', 'agents', 'Link an AI agent'], ['17-account', 'account', 'Account'], ['18-not-found', 'nowhere', 'This page does not exist']] as [string, string, Key][]) {
+      await p.goto(`${address}/${path}`); await p.getByRole('heading', { name: t(title), exact: true }).first().waitFor(); await p.waitForLoadState('networkidle'); await view(name);
     }
-    await p.goto(`${adresse}/agents`); await p.getByLabel(t('Nom de l’agent')).fill('Claude'); await bouton('Créer l’accès').click(); await p.locator('.code').waitFor(); await p.getByLabel(t('Votre application')).selectOption('Claude Desktop'); await voir('19-agent-access');
-    console.log(`✔ ${LANGUES[l].nom}`);
-  } catch (e) { defauts.push(`${l} : ${e}`); if (captures) await p.screenshot({ path: `${captures}/${l}-echec.png` }); } finally { await p.context().close(); await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); }
-  return defauts;
+    await p.goto(`${address}/agents`); await p.getByLabel(t('Agent name')).fill('Claude'); await button('Create access').click(); await p.locator('.code').waitFor(); await p.getByLabel(t('Your application')).selectOption('Claude Desktop'); await view('19-agent-access');
+    console.log(`✔ ${LANGUAGES[l].name}`);
+  } catch (e) { defects.push(`${l}: ${e}`); if (screenshots) await p.screenshot({ path: `${screenshots}/${l}-failed.png` }); } finally { await p.context().close(); await s.close(); tg.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  return defects;
 };
 
-const choisies = process.argv.slice(2), nav = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
-const papiers = await dessiner(nav), aFaire = CODES.filter((l) => (choisies.length ? choisies.includes(l) : l !== 'fr' && l !== 'en')), defauts: string[] = [];
-// Quatre langues à la fois : assez pour aller vite, sans étouffer la machine quand il y en aura vingt.
-await Promise.all(Array.from({ length: 4 }, async () => { for (let l = aFaire.shift(); l; l = aFaire.shift()) defauts.push(...await visiter(nav, papiers, l)); }));
-await nav.close();
-if (defauts.length) { process.exitCode = 1; console.log(`\nDéfauts :\n${[...new Set(defauts)].join('\n')}`); }
+const chosen = process.argv.slice(2), browser = await chromium.launch({ channel: process.env.TEST_BROWSER ?? 'msedge' });
+const papers = await draw(browser), todo = CODES.filter((l) => (chosen.length ? chosen.includes(l) : l !== 'en' && l !== 'fr')), defects: string[] = [];
+// Four languages at a time: enough to go fast, without choking the machine when there are twenty of them.
+await Promise.all(Array.from({ length: 4 }, async () => { for (let l = todo.shift(); l; l = todo.shift()) defects.push(...await visit(browser, papers, l)); }));
+await browser.close();
+if (defects.length) { process.exitCode = 1; console.log(`\nDefects:\n${[...new Set(defects)].join('\n')}`); }

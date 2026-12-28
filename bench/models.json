@@ -1,9 +1,9 @@
 {
-  "lecture": [
-    { "id": "qwen/qwen4-35b-a3b", "raisonnement": "none" },
-    { "id": "deepseek/deepseek-v4.1-flash-1214", "raisonnement": "none" },
-    { "id": "mistralai/mistral-5-flash", "raisonnement": "low" },
-    { "id": "anthropic/claude-haiku-5.5", "raisonnement": "none" }
+  "reading": [
+    { "id": "qwen/qwen4-35b-a3b", "reasoning": "none" },
+    { "id": "deepseek/deepseek-v4.1-flash-1214", "reasoning": "none" },
+    { "id": "mistralai/mistral-5-flash", "reasoning": "low" },
+    { "id": "anthropic/claude-haiku-5.5", "reasoning": "none" }
   ],
   "embeddings": { "id": "qwen/qwen3-embedding-8b", "dimensions": 1024 }
 }

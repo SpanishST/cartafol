@@ -20,7 +20,7 @@
     "test": "node --disable-warning=ExperimentalWarning --test \"*/test/*.test.ts\"",
     "languages": "node core/src/languages.ts",
     "types": "tsc --noEmit && tsc --noEmit -p web",
-    "test:web": "npm run --silent build && node --disable-warning=ExperimentalWarning web/test/journey.ts && node --disable-warning=ExperimentalWarning web/test/english.ts && node --disable-warning=ExperimentalWarning web/test/languages.ts"
+    "test:web": "npm run --silent build && node --disable-warning=ExperimentalWarning web/test/journey.ts && node --disable-warning=ExperimentalWarning web/test/french.ts && node --disable-warning=ExperimentalWarning web/test/languages.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -1,57 +1,57 @@
-import type { Attendu } from './config.ts';
-import type { Variante } from './documents.ts';
-import { aplatir } from '@cartafol/core/harness.ts';
+import type { Expected } from './config.ts';
+import type { Variant } from './documents.ts';
+import { flatten } from '@cartafol/core/harness.ts';
 import type { Usage } from '@cartafol/core/engine.ts';
-import type { Lecture } from './reading.ts';
+import type { Reading } from './reading.ts';
 
-export type Essai = { modele: string; document: string; variante: Variante; pages: number; usage: Usage; lecture: Lecture | null; erreur: string | null };
-export type Note = { trouves: number; total: number; manques: string[] };
+export type Run = { model: string; document: string; variant: Variant; pages: number; usage: Usage; reading: Reading | null; error: string | null };
+export type Score = { found: number; total: number; missed: string[] };
 
-/** Dates et montants attendus retrouvés. Un document en échec compte comme entièrement raté. */
-export const noter = (e: Essai, a: Attendu): Note => {
-  const champs = e.lecture?.champs ?? [];
-  const dates = new Set(champs.filter((c) => c.nature === 'date').map((c) => c.valeur));
-  const montants = new Set(champs.filter((c) => c.nature === 'montant').map((c) => Number(c.valeur)));
-  const manques = [...a.dates.filter((d) => !dates.has(d)), ...a.montants.filter((m) => !montants.has(Number(m)))];
-  const total = a.dates.length + a.montants.length;
-  return { trouves: total - manques.length, total, manques };
+/** Expected dates and amounts that were found. A document that failed counts as entirely missed. */
+export const score = (e: Run, a: Expected): Score => {
+  const fields = e.reading?.fields ?? [];
+  const dates = new Set(fields.filter((c) => c.kind === 'date').map((c) => c.value));
+  const amounts = new Set(fields.filter((c) => c.kind === 'amount').map((c) => Number(c.value)));
+  const missed = [...a.dates.filter((d) => !dates.has(d)), ...a.amounts.filter((m) => !amounts.has(Number(m)))];
+  const total = a.dates.length + a.amounts.length;
+  return { found: total - missed.length, total, missed };
 };
 
-const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1).replace('.', ',')} %` : 'sans objet');
-const mediane = (v: number[]) => { const t = [...v].sort((a, b) => a - b); return t.length ? t[Math.floor(t.length / 2)]! : 0; };
+const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : 'n/a');
+const median = (v: number[]) => { const t = [...v].sort((a, b) => a - b); return t.length ? t[Math.floor(t.length / 2)]! : 0; };
 
-export type Bilan = { modele: string; trouves: number; total: number; ligne: string; manques: string[] };
+export type Tally = { model: string; found: number; total: number; row: string; missed: string[] };
 
-export const bilan = (modele: string, essais: Essai[], attendus: Record<string, Attendu>): Bilan => {
-  const scans = essais.filter((e) => e.variante === 'scan');
-  const notes = scans.flatMap((e) => { const a = attendus[e.document]; return a?.verifie ? [{ e, a, n: noter(e, a) }] : []; });
-  const somme = (l: { n: Note }[]) => l.reduce((s, x) => ({ trouves: s.trouves + x.n.trouves, total: s.total + x.n.total }), { trouves: 0, total: 0 });
-  const { trouves, total } = somme(notes);
-  const domaines = notes.filter((x) => x.e.lecture?.domaine === x.a.domaine).length;
-  const emetteurs = notes.filter((x) => x.a.emetteur && x.e.lecture && aplatir(x.e.lecture.emetteur).includes(aplatir(x.a.emetteur))).length;
-  const avecEmetteur = notes.filter((x) => x.a.emetteur).length;
-  const champs = scans.flatMap((e) => e.lecture?.champs ?? []);
-  const lus = scans.filter((e) => e.lecture);
-  const pages = essais.reduce((s, e) => s + e.pages, 0);
-  const cout = essais.reduce((s, e) => s + e.usage.cout, 0);
-  const cellules = [
-    modele, pct(trouves, total), pct(domaines, notes.length), pct(emetteurs, avecEmetteur),
-    pct(champs.filter((c) => c.probleme).length, champs.length),
-    `${lus.filter((e) => e.lecture!.pages.filter((p) => p.debut_document).length !== 1).length} sur ${lus.length}`,
-    `${essais.filter((e) => e.erreur).length} sur ${essais.length}`,
-    pages ? `${((1000 * cout) / pages).toFixed(2).replace('.', ',')} $` : 'sans objet',
-    `${Math.round(mediane(lus.map((e) => e.usage.ms)) / 1000)} s`,
+export const tally = (model: string, runs: Run[], expected: Record<string, Expected>): Tally => {
+  const scans = runs.filter((e) => e.variant === 'scan');
+  const scores = scans.flatMap((e) => { const a = expected[e.document]; return a?.verified ? [{ e, a, n: score(e, a) }] : []; });
+  const sum = (l: { n: Score }[]) => l.reduce((s, x) => ({ found: s.found + x.n.found, total: s.total + x.n.total }), { found: 0, total: 0 });
+  const { found, total } = sum(scores);
+  const categories = scores.filter((x) => x.e.reading?.category === x.a.category).length;
+  const senders = scores.filter((x) => x.a.sender && x.e.reading && flatten(x.e.reading.sender).includes(flatten(x.a.sender))).length;
+  const withSender = scores.filter((x) => x.a.sender).length;
+  const fields = scans.flatMap((e) => e.reading?.fields ?? []);
+  const withReading = scans.filter((e) => e.reading);
+  const pages = runs.reduce((s, e) => s + e.pages, 0);
+  const cost = runs.reduce((s, e) => s + e.usage.cost, 0);
+  const cells = [
+    model, pct(found, total), pct(categories, scores.length), pct(senders, withSender),
+    pct(fields.filter((c) => c.problem).length, fields.length),
+    `${withReading.filter((e) => e.reading!.pages.filter((p) => p.starts_document).length !== 1).length} of ${withReading.length}`,
+    `${runs.filter((e) => e.error).length} of ${runs.length}`,
+    pages ? `$${((1000 * cost) / pages).toFixed(2)}` : 'n/a',
+    `${Math.round(median(withReading.map((e) => e.usage.ms)) / 1000)} s`,
   ];
-  return { modele, trouves, total, ligne: `| ${cellules.join(' | ')} |`, manques: notes.filter((x) => x.n.manques.length).map((x) => `${x.e.document} : ${x.n.manques.join(', ')}${x.e.erreur ? ` (échec : ${x.e.erreur})` : ''}`) };
+  return { model, found, total, row: `| ${cells.join(' | ')} |`, missed: scores.filter((x) => x.n.missed.length).map((x) => `${x.e.document}: ${x.n.missed.join(', ')}${x.e.error ? ` (failed: ${x.e.error})` : ''}`) };
 };
 
-/** Compare scan et photo Telegram sur les mêmes documents. */
-export const comparerTelegram = (essais: Essai[], attendus: Record<string, Attendu>): { scan: Note; telegram: Note; documents: number } | null => {
-  const tg = essais.filter((e) => e.variante === 'telegram' && attendus[e.document]?.verifie);
-  const paires = tg.flatMap((t) => { const s = essais.find((e) => e.variante === 'scan' && e.document === t.document); return s ? [{ t, s, a: attendus[t.document]! }] : []; });
-  if (!paires.length) return null;
-  const cumul = (l: Note[]): Note => ({ trouves: l.reduce((s, n) => s + n.trouves, 0), total: l.reduce((s, n) => s + n.total, 0), manques: l.flatMap((n) => n.manques) });
-  return { scan: cumul(paires.map((p) => noter(p.s, p.a))), telegram: cumul(paires.map((p) => noter(p.t, p.a))), documents: paires.length };
+/** Compares scan and Telegram photo on the same documents. */
+export const compareTelegram = (runs: Run[], expected: Record<string, Expected>): { scan: Score; telegram: Score; documents: number } | null => {
+  const tg = runs.filter((e) => e.variant === 'telegram' && expected[e.document]?.verified);
+  const pairs = tg.flatMap((t) => { const s = runs.find((e) => e.variant === 'scan' && e.document === t.document); return s ? [{ t, s, a: expected[t.document]! }] : []; });
+  if (!pairs.length) return null;
+  const combine = (l: Score[]): Score => ({ found: l.reduce((s, n) => s + n.found, 0), total: l.reduce((s, n) => s + n.total, 0), missed: l.flatMap((n) => n.missed) });
+  return { scan: combine(pairs.map((p) => score(p.s, p.a))), telegram: combine(pairs.map((p) => score(p.t, p.a))), documents: pairs.length };
 };
 
-export const enPourcent = pct;
+export const asPercent = pct;

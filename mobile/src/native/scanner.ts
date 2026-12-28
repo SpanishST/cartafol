@@ -4,30 +4,30 @@ import { t } from '../logic/i18n.ts';
 import DocumentScanner from 'react-native-document-scanner-plugin';
 
 /**
- * Seul fichier qui connaît le scanner du téléphone : ML Kit sur Android, VisionKit sur iPhone.
- * Rend les images dans l'ordre, ou une liste vide si l'utilisateur annule.
+ * The only file that knows the phone's scanner: ML Kit on Android, VisionKit on iPhone.
+ * Returns the images in order, or an empty list if the user cancels.
  */
 export const scannerPages = async (): Promise<{ pages: string[]; scanner: boolean }> => {
   try {
     const r = await DocumentScanner.scanDocument({ croppedImageQuality: 100 });
     return { pages: r.status === 'success' ? r.scannedImages ?? [] : [], scanner: true };
   } catch {
-    // Pas de services Google, ou trop peu de mémoire : une photo simple.
-    return { pages: await photographier(), scanner: false };
+    // No Google services, or too little memory: a plain photo.
+    return { pages: await takePhoto(), scanner: false };
   }
 };
-const photographier = async (): Promise<string[]> => {
+const takePhoto = async (): Promise<string[]> => {
   const { granted } = await ImagePicker.requestCameraPermissionsAsync();
-  if (!granted) throw new Error(t('Autorisez l’appareil photo dans les réglages du téléphone pour photographier vos documents.'));
+  if (!granted) throw new Error(t('Allow the camera in the phone settings to photograph your documents.'));
   const r = await ImagePicker.launchCameraAsync({ quality: 0.9 });
   return r.canceled ? [] : r.assets.map((a) => a.uri);
 };
-/** Une qualité inférieure à 1 fait réenregistrer en JPEG : le serveur ne lit pas le HEIC. */
-export const choisirPhotos = async (): Promise<string[]> => {
+/** A quality below 1 forces a new save as JPEG: the server does not read HEIC. */
+export const choosePhotos = async (): Promise<string[]> => {
   const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, orderedSelection: true, quality: 0.92 });
   return r.canceled ? [] : r.assets.map((a) => a.uri);
 };
-export const choisirPdf = async (): Promise<{ uri: string; nom: string }[]> => {
+export const choosePdf = async (): Promise<{ uri: string; name: string }[]> => {
   const r = await File.pickFileAsync({ multipleFiles: true, mimeTypes: ['application/pdf'] });
-  return r.canceled ? [] : r.result.map((f, i) => ({ uri: f.uri, nom: /\.pdf$/i.test(f.name) ? f.name : `document ${i + 1}.pdf` }));
+  return r.canceled ? [] : r.result.map((f, i) => ({ uri: f.uri, name: /\.pdf$/i.test(f.name) ? f.name : `document ${i + 1}.pdf` }));
 };

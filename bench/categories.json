@@ -1,0 +1,11 @@
+[
+  { "name": "Housing", "description": "Lease, energy, water, home insurance" },
+  { "name": "Health", "description": "Prescriptions, reimbursements, test results" },
+  { "name": "Vehicle", "description": "Servicing, car insurance, registration" },
+  { "name": "Bank", "description": "Statements, loans, savings" },
+  { "name": "Taxes", "description": "Notices, returns, duties" },
+  { "name": "Work", "description": "Contracts, payslips" },
+  { "name": "Family", "description": "Civil records, school, childcare" },
+  { "name": "Purchases", "description": "Receipts, warranties, manuals" },
+  { "name": "Other", "description": "Whatever fits nowhere else" }
+]

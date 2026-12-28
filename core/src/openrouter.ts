@@ -1,136 +1,136 @@
-import { setTimeout as attendre } from 'node:timers/promises';
+import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
-import { additionner, MoteurIndisponible, ReponseInvalide, RIEN, type Demande, type Moteur, type Usage } from './engine.ts';
+import { addUsage, EngineUnavailable, InvalidReply, NO_USAGE, type EngineRequest, type Engine, type Usage } from './engine.ts';
 import { msg } from './messages.ts';
-import { ErreurTraduisible, type Message } from './shared/i18n.ts';
+import { TranslatableError, type Message } from './shared/i18n.ts';
 
-export type Raisonnement = 'none' | 'low' | 'medium' | 'high';
-export type Appel = { route: string; modele: string; usage: Usage; erreur: string | null };
-type Service = { url: string; cle: string };
+export type Reasoning = 'none' | 'low' | 'medium' | 'high';
+export type Call = { route: string; model: string; usage: Usage; error: string | null };
+type Service = { url: string; key: string };
 export type Options = Service & {
-  modele: string;
-  /** Pour les demandes sans image. Par défaut, le même. */
-  modeleTexte?: string;
-  raisonnement: Raisonnement;
-  /** Sans `service`, les embeddings passent par le même que le reste. */
+  model: string;
+  /** For requests without images. The same one by default. */
+  textModel?: string;
+  reasoning: Reasoning;
+  /** Without `service`, embeddings go through the same one as everything else. */
   embeddings: { id: string; dimensions: number; service?: Service | undefined };
-  /** Appelé avant chaque requête : lever BudgetAtteint pour tout arrêter. */
-  avant?: () => void;
-  /** Appelé après chaque requête, réussie ou non. */
-  apres?: (a: Appel) => void;
+  /** Called before each request: throw BudgetReached to stop everything. */
+  before?: () => void;
+  /** Called after each request, successful or not. */
+  after?: (a: Call) => void;
   pauseMs?: number;
 };
 
-type Reponse = {
+type Reply = {
   error?: { code?: number; message?: string };
   choices?: { finish_reason?: string; message?: { content?: string | null }; error?: { code?: number; message?: string } }[];
   data?: { index: number; embedding: number[] }[];
   usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number };
 };
 
-const REESSAYER = new Set([408, 429, 500, 502, 503, 504, 529]);
-/** Compte, clé, crédit ou réglage à corriger : le document n'est pas en cause. */
-const ATTENDRE = new Set([401, 402, 403, 404]);
+const RETRY = new Set([408, 429, 500, 502, 503, 504, 529]);
+/** Account, key, credit or setting to fix: the document is not to blame. */
+const WAIT = new Set([401, 402, 403, 404]);
 
-// Uniquement des fournisseurs déclarés sans conservation des données.
-const PRIVE = { zdr: true, data_collection: 'deny' };
-const estOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(new URL(url).hostname);
+// Only providers that declare they keep no data.
+const PRIVATE = { zdr: true, data_collection: 'deny' };
+const isOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(new URL(url).hostname);
 
-export const creerOpenRouter = (o: Options): Moteur => {
+export const createOpenRouter = (o: Options): Engine => {
   const pauseMs = o.pauseMs ?? 2000;
 
-  const appeler = async (route: string, modele: string, corps: object, service: Service = o): Promise<{ r: Reponse; usage: Usage }> => {
-    const aPart = service !== o;
-    if (!service.cle) throw new MoteurIndisponible(aPart ? msg('Clé du service de recherche absente : saisissez-la dans Cartafol, page Moteur IA.') : msg('Clé OpenRouter absente : saisissez-la dans Cartafol, page Moteur IA.'));
-    for (let essai = 1; ; essai++) {
-      o.avant?.();
-      const debut = performance.now();
-      let code = 0, message = '', usage = RIEN, pause = pauseMs * 2 ** (essai - 1);
+  const call = async (route: string, model: string, body: object, service: Service = o): Promise<{ r: Reply; usage: Usage }> => {
+    const separate = service !== o;
+    if (!service.key) throw new EngineUnavailable(separate ? msg('No key for the search service: enter it in Cartafol, on the AI engine page.') : msg('No OpenRouter key: enter it in Cartafol, on the AI engine page.'));
+    for (let attempt = 1; ; attempt++) {
+      o.before?.();
+      const start = performance.now();
+      let code = 0, message = '', usage = NO_USAGE, pause = pauseMs * 2 ** (attempt - 1);
       try {
         const http = await fetch(service.url + route, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${service.cle}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: modele, ...corps }),
+          headers: { Authorization: `Bearer ${service.key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: model, ...body }),
           signal: AbortSignal.timeout(180_000),
         });
-        const r = (await http.json()) as Reponse;
-        usage = { cout: r.usage?.cost ?? 0, entree: r.usage?.prompt_tokens ?? 0, sortie: r.usage?.completion_tokens ?? 0, ms: Math.round(performance.now() - debut) };
-        // OpenRouter peut répondre 200 avec une erreur dans le corps.
+        const r = (await http.json()) as Reply;
+        usage = { cost: r.usage?.cost ?? 0, input: r.usage?.prompt_tokens ?? 0, output: r.usage?.completion_tokens ?? 0, ms: Math.round(performance.now() - start) };
+        // OpenRouter can answer 200 with an error in the body.
         const err = r.error ?? r.choices?.[0]?.error;
-        if (http.ok && !err) { o.apres?.({ route, modele, usage, erreur: null }); return { r, usage }; }
+        if (http.ok && !err) { o.after?.({ route, model, usage, error: null }); return { r, usage }; }
         code = err?.code ?? http.status;
         message = err?.message ?? http.statusText;
-        const apres = Number(http.headers.get('retry-after'));
-        if (apres > 0) pause = Math.min(apres * 1000, 60_000);
+        const after = Number(http.headers.get('retry-after'));
+        if (after > 0) pause = Math.min(after * 1000, 60_000);
       } catch (e) {
         code = 503;
         const cause = e instanceof Error ? (e.cause as { code?: string } | undefined)?.code : undefined;
         message = `${e instanceof Error ? e.message : e}${cause ? ` (${cause})` : ''}`;
       }
-      const erreur = `erreur ${code} : ${message}`, montree = msg(aPart ? 'Service de recherche, erreur {code} : {detail}' : 'OpenRouter, erreur {code} : {detail}', { code, detail: message });
-      o.apres?.({ route, modele, usage: { ...usage, ms: Math.round(performance.now() - debut) }, erreur });
-      if (ATTENDRE.has(code)) throw new MoteurIndisponible(montree);
-      if (!REESSAYER.has(code)) throw new ErreurTraduisible(montree);
-      if (essai >= 4) throw new MoteurIndisponible(montree);
-      await attendre(pause);
+      const error = `error ${code}: ${message}`, shown = msg(separate ? 'Search service, error {code}: {detail}' : 'OpenRouter, error {code}: {detail}', { code, detail: message });
+      o.after?.({ route, model, usage: { ...usage, ms: Math.round(performance.now() - start) }, error });
+      if (WAIT.has(code)) throw new EngineUnavailable(shown);
+      if (!RETRY.has(code)) throw new TranslatableError(shown);
+      if (attempt >= 4) throw new EngineUnavailable(shown);
+      await wait(pause);
     }
   };
 
   return {
-    /** Sortie conforme au schéma, ou une seule relance avec l'erreur, puis ReponseInvalide. */
-    async demander<T>({ nom, schema, consigne, texte, images = [] }: Demande<T>) {
-      // Certains fournisseurs refusent les bornes que Zod ajoute aux entiers.
+    /** Output that matches the schema, or a single second try with the error, then InvalidReply. */
+    async ask<T>({ name, schema, prompt, text, images = [] }: EngineRequest<T>) {
+      // Some providers refuse the bounds Zod adds to integers.
       const { $schema: _, ...json } = z.toJSONSchema(schema, { override: ({ jsonSchema }) => { delete jsonSchema.minimum; delete jsonSchema.maximum; } }) as Record<string, unknown>;
       const messages: object[] = [
-        { role: 'system', content: consigne },
-        { role: 'user', content: [{ type: 'text', text: texte }, ...images.map((i) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${i.toString('base64')}` } }))] },
+        { role: 'system', content: prompt },
+        { role: 'user', content: [{ type: 'text', text: text }, ...images.map((i) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${i.toString('base64')}` } }))] },
       ];
-      let total = RIEN;
-      for (let essai = 1; ; essai++) {
-        const { r, usage } = await appeler('/chat/completions', images.length ? o.modele : o.modeleTexte || o.modele, {
+      let total = NO_USAGE;
+      for (let attempt = 1; ; attempt++) {
+        const { r, usage } = await call('/chat/completions', images.length ? o.model : o.textModel || o.model, {
           messages,
           max_tokens: 32_000,
-          reasoning: { effort: o.raisonnement },
-          response_format: { type: 'json_schema', json_schema: { name: nom, strict: true, schema: json } },
-          // Sans require_parameters, un fournisseur peut ignorer le schéma en silence.
-          provider: { ...PRIVE, require_parameters: true },
+          reasoning: { effort: o.reasoning },
+          response_format: { type: 'json_schema', json_schema: { name: name, strict: true, schema: json } },
+          // Without require_parameters, a provider can silently ignore the schema.
+          provider: { ...PRIVATE, require_parameters: true },
         });
-        total = additionner(total, usage);
-        const choix = r.choices?.[0];
-        const brut = choix?.message?.content ?? '';
-        let erreur: string, montree: Message;
-        if (choix?.finish_reason === 'length') { erreur = 'réponse coupée, trop longue'; montree = msg('réponse coupée, trop longue'); }
+        total = addUsage(total, usage);
+        const choice = r.choices?.[0];
+        const raw = choice?.message?.content ?? '';
+        let error: string, shown: Message;
+        if (choice?.finish_reason === 'length') { error = 'the answer was cut off, too long'; shown = msg('the answer was cut off, too long'); }
         else {
           try {
-            const lu = schema.safeParse(JSON.parse(brut));
-            if (lu.success) return { valeur: lu.data, usage: total };
-            erreur = z.prettifyError(lu.error); montree = { m: erreur };
-          } catch { erreur = "ce n'est pas du JSON valide"; montree = msg('ce n’est pas du JSON valide'); }
+            const parsed = schema.safeParse(JSON.parse(raw));
+            if (parsed.success) return { value: parsed.data, usage: total };
+            error = z.prettifyError(parsed.error); shown = { m: error };
+          } catch { error = "it is not valid JSON"; shown = msg('it is not valid JSON'); }
         }
-        if (essai === 2) throw new ReponseInvalide(msg('Réponse invalide après une relance : {erreur}', { erreur: montree }), total);
-        messages.push({ role: 'assistant', content: brut || '(vide)' }, { role: 'user', content: `Réponse refusée : ${erreur}. Renvoie uniquement le JSON complet et corrigé.` });
+        if (attempt === 2) throw new InvalidReply(msg('Invalid answer after a second try: {error}', { error: shown }), total);
+        messages.push({ role: 'assistant', content: raw || '(empty)' }, { role: 'user', content: `Answer refused: ${error}. Return only the complete, corrected JSON.` });
       }
     },
 
-    async vectoriser(textes) {
+    async embed(texts) {
       const { id, dimensions, service } = o.embeddings;
-      // « provider » est propre à OpenRouter : d'autres services, comme OpenAI, refusent un paramètre inconnu.
-      const prive = !service || estOpenRouter(service.url) ? { provider: PRIVE } : {};
-      const vecteurs: Float32Array[] = [];
-      let total = RIEN;
-      for (let i = 0; i < textes.length; i += 32) {
-        const lot = textes.slice(i, i + 32);
-        const { r, usage } = await appeler('/embeddings', id, { input: lot, dimensions, encoding_format: 'float', ...prive }, service);
-        total = additionner(total, usage);
+      // "provider" is specific to OpenRouter: other services, such as OpenAI, refuse an unknown parameter.
+      const privacy = !service || isOpenRouter(service.url) ? { provider: PRIVATE } : {};
+      const vectors: Float32Array[] = [];
+      let total = NO_USAGE;
+      for (let i = 0; i < texts.length; i += 32) {
+        const batch = texts.slice(i, i + 32);
+        const { r, usage } = await call('/embeddings', id, { input: batch, dimensions, encoding_format: 'float', ...privacy }, service);
+        total = addUsage(total, usage);
         const data = [...(r.data ?? [])].sort((a, b) => a.index - b.index);
-        if (data.length !== lot.length) throw new ErreurTraduisible(msg('Embeddings : {n} vecteurs reçus pour {total} textes.', { n: data.length, total: lot.length }));
+        if (data.length !== batch.length) throw new TranslatableError(msg('Embeddings: {n} vectors received for {total} texts.', { n: data.length, total: batch.length }));
         for (const d of data) {
-          if (d.embedding.length < dimensions) throw new ErreurTraduisible(msg('Embeddings : {n} dimensions reçues, {attendues} attendues.', { n: d.embedding.length, attendues: dimensions }));
-          // Si le fournisseur ignore « dimensions », on garde les premières : Qwen3 Embedding est prévu pour cela.
-          vecteurs.push(Float32Array.from(d.embedding.slice(0, dimensions)));
+          if (d.embedding.length < dimensions) throw new TranslatableError(msg('Embeddings: {n} dimensions received, {expected} expected.', { n: d.embedding.length, expected: dimensions }));
+          // If the provider ignores "dimensions", keep the first ones: Qwen3 Embedding is designed for that.
+          vectors.push(Float32Array.from(d.embedding.slice(0, dimensions)));
         }
       }
-      return { vecteurs, usage: total };
+      return { vectors, usage: total };
     },
   };
 };

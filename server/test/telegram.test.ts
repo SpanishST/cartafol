@@ -1,282 +1,282 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
-import { MoteurIndisponible } from '@cartafol/core/engine.ts';
-import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
-import { lireConfig } from '../src/config.ts';
-import { creerServeur } from '../src/server.ts';
-import { fauxTelegram, JETON } from './fake-telegram.ts';
-import { classerTexte, demarrer, DIM, dossierTemporaire, fauxMoteur, jusqua, lirePage, numeroLu, photos } from './helpers.ts';
+import { EngineUnavailable } from '@cartafol/core/engine.ts';
+import { pdfFromImages } from '@cartafol/core/pdf.ts';
+import { readConfig } from '../src/config.ts';
+import { createServer } from '../src/server.ts';
+import { fakeTelegram, TOKEN } from './fake-telegram.ts';
+import { classifyText, start, DIM, tempDir, fakeEngine, until, readPage, readNumber, photos } from './helpers.ts';
 
-const menage: (() => unknown)[] = [];
-after(async () => { for (const f of menage) await f(); });
-const nouveau = async (env: Record<string, string> = {}) => {
-  const dossier = dossierTemporaire(), moteur = fauxMoteur(), tg = await fauxTelegram();
-  let s!: Awaited<ReturnType<typeof demarrer>>, lien = '';
-  const lancer = async () => { s = await demarrer(dossier, moteur, DIM, { ...tg.env, ...env }, (l) => { lien = l; }); };
-  await lancer();
-  await jusqua(() => lien);
-  menage.push(async () => { await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  const code = lien.split('start=')[1]!, moi = tg.compte(7);
-  const relier = async () => { moi.ecrire(`/start ${code}`); await moi.lire(/Votre compte est relié/); };
-  /** Attend le compteur, puis touche « Terminé ». */
-  const terminer = async (n: number, apres = 0) => { const m = await moi.lire(new RegExp(`${n} fichiers? reçu`), apres); moi.toucher('Terminé', m); return m.id; };
-  return { dossier, moteur, tg, moi, code, relier, terminer, s: () => s, relancer: async () => { await s.fermer(); await lancer(); } };
+const cleanup: (() => unknown)[] = [];
+after(async () => { for (const f of cleanup) await f(); });
+const setup = async (env: Record<string, string> = {}) => {
+  const dir = tempDir(), engine = fakeEngine(), tg = await fakeTelegram();
+  let s!: Awaited<ReturnType<typeof start>>, address = '';
+  const launch = async () => { s = await start(dir, engine, DIM, { ...tg.env, ...env }, (l) => { address = l; }); };
+  await launch();
+  await until(() => address);
+  cleanup.push(async () => { await s.close(); tg.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const code = address.split('start=')[1]!, me = tg.account(7);
+  const link = async () => { me.write(`/start ${code}`); await me.read(/Your account is linked/); };
+  /** Waits for the counter, then taps "Done". */
+  const finish = async (n: number, after = 0) => { const m = await me.read(new RegExp(`${n} files? received`), after); me.tap('Done', m); return m.id; };
+  return { dir, engine, tg, me, code, link, finish, s: () => s, restart: async () => { await s.close(); await launch(); } };
 };
-const restes = (d: string) => (fs.existsSync(`${d}/inbox`) ? fs.readdirSync(`${d}/inbox`).length : 0);
+const leftovers = (d: string) => (fs.existsSync(`${d}/inbox`) ? fs.readdirSync(`${d}/inbox`).length : 0);
 
-test('liaison : un code, une fois ; un inconnu ou un groupe ne reçoit rien', { concurrency: true }, async () => {
-  const t = await nouveau(), inconnu = t.tg.compte(99);
-  inconnu.ecrire('/start'); inconnu.ecrire('/start mauvais-code'); inconnu.ecrire('bonjour'); inconnu.photo((await photos(1))[0]!);
-  await t.relier();
-  inconnu.ecrire(`/start ${t.code}`); // déjà servi
-  t.moi.ecrire('/derniers', { chat: { id: -5, type: 'group', title: 'g' } });
-  t.moi.ecrire('/aide');
-  await t.moi.lire(/revoir les derniers/, t.moi.dernier()!.id);
+test('linking: one code, once; a stranger or a group receives nothing', { concurrency: true }, async () => {
+  const t = await setup(), unknown = t.tg.account(99);
+  unknown.write('/start'); unknown.write('/start wrong-code'); unknown.write('hello'); unknown.photo((await photos(1))[0]!);
+  await t.link();
+  unknown.write(`/start ${t.code}`); // already used
+  t.me.write('/recent', { chat: { id: -5, type: 'group', title: 'g' } });
+  t.me.write('/help');
+  await t.me.read(/see the latest/, t.me.last()!.id);
   assert.deepEqual([...new Set(t.tg.messages.map((m) => m.chat))], [7]);
-  assert.deepEqual([...new Set(t.tg.appels.filter((a) => a.corps.chat_id).map((a) => a.corps.chat_id))], [7]);
-  assert.equal(t.tg.appels.some((a) => a.methode === 'getFile'), false, 'la photo d’un inconnu n’est pas téléchargée');
-  // Retirer le compte le rend inconnu.
-  const [c] = (await t.s().api('GET', '/api/telegram')).corps.comptes;
-  assert.equal((await t.s().api('DELETE', `/api/telegram/comptes/${c.id}`)).code, 200);
+  assert.deepEqual([...new Set(t.tg.calls.filter((a) => a.body.chat_id).map((a) => a.body.chat_id))], [7]);
+  assert.equal(t.tg.calls.some((a) => a.method === 'getFile'), false, "a stranger's photo is not downloaded");
+  // Removing the account makes it unknown.
+  const [c] = (await t.s().api('GET', '/api/telegram')).body.accounts;
+  assert.equal((await t.s().api('DELETE', `/api/telegram/accounts/${c.id}`)).code, 200);
   const n = t.tg.messages.length;
-  t.moi.ecrire('/aide');
-  await jusqua(() => t.tg.enAttente() === 0);
+  t.me.write('/help');
+  await until(() => t.tg.pending() === 0);
   assert.equal(t.tg.messages.length, n);
 });
 
-test('un album devient un document, se retrouve, s’ouvre et se corrige', { concurrency: true }, async () => {
-  const t = await nouveau();
-  await t.relier();
-  const [premier] = (await photos(1, 2, 3)).map((p) => t.moi.photo(p));
-  await t.terminer(3);
-  const carte = await t.moi.lire(/Facture d’électricité/);
-  assert.match(carte.texte, /3 pages/);
-  assert.match(carte.texte, /18 mars 2026/);
-  assert.match(carte.texte, /Montant total : 84,20\s€/);
-  assert.equal(carte.repondreA, premier);
-  await jusqua(() => !t.moi.visibles().some((m) => /Je lis/.test(m.texte)));
-  assert.equal(restes(t.dossier), 0);
+test('an album becomes a document, can be found, opened and corrected', { concurrency: true }, async () => {
+  const t = await setup();
+  await t.link();
+  const [first] = (await photos(1, 2, 3)).map((p) => t.me.photo(p));
+  await t.finish(3);
+  const card = await t.me.read(/March electricity bill/);
+  assert.match(card.text, /3 pages/);
+  assert.match(card.text, /18 March 2026/);
+  assert.match(card.text, /Total amount: €84\.20/);
+  assert.equal(card.replyTo, first);
+  await until(() => !t.me.visible().some((m) => /^Reading your/.test(m.text)));
+  assert.equal(leftovers(t.dir), 0);
 
-  t.moi.ecrire('note de courant');
-  const trouve = await t.moi.lire(/1\. Facture/);
-  assert.match(trouve.texte, /Logement, page 1/);
-  t.moi.toucher('Ouvrir 1', trouve);
-  await jusqua(() => t.moi.dernier()!.fichier);
-  const pdf = t.moi.dernier()!;
-  assert.equal(pdf.fichier!.nom, 'Facture d’électricité de mars.pdf');
-  assert.equal(pdf.fichier!.contenu.toString('latin1').match(/\/Type\/Page\//g)!.length, 3);
+  t.me.write('power charges');
+  const found = await t.me.read(/1\. March electricity bill/);
+  assert.match(found.text, /Housing, page 1/);
+  t.me.tap('Open 1', found);
+  await until(() => t.me.last()!.file);
+  const pdf = t.me.last()!;
+  assert.equal(pdf.file!.name, 'March electricity bill.pdf');
+  assert.equal(pdf.file!.content.toString('latin1').match(/\/Type\/Page\//g)!.length, 3);
 
-  // Corriger en répondant au PDF, puis annuler.
-  t.moi.ecrire('Range-le dans Banque', { repondreA: pdf.id });
-  assert.match((await t.moi.lire(/C’est corrigé/)).texte, /Rangé dans <b>Banque/);
-  t.moi.toucher('Annuler cette correction');
-  await t.moi.lire(/Rangé dans <b>Logement/, pdf.id);
-  assert.equal(t.s().base.un('SELECT 1 FROM correction'), undefined);
+  // Correct by replying to the PDF, then undo.
+  t.me.write('Move it to Bank', { replyTo: pdf.id });
+  assert.match((await t.me.read(/Corrected/)).text, /Filed in <b>Bank/);
+  t.me.tap('Undo this correction');
+  await t.me.read(/Filed in <b>Housing/, pdf.id);
+  assert.equal(t.s().db.one('SELECT 1 FROM correction'), undefined);
 
-  // Nom de domaine seul : pas besoin du modèle. Par les boutons aussi.
-  t.moteur.avant = () => { throw new MoteurIndisponible('panne'); };
-  t.moi.ecrire('impôts', { repondreA: carte.id });
-  await t.moi.lire(/Rangé dans <b>Impôts/);
-  t.moi.ecrire('la date est le 12 mars', { repondreA: carte.id });
-  await t.moi.lire(/modèle ne répond pas/);
-  t.moteur.avant = () => {};
-  t.moi.toucher('Changer de domaine', pdf);
-  await jusqua(() => pdf.boutons.some((k) => k.text === 'Santé'));
-  t.moi.toucher('Santé', pdf);
-  await jusqua(() => /Santé/.test(pdf.texte));
+  // Just a category name: no need for the model. With the buttons too.
+  t.engine.before = () => { throw new EngineUnavailable('outage'); };
+  t.me.write('taxes', { replyTo: card.id });
+  await t.me.read(/Filed in <b>Taxes/);
+  t.me.write('the date is 12 March', { replyTo: card.id });
+  await t.me.read(/model is not answering/);
+  t.engine.before = () => {};
+  t.me.tap('Change category', pdf);
+  await until(() => pdf.buttons.some((k) => k.text === 'Health'));
+  t.me.tap('Health', pdf);
+  await until(() => /Health/.test(pdf.text));
 
-  t.moi.ecrire('date impossible', { repondreA: carte.id });
-  await t.moi.lire(/pas compris la correction/);
-  t.moi.toucher('Corriger', pdf);
-  await jusqua(() => pdf.boutons.some((k) => k.text === 'Écrire la correction'));
-  t.moi.toucher('Écrire la correction', pdf);
-  const invite = await t.moi.lire(/Que faut-il corriger/);
+  t.me.write('impossible date', { replyTo: card.id });
+  await t.me.read(/did not understand the correction/);
+  t.me.tap('Correct', pdf);
+  await until(() => pdf.buttons.some((k) => k.text === 'Write the correction'));
+  t.me.tap('Write the correction', pdf);
+  const invite = await t.me.read(/What should I correct/);
   assert.equal(invite.force, true);
-  t.moi.ecrire('la date est le 12 mars', { repondreA: invite.id });
-  await t.moi.lire(/12 mars 2026/, invite.id);
+  t.me.write('the date is 12 March', { replyTo: invite.id });
+  await t.me.read(/12 March 2026/, invite.id);
 
-  t.moi.toucher('Supprimer', pdf);
-  await jusqua(() => pdf.boutons.some((k) => k.text === 'Supprimer pour de bon'));
-  t.moi.toucher('Supprimer pour de bon', pdf);
-  await jusqua(() => /^Supprimé/.test(pdf.texte));
-  t.moi.toucher('Voir le PDF', carte);
-  await jusqua(() => t.tg.appels.some((a) => a.methode === 'answerCallbackQuery' && /inconnu/.test(a.corps.text)));
+  t.me.tap('Delete', pdf);
+  await until(() => pdf.buttons.some((k) => k.text === 'Delete for good'));
+  t.me.tap('Delete for good', pdf);
+  await until(() => /^Deleted/.test(pdf.text));
+  t.me.tap('View PDF', card);
+  await until(() => t.tg.calls.some((a) => a.method === 'answerCallbackQuery' && /unknown/i.test(a.body.text)));
 });
 
-test('une photo : une autre page, ou terminé ; un PDF part seul', { concurrency: true }, async () => {
-  const t = await nouveau(), [p1, p2, p4] = await photos(1, 2, 4);
-  await t.relier();
-  t.moi.photo(p1!);
-  const q = await t.moi.lire(/1 fichier reçu[^]*Une autre page/);
-  assert.deepEqual(q.boutons.map((k) => k.text), ['Ajouter une page', 'Terminé', 'Tout annuler']);
-  await new Promise((ok) => setTimeout(ok, 600)); // quatre fois le délai des PDF
-  assert.equal(t.moteur.appels.length, 0, 'sans réponse, rien n’est lu');
-  t.moi.photo(p2!); // sans toucher de bouton
-  await t.moi.lire(/2 fichiers reçus/);
-  t.moi.toucher('Terminé');
-  assert.match((await t.moi.lire(/Facture d’électricité/)).texte, /2 pages/);
-  await jusqua(() => !t.moi.visibles().some((m) => /fichiers? reçus?|Je lis/.test(m.texte)));
+test('a photo: another page, or done; a PDF is sent on its own', { concurrency: true }, async () => {
+  const t = await setup(), [p1, p2, p4] = await photos(1, 2, 4);
+  await t.link();
+  t.me.photo(p1!);
+  const q = await t.me.read(/1 file received[^]*Another page/);
+  assert.deepEqual(q.buttons.map((k) => k.text), ['Add a page', 'Done', 'Cancel everything']);
+  await new Promise((ok) => setTimeout(ok, 600)); // four times the PDF delay
+  assert.equal(t.engine.calls.length, 0, 'without an answer, nothing is read');
+  t.me.photo(p2!); // without tapping a button
+  await t.me.read(/2 files received/);
+  t.me.tap('Done');
+  assert.match((await t.me.read(/March electricity bill/)).text, /2 pages/);
+  await until(() => !t.me.visible().some((m) => /files? received|Reading your/.test(m.text)));
 
-  t.moi.photo(p4!);
-  await t.moi.lire(/1 fichier reçu/, q.id);
-  t.moi.toucher('Ajouter une page');
-  const d = await t.moi.lire(/1 fichier reçu[^]*Envoyez la suite/);
-  assert.ok(d.boutons.some((k) => k.text === 'Tout annuler'));
-  t.moi.toucher('Tout annuler', d);
-  await t.moi.lire(/rien n’a été gardé/);
-  assert.equal(restes(t.dossier), 0);
+  t.me.photo(p4!);
+  await t.me.read(/1 file received/, q.id);
+  t.me.tap('Add a page');
+  const d = await t.me.read(/1 file received[^]*Send the next ones/);
+  assert.ok(d.buttons.some((k) => k.text === 'Cancel everything'));
+  t.me.tap('Cancel everything', d);
+  await t.me.read(/nothing was kept/);
+  assert.equal(leftovers(t.dir), 0);
 
-  t.moi.fichier(Buffer.from(await pdfDepuisImages([p4!])), 'garantie.PDF');
-  await t.moi.lire(/Garantie du lave-linge/);
-  assert.equal(t.s().base.un<{ n: number }>('SELECT count(*) n FROM document')!.n, 2);
+  t.me.file(Buffer.from(await pdfFromImages([p4!])), 'warranty.PDF');
+  await t.me.read(/Washing machine warranty/);
+  assert.equal(t.s().db.one<{ n: number }>('SELECT count(*) n FROM document')!.n, 2);
 });
 
-test('long dossier en plusieurs fois, puis pages recoupées', { concurrency: true }, async () => {
-  const t = await nouveau();
-  await t.relier();
-  t.moi.ecrire('/add');
-  await t.moi.lire(/en plusieurs fois si besoin. Je les lis/);
-  for (const p of await photos(1, 2, 3)) t.moi.photo(p);
-  await t.moi.lire(/3 fichiers reçus/);
-  for (const p of await photos(4, 5, 6)) t.moi.photo(p);
-  await t.moi.lire(/6 fichiers reçus/);
-  await jusqua(() => t.moi.visibles().filter((m) => /reçus|en plusieurs fois si besoin\. Je les lis/.test(m.texte)).length === 1); // un seul compteur
-  assert.equal(t.moteur.appels.length, 0, 'rien n’est lu avant « Terminé »');
-  t.moi.toucher('Retirer le dernier');
-  await t.moi.lire(/5 fichiers reçus/);
-  t.moi.toucher('Terminé'); t.moi.toucher('Terminé');
-  const r = await t.moi.lire(/2 documents trouvés dans vos 5 pages/);
-  assert.match(r.texte, /1\. Facture d’électricité de mars, 3 pages, dans <b>Logement<\/b>\n2\. Garantie du lave-linge, 2 pages, dans <b>Achats<\/b>, à vérifier/);
+test('long file in several goes, then pages split again', { concurrency: true }, async () => {
+  const t = await setup();
+  await t.link();
+  t.me.write('/add');
+  await t.me.read(/in several goes if needed\. I will read them/);
+  for (const p of await photos(1, 2, 3)) t.me.photo(p);
+  await t.me.read(/3 files received/);
+  for (const p of await photos(4, 5, 6)) t.me.photo(p);
+  await t.me.read(/6 files received/);
+  await until(() => t.me.visible().filter((m) => /received|in several goes if needed\. I will read them/.test(m.text)).length === 1); // a single counter
+  assert.equal(t.engine.calls.length, 0, 'nothing is read before "Done"');
+  t.me.tap('Remove the last one');
+  await t.me.read(/5 files received/);
+  t.me.tap('Done'); t.me.tap('Done');
+  const r = await t.me.read(/2 documents found in your 5 pages/);
+  assert.match(r.text, /1\. March electricity bill, 3 pages, in <b>Housing<\/b>\n2\. Washing machine warranty, 2 pages, in <b>Purchases<\/b>, to review/);
 
-  const lectures = t.moteur.appels.filter((a) => a === 'extraction').length;
-  t.moi.toucher('Mal séparés ?');
-  const q = await t.moi.lire(/première page de chaque document/);
-  t.moi.ecrire('1, 9', { repondreA: q.id });
-  await t.moi.lire(/n’a que 5 pages/);
-  t.moi.ecrire('1, 3', { repondreA: q.id });
-  const r2 = await t.moi.lire(/2 documents trouvés/, q.id);
-  assert.match(r2.texte, /mars, 2 pages.*\n2\..*3 pages/);
-  t.moi.toucher('Mal séparés ?', r2);
-  await t.moi.lire(/première page de chaque/, r2.id);
-  t.moi.toucher('Un seul document');
-  assert.match((await t.moi.lire(/Facture d’électricité/, r2.id)).texte, /5 pages/);
-  assert.equal(t.moteur.appels.filter((a) => a === 'extraction').length, lectures, 'les images ne sont pas relues');
-  assert.equal(t.s().base.un<{ n: number }>('SELECT count(*) n FROM document')!.n, 1);
+  const readings = t.engine.calls.filter((a) => a === 'extraction').length;
+  t.me.tap('Split wrongly?');
+  const q = await t.me.read(/first page of each document/);
+  t.me.write('1, 9', { replyTo: q.id });
+  await t.me.read(/only has 5 pages/);
+  t.me.write('1, 3', { replyTo: q.id });
+  const r2 = await t.me.read(/2 documents found/, q.id);
+  assert.match(r2.text, /bill, 2 pages.*\n2\..*3 pages/);
+  t.me.tap('Split wrongly?', r2);
+  await t.me.read(/first page of each/, r2.id);
+  t.me.tap('A single document');
+  assert.match((await t.me.read(/March electricity bill/, r2.id)).text, /5 pages/);
+  assert.equal(t.engine.calls.filter((a) => a === 'extraction').length, readings, 'the images are not read again');
+  assert.equal(t.s().db.one<{ n: number }>('SELECT count(*) n FROM document')!.n, 1);
 });
 
-test('questions : date peu lisible, montant douteux, passage illisible', { concurrency: true }, async () => {
-  const t = await nouveau();
-  await t.relier();
-  const d = t.moteur.demander;
-  t.moteur.demander = async (x) => {
-    if (x.nom === 'classement' && x.texte.includes('Électricité')) return { valeur: x.schema.parse({ ...classerTexte(x.texte), date_document: '', dates_possibles: ['2026-02-11', '2026-02-17', 'n’importe quoi'], emetteur: '' }), usage: { cout: 0, entree: 0, sortie: 0, ms: 0 } };
-    if (x.nom === 'extraction' && (await numeroLu(x.images![0]!)) === 1) return { valeur: x.schema.parse({ pages: [{ ...lirePage(1), contenu: 'Électricité <du> Val & Cie\nLe 1[illisible] février 2026\nTotal à payer 84,20 €' }] }), usage: { cout: 0, entree: 0, sortie: 0, ms: 0 } };
-    return d.call(t.moteur, x) as never;
+test('questions: date hard to read, doubtful amount, illegible passage', { concurrency: true }, async () => {
+  const t = await setup();
+  await t.link();
+  const d = t.engine.ask;
+  t.engine.ask = async (x) => {
+    if (x.name === 'classification' && x.text.includes('Electricity')) return { value: x.schema.parse({ ...classifyText(x.text), document_date: '', possible_dates: ['2026-02-11', '2026-02-17', 'anything'], sender: '' }), usage: { cost: 0, input: 0, output: 0, ms: 0 } };
+    if (x.name === 'extraction' && (await readNumber(x.images![0]!)) === 1) return { value: x.schema.parse({ pages: [{ ...readPage(1), content: 'Valley <of> Electricity & Co\nOn 1[illegible] February 2026\nTotal to pay €84.20' }] }), usage: { cost: 0, input: 0, output: 0, ms: 0 } };
+    return d.call(t.engine, x) as never;
   };
   const [p1, p4] = await photos(1, 4);
-  t.moi.photo(p1!);
-  await t.terminer(1);
-  const q = await t.moi.lire(/De quel jour date ce document/);
-  assert.match(q.texte, /« Le 1\[illisible\] février 2026 »/);
-  assert.match(q.texte, /renvoyez la photo comme fichier/);
-  t.moi.fichier(p4!, 'garantie.png');
-  await t.terminer(1, q.id);
-  const q2 = await t.moi.lire(/Quel est le bon prix/);
-  assert.deepEqual(q2.boutons.slice(0, 2).map((k) => k.text), ['449,00\u00a0€', '494,00\u00a0€']);
-  assert.doesNotMatch(q2.texte, /renvoyez la photo/);
+  t.me.photo(p1!);
+  await t.finish(1);
+  const q = await t.me.read(/What is the date of this document/);
+  assert.match(q.text, /“On 1\[illegible\] February 2026”/);
+  assert.match(q.text, /send the photo again as a file/);
+  t.me.file(p4!, 'warranty.png');
+  await t.finish(1, q.id);
+  const q2 = await t.me.read(/What is the correct price/);
+  assert.deepEqual(q2.buttons.slice(0, 2).map((k) => k.text), ['€449.00', '€494.00']);
+  assert.doesNotMatch(q2.text, /send the photo again/);
 
-  t.moi.toucher('17 février 2026', q);
-  await jusqua(() => /Qui a envoyé/.test(q.texte));
-  t.moi.toucher('Je ne sais pas', q);
-  await jusqua(() => /17 février 2026/.test(q.texte) && /Rangé dans/.test(q.texte));
-  t.moi.toucher('Question suivante', q);
-  const q3 = await t.moi.lire(/Quel est le bon prix/, q2.id);
-  t.moi.toucher('449,00\u00a0€', q3);
-  await jusqua(() => /Prix : 449,00\s€/.test(q3.texte));
-  t.moi.ecrire('/verifier');
-  await t.moi.lire(/Rien à vérifier/);
-  t.moi.ecrire('/derniers');
-  await t.moi.lire(/1\. Garantie du lave-linge[^]*2\. Facture/);
+  t.me.tap('17 February 2026', q);
+  await until(() => /Who sent/.test(q.text));
+  t.me.tap('I don’t know', q);
+  await until(() => /17 February 2026/.test(q.text) && /Filed in/.test(q.text));
+  t.me.tap('Next question', q);
+  const q3 = await t.me.read(/What is the correct price/, q2.id);
+  t.me.tap('€449.00', q3);
+  await until(() => /Price: €449\.00/.test(q3.text));
+  t.me.write('/review');
+  await t.me.read(/Nothing to review/);
+  t.me.write('/recent');
+  await t.me.read(/1\. Washing machine warranty[^]*2\. March electricity bill/);
 });
 
-test('coupures : album en attente, puis résultat à annoncer', { concurrency: true }, async () => {
-  const t = await nouveau({ TELEGRAM_WAIT_SECONDS: '1' });
-  await t.relier();
-  for (const p of await photos(1, 2)) t.moi.photo(p);
-  await jusqua(() => t.s().base.un<{ n: number }>('SELECT count(*) n FROM telegram_page')!.n === 2);
-  t.moteur.avant = () => { throw new MoteurIndisponible('Plafond mensuel de 5 $ atteint'); };
-  await t.relancer(); // les deux photos sont reçues, « Terminé » n'a pas été touché
-  await t.terminer(2);
-  await t.moi.lire(/bien reçu et gardé[^]*Plafond mensuel/);
-  t.moteur.avant = () => {};
-  await t.relancer();
-  assert.match((await t.moi.lire(/Facture d’électricité/)).texte, /2 pages/);
-  await jusqua(() => !t.moi.visibles().some((m) => /reçu et gardé/.test(m.texte)));
-  assert.equal(t.moi.visibles().filter((m) => /Facture/.test(m.texte)).length, 1, 'annoncé une seule fois');
+test('outages: album waiting, then a result to announce', { concurrency: true }, async () => {
+  const t = await setup({ TELEGRAM_WAIT_SECONDS: '1' });
+  await t.link();
+  for (const p of await photos(1, 2)) t.me.photo(p);
+  await until(() => t.s().db.one<{ n: number }>('SELECT count(*) n FROM telegram_page')!.n === 2);
+  t.engine.before = () => { throw new EngineUnavailable('Monthly limit of $5 reached'); };
+  await t.restart(); // both photos were received, "Done" was not tapped
+  await t.finish(2);
+  await t.me.read(/Received and kept safe[^]*Monthly limit/);
+  t.engine.before = () => {};
+  await t.restart();
+  assert.match((await t.me.read(/March electricity bill/)).text, /2 pages/);
+  await until(() => !t.me.visible().some((m) => /Received and kept safe/.test(m.text)));
+  assert.equal(t.me.visible().filter((m) => /bill/.test(m.text)).length, 1, 'announced only once');
 });
 
-test('une photo arrivée pendant le lancement n’est pas perdue', { concurrency: true }, async () => {
-  const t = await nouveau();
-  await t.relier();
+test('a photo that arrives while the batch is being sent is not lost', { concurrency: true }, async () => {
+  const t = await setup();
+  await t.link();
   const [p1, p4] = await photos(1, 4);
-  let glisse = false;
-  t.tg.refuser((m, corps) => { if (m === 'sendMessage' && /Je lis/.test(corps?.text) && !glisse) { glisse = true; t.moi.photo(p4!); return { error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } }; } return null; });
-  t.moi.photo(p1!);
-  const c = await t.terminer(1);
-  await t.moi.lire(/Facture d’électricité/);
-  await t.terminer(1, c);
-  await t.moi.lire(/Garantie du lave-linge/);
-  assert.equal(restes(t.dossier), 0);
+  let slippedIn = false;
+  t.tg.refuse((m, body) => { if (m === 'sendMessage' && /^Reading your/.test(body?.text) && !slippedIn) { slippedIn = true; t.me.photo(p4!); return { error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } }; } return null; });
+  t.me.photo(p1!);
+  const c = await t.finish(1);
+  await t.me.read(/March electricity bill/);
+  await t.finish(1, c);
+  await t.me.read(/Washing machine warranty/);
+  assert.equal(leftovers(t.dir), 0);
 });
 
-test('refus et doublons : toujours une réponse claire', { concurrency: true }, async () => {
-  const t = await nouveau();
-  await t.relier();
+test('refusals and duplicates: always a clear answer', { concurrency: true }, async () => {
+  const t = await setup();
+  await t.link();
   const [p1] = await photos(1);
-  t.moi.fichier(p1!, 'enorme.pdf', 21 * 1024 * 1024);
-  await t.moi.lire(/dépasse 20 Mo/);
-  t.moi.fichier(Buffer.from('bonjour'), 'note <b>.txt');
-  await t.moi.lire(/note &lt;b&gt;\.txt : format non pris en charge/);
-  t.moi.fichier(Buffer.from('%PDF-1.4 cassé'), 'casse.pdf');
-  await t.moi.lire(/PDF illisible/);
-  t.moi.toucher('Supprimer');
-  await t.moi.lire(/Envoi supprimé/);
-  t.moi.photo(p1!);
-  await t.terminer(1);
-  const carte = await t.moi.lire(/Facture/);
-  t.moi.photo(p1!);
-  await t.terminer(1, carte.id);
-  await t.moi.lire(/Je l’ai déjà/);
-  await t.moi.lire(/Facture/, carte.id);
-  t.moi.ecrire('/inconnue');
-  await t.moi.lire(/ne connais pas cette commande/);
-  assert.equal(t.s().base.un<{ n: number }>('SELECT count(*) n FROM document')!.n, 1);
+  t.me.file(p1!, 'huge.pdf', 21 * 1024 * 1024);
+  await t.me.read(/over 20 MB/);
+  t.me.file(Buffer.from('hello'), 'note <b>.txt');
+  await t.me.read(/note &lt;b&gt;\.txt: unsupported format/);
+  t.me.file(Buffer.from('%PDF-1.4 broken'), 'broken.pdf');
+  await t.me.read(/This PDF cannot be read/);
+  t.me.tap('Delete');
+  await t.me.read(/Upload deleted/);
+  t.me.photo(p1!);
+  await t.finish(1);
+  const card = await t.me.read(/bill/);
+  t.me.photo(p1!);
+  await t.finish(1, card.id);
+  await t.me.read(/I already have it/);
+  await t.me.read(/bill/, card.id);
+  t.me.write('/unknown');
+  await t.me.read(/do not know this command/);
+  assert.equal(t.s().db.one<{ n: number }>('SELECT count(*) n FROM document')!.n, 1);
 });
 
-test('effacement des photos, seulement si demandé et après classement', { concurrency: true }, async () => {
-  const t = await nouveau({ TELEGRAM_DELETE_PHOTOS: 'yes' });
-  await t.relier();
-  const ids = (await photos(1, 2)).map((p) => t.moi.photo(p));
-  await t.terminer(2);
-  await t.moi.lire(/Facture/);
-  await jusqua(() => t.tg.appels.some((a) => a.methode === 'deleteMessages' && ids.every((i) => a.corps.message_ids.includes(i))));
+test('photos erased, only if requested and after filing', { concurrency: true }, async () => {
+  const t = await setup({ TELEGRAM_DELETE_PHOTOS: 'yes' });
+  await t.link();
+  const ids = (await photos(1, 2)).map((p) => t.me.photo(p));
+  await t.finish(2);
+  await t.me.read(/bill/);
+  await until(() => t.tg.calls.some((a) => a.method === 'deleteMessages' && ids.every((i) => a.body.message_ids.includes(i))));
 });
 
-test('Telegram injoignable : dit une fois dans le journal, sans le jeton', { concurrency: true }, async () => {
-  const dossier = dossierTemporaire(), lignes: string[] = [];
-  const noter = (o: object, m: string) => { lignes.push(`${m} ${JSON.stringify(o)}`); };
-  const s = await creerServeur(lireConfig({ CARTAFOL_DATA: dossier, TELEGRAM_TOKEN: JETON, TELEGRAM_URL: 'http://127.0.0.1:1' }), { moteur: fauxMoteur(), journal: { info: noter, warn: noter } });
-  menage.push(async () => { await s.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  await jusqua(() => lignes.length);
+test('Telegram unreachable: said once in the log, without the token', { concurrency: true }, async () => {
+  const dir = tempDir(), lines: string[] = [];
+  const log = (o: object, m: string) => { lines.push(`${m} ${JSON.stringify(o)}`); };
+  const s = await createServer(readConfig({ CARTAFOL_DATA: dir, TELEGRAM_TOKEN: TOKEN, TELEGRAM_URL: 'http://127.0.0.1:1' }), { engine: fakeEngine(), logger: { info: log, warn: log } });
+  cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await until(() => lines.length);
   await new Promise((r) => setTimeout(r, 500));
-  assert.deepEqual(lignes, ['Telegram est injoignable, nouveaux essais en cours {"code":"ECONNREFUSED"}']);
+  assert.deepEqual(lines, ['Telegram cannot be reached, retrying {"code":"ECONNREFUSED"}']);
 });
 
-test('jeton refusé : le reste du serveur marche', { concurrency: true }, async () => {
-  const dossier = dossierTemporaire(), tg = await fauxTelegram();
-  const s = await demarrer(dossier, fauxMoteur(), DIM, { ...tg.env, TELEGRAM_TOKEN: '999:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi' });
-  menage.push(async () => { await s.fermer(); tg.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  assert.equal((await s.api('POST', '/api/telegram/lien')).code, 503);
-  assert.equal((await s.api('GET', '/api/etat')).code, 200);
+test('refused token: the rest of the server works', { concurrency: true }, async () => {
+  const dir = tempDir(), tg = await fakeTelegram();
+  const s = await start(dir, fakeEngine(), DIM, { ...tg.env, TELEGRAM_TOKEN: '999:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi' });
+  cleanup.push(async () => { await s.close(); tg.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  assert.equal((await s.api('POST', '/api/telegram/link')).code, 503);
+  assert.equal((await s.api('GET', '/api/status')).code, 200);
 });

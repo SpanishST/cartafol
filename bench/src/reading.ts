@@ -1,30 +1,30 @@
-import { classer, extraire, PAGES_PAR_APPEL, type Classe, type PageLue } from '@cartafol/core/harness.ts';
-import { additionner, BudgetAtteint, RIEN, type Usage } from '@cartafol/core/engine.ts';
-import { creerOpenRouter } from '@cartafol/core/openrouter.ts';
-import { config, type Modele } from './config.ts';
+import { classify, extract, PAGES_PER_CALL, type Classified, type ReadPage } from '@cartafol/core/harness.ts';
+import { addUsage, BudgetReached, NO_USAGE, type Usage } from '@cartafol/core/engine.ts';
+import { createOpenRouter } from '@cartafol/core/openrouter.ts';
+import { config, type Model } from './config.ts';
 
-export type Lecture = Classe & { pages: PageLue[]; usage: Usage };
+export type Reading = Classified & { pages: ReadPage[]; usage: Usage };
 
-/** Dépense de ce lancement, tous modèles confondus. */
-export const depense = { total: 0 };
+/** What this run has spent, all models together. */
+export const spent = { total: 0 };
 
-export const moteurPour = (m: Modele) => creerOpenRouter({
-  url: config.url, cle: config.cle, modele: m.id, raisonnement: m.raisonnement, embeddings: config.modeles.embeddings,
+export const engineFor = (m: Model) => createOpenRouter({
+  url: config.url, key: config.key, model: m.id, reasoning: m.reasoning, embeddings: config.models.embeddings,
   pauseMs: Number(process.env.BENCH_PAUSE_MS ?? 2000),
-  avant: () => { if (depense.total >= config.budget) throw new BudgetAtteint(`Plafond de ${config.budget} $ atteint. Augmentez BENCH_BUDGET pour continuer, les résultats obtenus sont gardés.`); },
-  apres: (a) => { depense.total += a.usage.cout; },
+  before: () => { if (spent.total >= config.budget) throw new BudgetReached(`Limit of $${config.budget} reached. Raise BENCH_BUDGET to continue, the results so far are kept.`); },
+  after: (a) => { spent.total += a.usage.cost; },
 });
 
-/** Même parcours que le serveur, pour un seul document. */
-export const lire = async (m: Modele, images: Buffer[]): Promise<Lecture> => {
-  const moteur = moteurPour(m);
-  const pages: PageLue[] = [];
-  let usage = RIEN;
-  for (let i = 0; i < images.length; i += PAGES_PAR_APPEL) {
-    const lot = await extraire(moteur, images.slice(i, i + PAGES_PAR_APPEL), pages.at(-1)?.contenu ?? null);
-    pages.push(...lot.pages);
-    usage = additionner(usage, lot.usage);
+/** The same path as the server, for a single document. */
+export const read = async (m: Model, images: Buffer[]): Promise<Reading> => {
+  const engine = engineFor(m);
+  const pages: ReadPage[] = [];
+  let usage = NO_USAGE;
+  for (let i = 0; i < images.length; i += PAGES_PER_CALL) {
+    const batch = await extract(engine, images.slice(i, i + PAGES_PER_CALL), pages.at(-1)?.content ?? null);
+    pages.push(...batch.pages);
+    usage = addUsage(usage, batch.usage);
   }
-  const c = await classer(moteur, pages.map((p) => p.contenu), config.domaines);
-  return { ...c.valeur, pages, usage: additionner(usage, c.usage) };
+  const c = await classify(engine, pages.map((p) => p.content), config.categories);
+  return { ...c.value, pages, usage: addUsage(usage, c.usage) };
 };

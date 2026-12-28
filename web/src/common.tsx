@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { envoyer, lire, type Espace } from './api.ts';
+import { send, read, type Space } from './api.ts';
 import { t } from './i18n.tsx';
-import { basculerEspace, espacesValides } from '../../core/src/shared/spaces.ts';
-import { typo } from '../../core/src/shared/text.ts';
+import { toggleSpace, validSpaces } from '../../core/src/shared/spaces.ts';
+import { typeset } from '../../core/src/shared/text.ts';
 
-const TRACES = {
+const SHAPES = {
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
   back: <path d="M15 5l-7 7 7 7" />,
   next: <path d="M9 5l7 7-7 7" />,
@@ -22,96 +22,96 @@ const TRACES = {
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
-export type NomIcone = keyof typeof TRACES;
-export const Icone = ({ nom, taille = 20 }: { nom: NomIcone; taille?: number }) => <svg className="icone" aria-hidden="true" width={taille} height={taille} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round">{TRACES[nom]}</svg>;
+export type IconName = keyof typeof SHAPES;
+export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => <svg className="icon" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round">{SHAPES[name]}</svg>;
 
-export const Vignette = ({ page, taille = 'petite' }: { page: number; taille?: 'mini' | 'petite' | 'moyenne' | 'grande' }) => <img className={`vignette ${taille}`} src={`/api/pages/${page}/image?largeur=${taille === 'grande' ? 480 : 160}`} alt="" loading="lazy" />;
+export const Thumbnail = ({ page, size = 'small' }: { page: number; size?: 'mini' | 'small' | 'medium' | 'large' }) => <img className={`thumbnail ${size}`} src={`/api/pages/${page}/image?width=${size === 'large' ? 480 : 160}`} alt="" loading="lazy" />;
 
-/** Titre de l'onglet, et reprise de la lecture en haut de page à chaque changement d'écran. */
-export const usePage = (titre: string) => {
-  useEffect(() => { document.title = titre === 'Cartafol' ? titre : `${titre} · Cartafol`; }, [titre]);
+/** Sets the title of the tab. */
+export const usePage = (title: string) => {
+  useEffect(() => { document.title = title === 'Cartafol' ? title : `${title} · Cartafol`; }, [title]);
 };
 
-export const Champ = ({ label, aide, erreur, children }: { label: string; aide?: ReactNode; erreur?: string | null; children: (p: { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined }) => ReactNode }) => {
-  const id = useId(), sous = aide || erreur ? `${id}-aide` : undefined;
-  return <div className="champ"><label htmlFor={id}>{label}</label>{children({ id, 'aria-describedby': sous, 'aria-invalid': erreur ? true : undefined })}{sous && <div id={sous} className={erreur ? 'erreur' : 'discret'}>{erreur ? typo(erreur) : typeof aide === 'string' ? typo(aide) : aide}</div>}</div>;
+export const Field = ({ label, help, error, children }: { label: string; help?: ReactNode; error?: string | null; children: (p: { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined }) => ReactNode }) => {
+  const id = useId(), helpId = help || error ? `${id}-help` : undefined;
+  return <div className="field"><label htmlFor={id}>{label}</label>{children({ id, 'aria-describedby': helpId, 'aria-invalid': error ? true : undefined })}{helpId && <div id={helpId} className={error ? 'error' : 'muted'}>{error ? typeset(error) : typeof help === 'string' ? typeset(help) : help}</div>}</div>;
 };
-export const Alerte = ({ children, ton = 'erreur' }: { children: ReactNode; ton?: 'erreur' | 'info' | 'bien' }) => <div role={ton === 'erreur' ? 'alert' : 'status'} className={`alerte ${ton}`}>{typeof children === 'string' ? typo(children) : children}</div>;
-/** Rend faux si le navigateur refuse. Le presse-papiers moderne demande HTTPS, rare à la maison. */
-export const copierTexte = async (texte: string): Promise<boolean> => {
-  try { await navigator.clipboard.writeText(texte); return true; } catch { const z = document.createElement('textarea'); z.value = texte; document.body.append(z); z.select(); const ok = document.execCommand('copy'); z.remove(); return ok; }
+export const Notice = ({ children, tone = 'error' }: { children: ReactNode; tone?: 'error' | 'info' | 'good' }) => <div role={tone === 'error' ? 'alert' : 'status'} className={`notice ${tone}`}>{typeof children === 'string' ? typeset(children) : children}</div>;
+/** Returns false if the browser refuses. The modern clipboard needs HTTPS, which is rare at home. */
+export const copyText = async (text: string): Promise<boolean> => {
+  try { await navigator.clipboard.writeText(text); return true; } catch { const z = document.createElement('textarea'); z.value = text; document.body.append(z); z.select(); const ok = document.execCommand('copy'); z.remove(); return ok; }
 };
-export const messageDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export const Dialogue = ({ titre, fermer, large, children }: { titre: string; fermer: () => void; large?: boolean; children: ReactNode }) => {
+export const Dialog = ({ title, close, large, children }: { title: string; close: () => void; large?: boolean; children: ReactNode }) => {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} aria-labelledby={id} className={large ? 'large' : ''} onCancel={(e) => { e.preventDefault(); fermer(); }} onClick={(e) => { if (e.target === e.currentTarget) fermer(); }}>
-    <div className="dialogue"><div className="rangee entre"><h2 id={id}>{titre}</h2><button type="button" className="rond" aria-label={t('Fermer')} onClick={fermer}><Icone nom="close" /></button></div>{children}</div>
+  return <dialog ref={ref} aria-labelledby={id} className={large ? 'wide' : ''} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="dialog"><div className="row between"><h2 id={id}>{title}</h2><button type="button" className="round" aria-label={t('Close')} onClick={close}><Icon name="close" /></button></div>{children}</div>
   </dialog>;
 };
 
-// --- Messages brefs en bas de l'écran
-type Avis = { id: number; texte: string; action?: { libelle: string; faire: () => void }; erreur?: boolean };
-const ContexteAvis = createContext<(a: Omit<Avis, 'id'>) => void>(() => {});
-export const useAvis = () => useContext(ContexteAvis);
-export const FournisseurAvis = ({ children }: { children: ReactNode }) => {
-  const [avis, poser] = useState<Avis | null>(null), numero = useRef(0);
-  useEffect(() => { if (!avis) return; const m = setTimeout(() => poser(null), avis.action || avis.erreur ? 9000 : 5000); return () => clearTimeout(m); }, [avis]);
-  return <ContexteAvis.Provider value={(a) => poser({ ...a, id: ++numero.current })}>{children}
-    <div className="avis" role="status" aria-live="polite">{avis && <div key={avis.id} className={avis.erreur ? 'rate' : ''}><span>{typo(avis.texte)}</span>{avis.action && <button type="button" onClick={() => { avis.action!.faire(); poser(null); }}>{avis.action.libelle}</button>}<button type="button" className="rond" aria-label={t('Fermer ce message')} onClick={() => poser(null)}><Icone nom="close" taille={18} /></button></div>}</div>
-  </ContexteAvis.Provider>;
+// --- Short messages at the bottom of the screen
+type Toast = { id: number; text: string; action?: { label: string; run: () => void }; error?: boolean };
+const ToastContext = createContext<(a: Omit<Toast, 'id'>) => void>(() => {});
+export const useToast = () => useContext(ToastContext);
+export const ToastProvider = ({ children }: { children: ReactNode }) => {
+  const [toast, set] = useState<Toast | null>(null), number = useRef(0);
+  useEffect(() => { if (!toast) return; const m = setTimeout(() => set(null), toast.action || toast.error ? 9000 : 5000); return () => clearTimeout(m); }, [toast]);
+  return <ToastContext.Provider value={(a) => set({ ...a, id: ++number.current })}>{children}
+    <div className="toast" role="status" aria-live="polite">{toast && <div key={toast.id} className={toast.error ? 'failed' : ''}><span>{typeset(toast.text)}</span>{toast.action && <button type="button" onClick={() => { toast.action!.run(); set(null); }}>{toast.action.label}</button>}<button type="button" className="round" aria-label={t('Close this message')} onClick={() => set(null)}><Icon name="close" size={18} /></button></div>}</div>
+  </ToastContext.Provider>;
 };
 
-// --- Espaces : rien ne les montre tant qu'il n'y en a qu'un
-const ESPACES = { queryKey: ['espaces'], queryFn: lire<Espace[]>('/api/espaces') };
-export const useEspaces = () => useQuery(ESPACES);
-/** Lit « espaces=1,3 » dans une adresse. */
-export const espacesDe = (recherche: string): number[] => (new URLSearchParams(recherche).get('espaces') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
-export const FiltreEspaces = ({ choisis, changer }: { choisis: number[]; changer: (n: number[]) => void }) => {
-  const { data } = useEspaces(), tous = data?.map((e) => e.id) ?? [], valides = espacesValides(choisis, tous);
-  // Un espace supprimé peut rester dans une adresse gardée en favori.
-  const perdus = !!data && valides.length !== choisis.length;
-  useEffect(() => { if (perdus) changer(valides); });
+// --- Spaces: nothing shows them while there is only one
+const SPACES = { queryKey: ['spaces'], queryFn: read<Space[]>('/api/spaces') };
+export const useSpaces = () => useQuery(SPACES);
+/** Reads "spaces=1,3" from an address. */
+export const spacesIn = (search: string): number[] => (new URLSearchParams(search).get('spaces') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+export const SpaceFilter = ({ chosen, change }: { chosen: number[]; change: (n: number[]) => void }) => {
+  const { data } = useSpaces(), all = data?.map((e) => e.id) ?? [], valid = validSpaces(chosen, all);
+  // A deleted space can remain in a bookmarked address.
+  const lost = !!data && valid.length !== chosen.length;
+  useEffect(() => { if (lost) change(valid); });
   if (!data || data.length < 2) return null;
-  return <div role="group" aria-label={t('Filtrer par espace')} className="filtres espaces"><button type="button" aria-pressed={!valides.length} onClick={() => changer([])}>{t('Tous les espaces')}</button>{data.map((e) => <button key={e.id} type="button" aria-pressed={valides.includes(e.id)} onClick={() => changer(basculerEspace(valides, e.id, tous))}>{e.nom}</button>)}</div>;
+  return <div role="group" aria-label={t('Filter by space')} className="filters spaces"><button type="button" aria-pressed={!valid.length} onClick={() => change([])}>{t('All spaces')}</button>{data.map((e) => <button key={e.id} type="button" aria-pressed={valid.includes(e.id)} onClick={() => change(toggleSpace(valid, e.id, all))}>{e.name}</button>)}</div>;
 };
 
-// --- Ajout de fichiers, par bouton ou par glisser-déposer
-const ContexteAjout = createContext<{ ajouter: (f: File[]) => void; occupe: boolean }>({ ajouter: () => {}, occupe: false });
-export const FournisseurAjout = ({ children }: { children: ReactNode }) => {
-  const [occupe, setOccupe] = useState(false), [survol, setSurvol] = useState(false), avis = useAvis(), client = useQueryClient();
-  const [aRanger, setARanger] = useState<File[]>([]), espaces = useEspaces();
-  const ajouter = async (fichiers: File[]) => {
-    if (!fichiers.length) return;
-    const tous = await client.ensureQueryData(ESPACES).catch(() => []);
-    if (tous.length > 1) setARanger((avant) => [...avant, ...fichiers]); else await expedier(fichiers, null);
+// --- Adding files, with the button or by drag and drop
+const AddContext = createContext<{ add: (f: File[]) => void; busy: boolean }>({ add: () => {}, busy: false });
+export const AddProvider = ({ children }: { children: ReactNode }) => {
+  const [busy, setBusy] = useState(false), [hovering, setHovering] = useState(false), toast = useToast(), client = useQueryClient();
+  const [toFile, setToFile] = useState<File[]>([]), spaces = useSpaces();
+  const add = async (files: File[]) => {
+    if (!files.length) return;
+    const all = await client.ensureQueryData(SPACES).catch(() => []);
+    if (all.length > 1) setToFile((before) => [...before, ...files]); else await dispatch(files, null);
   };
-  const expedier = async (fichiers: File[], espace: number | null) => {
-    setARanger([]);
-    setOccupe(true);
-    const b = await envoyer(fichiers, espace);
-    setOccupe(false);
-    void client.invalidateQueries({ queryKey: ['envois'] });
-    const phrases = [b.recus ? t('{n} fichier reçu, lecture en cours.|{n} fichiers reçus, lecture en cours.', { n: b.recus }) : '', b.doublons.length ? t('Déjà enregistré : {noms}.', { noms: b.doublons.join(', ') }) : '', ...b.erreurs];
-    avis({ texte: phrases.filter(Boolean).join(' '), erreur: b.erreurs.length > 0 });
+  const dispatch = async (files: File[], space: number | null) => {
+    setToFile([]);
+    setBusy(true);
+    const b = await send(files, space);
+    setBusy(false);
+    void client.invalidateQueries({ queryKey: ['uploads'] });
+    const sentences = [b.received ? t('{n} file received, reading in progress.|{n} files received, reading in progress.', { n: b.received }) : '', b.duplicates.length ? t('Already saved: {names}.', { names: b.duplicates.join(', ') }) : '', ...b.errors];
+    toast({ text: sentences.filter(Boolean).join(' '), error: b.errors.length > 0 });
   };
-  const courant = useRef(ajouter); courant.current = ajouter;
+  const current = useRef(add); current.current = add;
   useEffect(() => {
     let n = 0;
-    const fichiers = (e: DragEvent) => e.dataTransfer?.types.includes('Files');
-    const entrer = (e: DragEvent) => { if (fichiers(e)) { n++; setSurvol(true); } }, sortir = (e: DragEvent) => { if (fichiers(e) && --n <= 0) { n = 0; setSurvol(false); } };
-    const passer = (e: DragEvent) => { if (fichiers(e)) e.preventDefault(); };
-    const lacher = (e: DragEvent) => { if (!fichiers(e)) return; e.preventDefault(); n = 0; setSurvol(false); void courant.current([...(e.dataTransfer?.files ?? [])]); };
-    addEventListener('dragenter', entrer); addEventListener('dragleave', sortir); addEventListener('dragover', passer); addEventListener('drop', lacher);
-    return () => { removeEventListener('dragenter', entrer); removeEventListener('dragleave', sortir); removeEventListener('dragover', passer); removeEventListener('drop', lacher); };
+    const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files');
+    const enter = (e: DragEvent) => { if (files(e)) { n++; setHovering(true); } }, leave = (e: DragEvent) => { if (files(e) && --n <= 0) { n = 0; setHovering(false); } };
+    const pass = (e: DragEvent) => { if (files(e)) e.preventDefault(); };
+    const drop = (e: DragEvent) => { if (!files(e)) return; e.preventDefault(); n = 0; setHovering(false); void current.current([...(e.dataTransfer?.files ?? [])]); };
+    addEventListener('dragenter', enter); addEventListener('dragleave', leave); addEventListener('dragover', pass); addEventListener('drop', drop);
+    return () => { removeEventListener('dragenter', enter); removeEventListener('dragleave', leave); removeEventListener('dragover', pass); removeEventListener('drop', drop); };
   }, []);
-  return <ContexteAjout.Provider value={{ ajouter: (f) => void ajouter(f), occupe }}>{children}
-    {aRanger.length > 0 && <Dialogue titre={t('Dans quel espace ?')} fermer={() => setARanger([])}><p>{aRanger.length > 1 ? t('{n} fichiers à ranger.', { n: aRanger.length }) : aRanger[0]!.name}</p><div className="choix">{espaces.data?.map((e) => <button key={e.id} type="button" className="bouton contour" onClick={() => void expedier(aRanger, e.id)}>{e.nom}</button>)}</div></Dialogue>}
-    {survol && <div className="depot" aria-hidden="true"><div><Icone nom="upload" taille={40} />{t('Déposez vos fichiers pour les ajouter')}</div></div>}</ContexteAjout.Provider>;
+  return <AddContext.Provider value={{ add: (f) => void add(f), busy }}>{children}
+    {toFile.length > 0 && <Dialog title={t('Which space?')} close={() => setToFile([])}><p>{toFile.length > 1 ? t('{n} files to sort.', { n: toFile.length }) : toFile[0]!.name}</p><div className="choice">{spaces.data?.map((e) => <button key={e.id} type="button" className="button outline" onClick={() => void dispatch(toFile, e.id)}>{e.name}</button>)}</div></Dialog>}
+    {hovering && <div className="dropzone" aria-hidden="true"><div><Icon name="upload" size={40} />{t('Drop your files to add them')}</div></div>}</AddContext.Provider>;
 };
-export const BoutonAjout = ({ className = 'contour' }: { className?: string }) => {
-  const { ajouter, occupe } = useContext(ContexteAjout), ref = useRef<HTMLInputElement>(null);
-  return <><input ref={ref} type="file" multiple hidden accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { ajouter([...(e.target.files ?? [])]); e.target.value = ''; }} />
-    <button type="button" className={`bouton haut ${className}`} disabled={occupe} onClick={() => ref.current?.click()}><Icone nom="upload" />{occupe ? t('Envoi…') : t('Ajouter un fichier')}</button></>;
+export const AddButton = ({ className = 'outline' }: { className?: string }) => {
+  const { add, busy } = useContext(AddContext), ref = useRef<HTMLInputElement>(null);
+  return <><input ref={ref} type="file" multiple hidden accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ''; }} />
+    <button type="button" className={`button top ${className}`} disabled={busy} onClick={() => ref.current?.click()}><Icon name="upload" />{busy ? t('Sending…') : t('Add a file')}</button></>;
 };

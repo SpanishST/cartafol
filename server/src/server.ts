@@ -1,81 +1,83 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BudgetAtteint, type Moteur } from '@cartafol/core/engine.ts';
-import { creerOpenRouter } from '@cartafol/core/openrouter.ts';
-import { depenseDuMois } from './api-admin.ts';
-import { rangerReception } from './api-devices.ts';
-import { creerApi } from './api.ts';
-import { creerAgents } from './agents.ts';
-import { creerAppareils } from './devices.ts';
-import { ouvrirBase, type Base } from './database.ts';
+import { BudgetReached, type Engine } from '@cartafol/core/engine.ts';
+import { createOpenRouter } from '@cartafol/core/openrouter.ts';
+import { monthlySpending } from './api-admin.ts';
+import { tidyInbox } from './api-devices.ts';
+import { createApi } from './api.ts';
+import { createAgents } from './agents.ts';
+import { createDevices } from './devices.ts';
+import { openDatabase, type Database } from './database.ts';
 import type { Config } from './config.ts';
-import { traduireDepart } from './default-domains.ts';
-import { maintenant } from './documents.ts';
-import { enClair, enLangue, langueSysteme, t, type Cle } from './i18n.ts';
-import { creerOperations } from './operations.ts';
-import { creerReglages, type GestionReglages } from './settings.ts';
-import { creerSessions } from './sessions.ts';
-import { creerStockage } from './storage.ts';
-import { creerFile, type Journal } from './tasks.ts';
-import { creerTelegram, type Telegram } from './telegram.ts';
+import { translateStart } from './default-categories.ts';
+import { now } from './documents.ts';
+import { toText, inLanguage, systemLanguage, t, type Key } from './i18n.ts';
+import { createOperations } from './operations.ts';
+import { createSettings, type SettingsStore } from './settings.ts';
+import { createSessions } from './sessions.ts';
+import { createFileStore } from './storage.ts';
+import { createQueue, type Logger } from './tasks.ts';
+import { createTelegram, type Telegram } from './telegram.ts';
 
-const lireJeton = (config: Config): { jeton: string; fichier: string | null } => {
-  if (config.CARTAFOL_TOKEN) return { jeton: config.CARTAFOL_TOKEN, fichier: null };
-  const fichier = path.join(config.CARTAFOL_DATA, 'token.txt');
-  if (!fs.existsSync(fichier)) fs.writeFileSync(fichier, randomBytes(24).toString('base64url') + '\n', { mode: 0o600 });
-  return { jeton: fs.readFileSync(fichier, 'utf8').trim(), fichier };
+const readToken = (config: Config): { token: string; file: string | null } => {
+  if (config.CARTAFOL_TOKEN) return { token: config.CARTAFOL_TOKEN, file: null };
+  const file = path.join(config.CARTAFOL_DATA, 'token.txt');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, randomBytes(24).toString('base64url') + '\n', { mode: 0o600 });
+  return { token: fs.readFileSync(file, 'utf8').trim(), file };
 };
 
-/** Suit les réglages : un changement vaut dès la demande suivante. */
-const moteurRegle = (reglages: GestionReglages, b: Base, pauseMs?: number): Moteur => {
-  const actuel = () => {
-    const c = reglages.lire();
-    return creerOpenRouter({
-      url: c.OPENROUTER_URL, cle: c.OPENROUTER_API_KEY, modele: c.MODEL, modeleTexte: c.TEXT_MODEL, raisonnement: c.REASONING,
-      embeddings: { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS, service: c.SEARCH_URL ? { url: c.SEARCH_URL, cle: c.SEARCH_API_KEY } : undefined }, ...(pauseMs === undefined ? {} : { pauseMs }),
-      avant: () => { const { MONTHLY_BUDGET: max } = reglages.lire(); if (depenseDuMois(b) >= max) throw new BudgetAtteint({ m: 'Plafond mensuel de {max} $ atteint. Il se change dans Cartafol, page Moteur IA.' satisfies Cle, p: { max } }); },
-      apres: (a) => { b.faire('INSERT INTO appel (fait_le, route, modele, cout, entree, sortie, ms, erreur) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', maintenant(), a.route, a.modele, a.usage.cout, a.usage.entree, a.usage.sortie, a.usage.ms, a.erreur); },
+/** Follows the settings: a change applies from the next request. */
+const configuredEngine = (settings: SettingsStore, b: Database, pauseMs?: number): Engine => {
+  const current = () => {
+    const c = settings.read();
+    return createOpenRouter({
+      url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY, model: c.MODEL, textModel: c.TEXT_MODEL, reasoning: c.REASONING,
+      embeddings: { id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS, service: c.SEARCH_URL ? { url: c.SEARCH_URL, key: c.SEARCH_API_KEY } : undefined }, ...(pauseMs === undefined ? {} : { pauseMs }),
+      before: () => { const { MONTHLY_BUDGET: max } = settings.read(); if (monthlySpending(b) >= max) throw new BudgetReached({ m: 'Monthly limit of ${max} reached. You can change it in Cartafol, on the AI engine page.' satisfies Key, p: { max } }); },
+      after: (a) => { b.run('INSERT INTO api_call (called_at, route, model, cost, input_tokens, output_tokens, ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', now(), a.route, a.model, a.usage.cost, a.usage.input, a.usage.output, a.usage.ms, a.error); },
     });
   };
-  return { demander: (d) => actuel().demander(d), vectoriser: (t) => actuel().vectoriser(t) };
+  return { ask: (d) => current().ask(d), embed: (t) => current().embed(t) };
 };
 
-export const creerServeur = async (config: Config, o: { moteur?: Moteur; journal?: boolean | Journal; relier?: (lien: string) => void; delaiMs?: number; pauseMs?: number } = {}) => {
-  const b = ouvrirBase(config.CARTAFOL_DATA);
-  const reglages = creerReglages(b, config);
-  /** Le journal suit la langue des fiches, pas celle de la personne qui a déclenché l'événement. */
-  const ecrire = (f: (...a: string[]) => void) => (x: object, m: Cle) => enLangue(reglages.lire().CARTAFOL_LANGUAGE ?? langueSysteme(), () => f(t(m), JSON.stringify(x, (k, v) => (k === 'raison' && typeof v === 'string' ? enClair(v) : v))));
-  const journal: Journal = typeof o.journal === 'object' ? o.journal : o.journal ? { info: ecrire(console.log), warn: ecrire(console.warn) } : { info() {}, warn() {} };
-  if (config.CARTAFOL_LANGUAGE) traduireDepart(b, reglages.lire().CARTAFOL_LANGUAGE!);
-  if (reglages.illisibles().length) journal.warn({ reglages: reglages.illisibles() }, 'secrets illisibles, la clé a changé : ressaisissez-les dans l’interface');
-  const accorderIndex = (forcer = false) => { const c = reglages.lire(); b.accorder({ id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, forcer); };
-  accorderIndex();
-  const { jeton, fichier } = lireJeton(config);
-  const stockage = creerStockage(config.CARTAFOL_DATA);
-  const moteur = o.moteur ?? moteurRegle(reglages, b, o.pauseMs);
-  const langueFiches = () => reglages.lire().CARTAFOL_LANGUAGE ?? 'fr';
-  const file = creerFile(b, stockage, moteur, journal, { langueFiches, ...(o.delaiMs === undefined ? {} : { delaiMs: o.delaiMs }) });
-  const ops = creerOperations(b, stockage, file);
+export const createServer = async (config: Config, o: { engine?: Engine; logger?: boolean | Logger; onLink?: (link: string) => void; delayMs?: number; pauseMs?: number } = {}) => {
+  const b = openDatabase(config.CARTAFOL_DATA);
+  const settings = createSettings(b, config);
+  // French used to be the default language of the records: a database from that time keeps it.
+  if (b.wasFrench && !settings.read().CARTAFOL_LANGUAGE) settings.update({ CARTAFOL_LANGUAGE: 'fr' });
+  /** The log follows the language of the records, not that of the person who triggered the event. */
+  const write = (f: (...a: string[]) => void) => (x: object, m: Key) => inLanguage(settings.read().CARTAFOL_LANGUAGE ?? systemLanguage(), () => f(t(m), JSON.stringify(x, (k, v) => (k === 'reason' && typeof v === 'string' ? toText(v) : v))));
+  const logger: Logger = typeof o.logger === 'object' ? o.logger : o.logger ? { info: write(console.log), warn: write(console.warn) } : { info() {}, warn() {} };
+  if (config.CARTAFOL_LANGUAGE) translateStart(b, settings.read().CARTAFOL_LANGUAGE!);
+  if (settings.unreadable().length) logger.warn({ settings: settings.unreadable() }, 'secrets cannot be read, the key has changed: enter them again in the web interface');
+  const syncIndex = (force = false) => { const c = settings.read(); b.matchIndex({ id: c.SEARCH_MODEL, dimensions: c.SEARCH_DIMENSIONS }, force); };
+  syncIndex();
+  const { token, file } = readToken(config);
+  const store = createFileStore(config.CARTAFOL_DATA);
+  const engine = o.engine ?? configuredEngine(settings, b, o.pauseMs);
+  const recordsLanguage = () => settings.read().CARTAFOL_LANGUAGE ?? 'en';
+  const queue = createQueue(b, store, engine, logger, { recordsLanguage, ...(o.delayMs === undefined ? {} : { delayMs: o.delayMs }) });
+  const ops = createOperations(b, store, queue);
 
-  let telegram: Telegram | null = null, ferme = false;
-  const ouvrirTelegram = () => {
-    const c = reglages.lire(), { TELEGRAM_TOKEN } = c;
+  let telegram: Telegram | null = null, closed = false;
+  const openTelegram = () => {
+    const c = settings.read(), { TELEGRAM_TOKEN } = c;
     telegram = null;
-    if (!TELEGRAM_TOKEN || ferme) { file.ecouter(() => {}); return; }
-    // Les comptes reliés le sont à un bot précis : avec un autre, il faut recommencer.
-    const bot = TELEGRAM_TOKEN.split(':')[0]!, connu = b.un<{ valeur: string }>("SELECT valeur FROM reglage WHERE cle = 'telegram_bot'")?.valeur;
-    if (connu && connu !== bot) b.faire('DELETE FROM telegram_compte');
-    b.faire("INSERT INTO reglage VALUES ('telegram_bot', ?) ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur", bot);
-    telegram = creerTelegram({ b, stockage, moteur, file, ops, config: { ...c, TELEGRAM_TOKEN }, effacer: () => reglages.lire().TELEGRAM_DELETE_PHOTOS === 'yes', langue: langueFiches, journal });
-    telegram.demarrer(o.relier ?? (() => {}));
+    if (!TELEGRAM_TOKEN || closed) { queue.listen(() => {}); return; }
+    // Linked accounts belong to a given bot: with another one, start again.
+    const bot = TELEGRAM_TOKEN.split(':')[0]!, known = b.one<{ value: string }>("SELECT value FROM setting WHERE key = 'telegram_bot'")?.value;
+    if (known && known !== bot) b.run('DELETE FROM telegram_account');
+    b.run("INSERT INTO setting VALUES ('telegram_bot', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", bot);
+    telegram = createTelegram({ b, store, engine, queue, ops, config: { ...c, TELEGRAM_TOKEN }, erase: () => settings.read().TELEGRAM_DELETE_PHOTOS === 'yes', language: recordsLanguage, logger });
+    telegram.start(o.onLink ?? (() => {}));
   };
-  let bascule = Promise.resolve();
-  const changerTelegram = () => (bascule = bascule.then(async () => { await telegram?.arreter(); ouvrirTelegram(); }));
+  let switching = Promise.resolve();
+  const changeTelegram = () => (switching = switching.then(async () => { await telegram?.stop(); openTelegram(); }));
 
-  const app = await creerApi({ b, stockage, moteur, file, ops, reglages, sessions: creerSessions(b), appareils: creerAppareils(b), agents: creerAgents(b), port: config.PORT, telegram: () => telegram, changerTelegram, accorderIndex, jeton, journal: o.journal === true });
-  file.demarrer();
-  await rangerReception(stockage);
-  ouvrirTelegram();
-  return { app, base: b, jeton, fichierJeton: fichier, reglages, async fermer() { ferme = true; file.arreter(); await bascule; await telegram?.arreter(); await app.close(); b.fermer(); } };
+  const app = await createApi({ b, store, engine, queue, ops, settings, sessions: createSessions(b), devices: createDevices(b), agents: createAgents(b), port: config.PORT, telegram: () => telegram, changeTelegram, syncIndex, token, logger: o.logger === true });
+  queue.start();
+  await tidyInbox(store);
+  openTelegram();
+  return { app, db: b, token, tokenFile: file, settings, async close() { closed = true; queue.stop(); await switching; await telegram?.stop(); await app.close(); b.close(); } };
 };

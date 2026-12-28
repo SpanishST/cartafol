@@ -6,31 +6,31 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Erreur, rangerGardes } from '../native/api.ts';
-import { useLangue } from '../native/language.ts';
-import { surveiller } from '../native/uploads.ts';
-import { useLiaison } from '../native/link.ts';
-import { FournisseurEspace } from '../space.tsx';
-import { C, FournisseurAvis } from '../ui.tsx';
+import { ApiError, tidyKept } from '../native/api.ts';
+import { useLanguage } from '../native/language.ts';
+import { watch } from '../native/uploads.ts';
+import { useServerLink } from '../native/link.ts';
+import { SpaceProvider } from '../space.tsx';
+import { C, ToastProvider } from '../ui.tsx';
 
-// Hors ligne, on lit la copie gardée sur le téléphone : ne jamais suspendre les demandes.
-const client = new QueryClient({ defaultOptions: { queries: { networkMode: 'always', staleTime: 5000, retry: (n, e) => n < 1 && e instanceof Erreur && e.code >= 500 }, mutations: { networkMode: 'always' } } });
-onlineManager.setEventListener((dire) => { const l = Network.addNetworkStateListener((e) => dire(!!e.isConnected)); return () => l.remove(); });
-focusManager.setEventListener((dire) => { const l = AppState.addEventListener('change', (e) => dire(e === 'active')); return () => l.remove(); });
+// Offline, the copy kept on the phone is read: never suspend requests.
+const client = new QueryClient({ defaultOptions: { queries: { networkMode: 'always', staleTime: 5000, retry: (n, e) => n < 1 && e instanceof ApiError && e.code >= 500 }, mutations: { networkMode: 'always' } } });
+onlineManager.setEventListener((notify) => { const l = Network.addNetworkStateListener((e) => notify(!!e.isConnected)); return () => l.remove(); });
+focusManager.setEventListener((notify) => { const l = AppState.addEventListener('change', (e) => notify(e === 'active')); return () => l.remove(); });
 
-export default function Racine() {
-  const l = useLiaison(), langue = useLangue();
-  useEffect(() => { rangerGardes(); return surveiller(); }, []);
-  useEffect(() => { client.clear(); }, [l?.jeton]);
-  // Le serveur écrit ses questions et ses erreurs dans la langue de la demande.
-  useEffect(() => { void client.invalidateQueries(); }, [langue]);
-  return <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider><QueryClientProvider client={client}><FournisseurAvis><FournisseurEspace>
+export default function Root() {
+  const l = useServerLink(), language = useLanguage();
+  useEffect(() => { tidyKept(); return watch(); }, []);
+  useEffect(() => { client.clear(); }, [l?.token]);
+  // The server writes its questions and errors in the language of the request.
+  useEffect(() => { void client.invalidateQueries(); }, [language]);
+  return <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider><QueryClientProvider client={client}><ToastProvider><SpaceProvider>
     <StatusBar style="dark" />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.fond } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.background } }}>
       <Stack.Protected guard={!!l}>
         <Stack.Screen name="index" /><Stack.Screen name="batch" /><Stack.Screen name="upload/[id]" /><Stack.Screen name="document/[id]" /><Stack.Screen name="edit/[id]" /><Stack.Screen name="read/[id]" options={{ animation: 'fade' }} /><Stack.Screen name="search" /><Stack.Screen name="settings" />
       </Stack.Protected>
       <Stack.Screen name="link" />
     </Stack>
-  </FournisseurEspace></FournisseurAvis></QueryClientProvider></SafeAreaProvider></GestureHandlerRootView>;
+  </SpaceProvider></ToastProvider></QueryClientProvider></SafeAreaProvider></GestureHandlerRootView>;
 }

@@ -1,27 +1,28 @@
 import { Fragment, type ReactNode } from 'react';
-import { brancherLangue, choisirLangue, creerT, estLangue, MENU_LANGUES, morceler, type Fichier, type Fichiers, type Langue } from '../../core/src/shared/i18n.ts';
-import fr from '../../core/src/shared/locales/fr.ts';
+import { connectLanguage, pickLanguage, createT, isLanguage, LANGUAGE_MENU, splitTags, type Locale, type Locales, type Language } from '../../core/src/shared/i18n.ts';
+import en from '../../core/src/shared/locales/en.ts';
 
-const CLE = 'cartafol.langue';
-const garde = (): string | null => { try { return localStorage.getItem(CLE); } catch { return null; } };
-const choisie = garde();
-/** Le choix fait dans ce navigateur, sinon ses propres langues. */
-export const langue: Langue = estLangue(choisie) ? choisie : choisirLangue(navigator.languages) ?? 'en';
+const KEY = 'cartafol.language';
+/** The second key is the one of older versions. */
+const kept = (): string | null => { try { return localStorage.getItem(KEY) ?? localStorage.getItem('cartafol.langue'); } catch { return null; } };
+const chosen = kept();
+/** The choice made in this browser, otherwise its own languages. */
+export const language: Language = isLanguage(chosen) ? chosen : pickLanguage(navigator.languages) ?? 'en';
 
-/** Un fichier par langue, téléchargé seulement s'il sert. */
-const LECTEURS = import.meta.glob<Fichier>(['../../core/src/shared/locales/*.ts', '!**/fr.ts'], { import: 'default' });
-export const lireLangue = async (l: Langue): Promise<Fichier> => (l === 'fr' ? fr : LECTEURS[`../../core/src/shared/locales/${l}.ts`]!());
-// L'anglais complète les langues dont la traduction n'est pas finie. Les autres modules attendent la fin de cette ligne.
-const lus = await Promise.all((langue === 'fr' ? [] : [...new Set<Langue>([langue, 'en'])]).map(async (l) => [l, await lireLangue(l)] as const));
-brancherLangue(() => langue, { fr, ...Object.fromEntries(lus) } as Fichiers);
-document.documentElement.lang = langue;
+/** One file per language, downloaded only if it is needed. English is already in the code. */
+const LOADERS = import.meta.glob<Locale>(['../../core/src/shared/locales/*.ts', '!**/en.ts'], { import: 'default' });
+export const loadLanguage = async (l: Language): Promise<Locale> => (l === 'en' ? en : LOADERS[`../../core/src/shared/locales/${l}.ts`]!());
+// The other modules wait for this line to finish.
+const files: Locales = { en, [language]: await loadLanguage(language) };
+connectLanguage(() => language, files);
+document.documentElement.lang = language;
 
-export const t = creerT(true);
-/** Place des éléments dans une phrase traduite : <a>…</a> passe par `elements.a`. */
-export const riche = (texte: string, elements: Record<string, (contenu: string) => ReactNode>) => morceler(texte).map((x, i) => <Fragment key={i}>{x.balise ? elements[x.balise]!(x.t) : x.t}</Fragment>);
+export const t = createT(true);
+/** Places elements in a translated sentence: <a>…</a> goes through `elements.a`. */
+export const rich = (text: string, elements: Record<string, (content: string) => ReactNode>) => splitTags(text).map((x, i) => <Fragment key={i}>{x.tag ? elements[x.tag]!(x.t) : x.t}</Fragment>);
 
-/** La liste des langues, chacune écrite dans la sienne. */
-export const ListeLangues = <P extends object>({ valeur, choisir, ...p }: { valeur: Langue; choisir: (l: Langue) => void } & P) => <select {...p} value={valeur} onChange={(e) => choisir(e.target.value as Langue)}>{MENU_LANGUES.map(({ code, nom }) => <option key={code} value={code} lang={code}>{nom}</option>)}</select>;
-/** Les textes sont lus au chargement : on recharge la page. */
-const changer = (l: string) => { try { localStorage.setItem(CLE, l); } catch { /* navigation privée : le choix ne tient pas */ } location.reload(); };
-export const ChoixLangue = ({ id, label }: { id?: string; label?: string }) => <ListeLangues id={id} aria-label={label} valeur={langue} choisir={changer} />;
+/** The list of languages, each written in its own. */
+export const LanguageList = <P extends object>({ value, choose, ...p }: { value: Language; choose: (l: Language) => void } & P) => <select {...p} value={value} onChange={(e) => choose(e.target.value as Language)}>{LANGUAGE_MENU.map(({ code, name }) => <option key={code} value={code} lang={code}>{name}</option>)}</select>;
+/** The texts are read on load: reload the page. */
+const change = (l: string) => { try { localStorage.setItem(KEY, l); } catch { /* private browsing: the choice does not last */ } location.reload(); };
+export const LanguageChoice = ({ id, label }: { id?: string; label?: string }) => <LanguageList id={id} aria-label={label} value={language} choose={change} />;

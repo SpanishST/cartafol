@@ -1,129 +1,129 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Redirect, Route, Switch, useLocation, useSearch } from 'wouter';
-import { appeler, lire, surExpiration, type Envoi, type Resume, type Session } from './api.ts';
-import { Alerte, Champ, espacesDe, FournisseurAjout, FournisseurAvis, Icone, messageDe, usePage, type NomIcone } from './common.tsx';
-import { Documents, Recherche } from './documents.tsx';
-import { Domaines, useDomaines } from './domains.tsx';
-import { Fiche } from './document.tsx';
-import { Espaces } from './spaces.tsx';
-import { ChoixLangue, langue, lireLangue, ListeLangues, riche, t } from './i18n.tsx';
-import type { Langue } from '../../core/src/shared/i18n.ts';
-import { Moteur } from './engine.tsx';
-import { Compte, Telegram } from './telegram.tsx';
-import { Telephones } from './phones.tsx';
+import { call, read, onExpired, type Upload, type Summary, type Session } from './api.ts';
+import { Notice, Field, spacesIn, AddProvider, ToastProvider, Icon, messageOf, usePage, type IconName } from './common.tsx';
+import { Documents, Search } from './documents.tsx';
+import { Categories, useCategories } from './categories.tsx';
+import { Details } from './document.tsx';
+import { Spaces } from './spaces.tsx';
+import { LanguageChoice, language, loadLanguage, LanguageList, rich, t } from './i18n.tsx';
+import type { Language } from '../../core/src/shared/i18n.ts';
+import { Engine } from './engine.tsx';
+import { Account, Telegram } from './telegram.tsx';
+import { Phones } from './phones.tsx';
 import { Agents } from './agents.tsx';
 
 export const App = () => {
   const client = useQueryClient();
-  useEffect(() => { surExpiration.faire = () => void client.invalidateQueries({ queryKey: ['session'] }); }, [client]);
-  const s = useQuery({ queryKey: ['session'], queryFn: lire<Session>('/api/session') });
-  if (s.error && !s.data) return <main className="seul"><h1>Cartafol</h1><Alerte>{messageDe(s.error)}</Alerte><button type="button" className="bouton plein" onClick={() => void s.refetch()}>{t('Réessayer')}</button></main>;
+  useEffect(() => { onExpired.run = () => void client.invalidateQueries({ queryKey: ['session'] }); }, [client]);
+  const s = useQuery({ queryKey: ['session'], queryFn: read<Session>('/api/session') });
+  if (s.error && !s.data) return <main className="alone"><h1>Cartafol</h1><Notice>{messageOf(s.error)}</Notice><button type="button" className="button filled" onClick={() => void s.refetch()}>{t('Try again')}</button></main>;
   if (!s.data) return null;
-  if (!s.data.connecte) return <Connexion nouveau={!s.data.configure} />;
-  if (!s.data.langue_choisie) return <LangueDepart />;
-  return <FournisseurAvis><FournisseurAjout><Cadre><Switch>
+  if (!s.data.signed_in) return <SignIn creating={!s.data.configured} />;
+  if (!s.data.language_chosen) return <StartLanguage />;
+  return <ToastProvider><AddProvider><Layout><Switch>
     <Route path="/"><Documents /></Route>
-    <Route path="/search"><Recherche /></Route>
-    <Route path="/review"><Verifier /></Route>
-    <Route path="/documents/:id">{({ id }) => <Fiche key={id} id={Number(id)} />}</Route>
-    <Route path="/domains"><Domaines /></Route>
-    <Route path="/spaces"><Espaces /></Route>
-    <Route path="/engine"><Moteur /></Route>
+    <Route path="/search"><Search /></Route>
+    <Route path="/review"><Review /></Route>
+    <Route path="/documents/:id">{({ id }) => <Details key={id} id={Number(id)} />}</Route>
+    <Route path="/categories"><Categories /></Route>
+    <Route path="/spaces"><Spaces /></Route>
+    <Route path="/engine"><Engine /></Route>
     <Route path="/telegram"><Telegram /></Route>
-    <Route path="/phones"><Telephones /></Route>
+    <Route path="/phones"><Phones /></Route>
     <Route path="/agents"><Agents /></Route>
-    <Route path="/account"><Compte /></Route>
-    <Route><Introuvable /></Route>
-  </Switch></Cadre></FournisseurAjout></FournisseurAvis>;
+    <Route path="/account"><Account /></Route>
+    <Route><NotFound /></Route>
+  </Switch></Layout></AddProvider></ToastProvider>;
 };
 
-const Connexion = ({ nouveau }: { nouveau: boolean }) => {
-  const client = useQueryClient(), [mdp, setMdp] = useState(''), [encore, setEncore] = useState(''), [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState(false);
-  usePage(nouveau ? t('Bienvenue') : t('Connexion'));
-  const valider = async (e: FormEvent) => {
+const SignIn = ({ creating }: { creating: boolean }) => {
+  const client = useQueryClient(), [password, setPassword] = useState(''), [again, setAgain] = useState(''), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  usePage(creating ? t('Welcome') : t('Sign in##title'));
+  const validate = async (e: FormEvent) => {
     e.preventDefault();
-    if (nouveau && mdp.length < 8) { setErreur(t('Choisissez au moins 8 caractères.')); return; }
-    if (nouveau && mdp !== encore) { setErreur(t('Les deux mots de passe sont différents.')); return; }
-    setOccupe(true); setErreur(null);
-    try { client.setQueryData(['session'], await appeler<Session>('POST', '/api/session', { motdepasse: mdp })); } catch (x) { setErreur(messageDe(x)); setOccupe(false); }
+    if (creating && password.length < 8) { setError(t('Choose at least 8 characters.')); return; }
+    if (creating && password !== again) { setError(t('The two passwords are different.')); return; }
+    setBusy(true); setError(null);
+    try { client.setQueryData(['session'], await call<Session>('POST', '/api/session', { password: password })); } catch (x) { setError(messageOf(x)); setBusy(false); }
   };
-  return <main className="seul"><form onSubmit={valider} className="carte pile">
-    <div className="marque"><img src="/icon.svg" alt="" />Cartafol</div>
-    <h1>{nouveau ? t('Choisissez un mot de passe') : t('Connectez-vous')}</h1>
-    {nouveau && <p className="discret">{t('Il protège l’accès à vos documents. Vous le retaperez rarement : la connexion est gardée 90 jours sur cet appareil.')}</p>}
-    <Champ label={t('Mot de passe')} erreur={erreur}>{(p) => <input {...p} type="password" autoFocus required autoComplete={nouveau ? 'new-password' : 'current-password'} value={mdp} onChange={(e) => setMdp(e.target.value)} />}</Champ>
-    {nouveau && <Champ label={t('Le même, pour vérifier')}>{(p) => <input {...p} type="password" required autoComplete="new-password" value={encore} onChange={(e) => setEncore(e.target.value)} />}</Champ>}
-    <button className="bouton plein" disabled={occupe}>{nouveau ? t('Continuer') : t('Se connecter')}</button>
-    {!nouveau && <details><summary>{t('Mot de passe oublié')}</summary><p>{riche(t('Sur le serveur, lancez <c>npm run cli oublier</c>, puis rechargez cette page.'), { c: (x) => <code>{x}</code> })}</p></details>}
-  </form><div className="langue"><ChoixLangue label={t('Langue')} /></div></main>;
+  return <main className="alone"><form onSubmit={validate} className="card stack">
+    <div className="brand"><img src="/icon.svg" alt="" />Cartafol</div>
+    <h1>{creating ? t('Choose a password') : t('Please sign in')}</h1>
+    {creating && <p className="muted">{t('It protects access to your documents. You will rarely type it again: you stay signed in for 90 days on this device.')}</p>}
+    <Field label={t('Password')} error={error}>{(p) => <input {...p} type="password" autoFocus required autoComplete={creating ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+    {creating && <Field label={t('The same again, to check')}>{(p) => <input {...p} type="password" required autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />}</Field>}
+    <button className="button filled" disabled={busy}>{creating ? t('Continue') : t('Sign in')}</button>
+    {!creating && <details><summary>{t('Forgotten password')}</summary><p>{rich(t('On the server, run <c>npm run cli forget</c>, then reload this page.'), { c: (x) => <code>{x}</code> })}</p></details>}
+  </form><div className="language"><LanguageChoice label={t('Language')} /></div></main>;
 };
 
-/** Juste après le premier mot de passe. Revient tant que rien n'est choisi, même après un rechargement. */
-const LangueDepart = () => {
-  const client = useQueryClient(), [choix, setChoix] = useState<Langue>(langue), exemple = useQuery({ queryKey: ['langue', choix], queryFn: () => lireLangue(choix), staleTime: Infinity, placeholderData: (avant) => avant }).data, [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState(false);
-  usePage(t('Langue des fiches'));
-  const valider = async (e: FormEvent) => {
-    e.preventDefault(); setOccupe(true); setErreur(null);
-    try { await appeler('PATCH', '/api/reglages', { langue: choix }); client.setQueryData<Session>(['session'], { configure: true, connecte: true, langue_choisie: true }); } catch (x) { setErreur(messageDe(x)); setOccupe(false); }
+/** Right after the first password. Comes back until something is chosen, even after a reload. */
+const StartLanguage = () => {
+  const client = useQueryClient(), [choice, setChoice] = useState<Language>(language), example = useQuery({ queryKey: ['language', choice], queryFn: () => loadLanguage(choice), staleTime: Infinity, placeholderData: (before) => before }).data, [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  usePage(t('Language of your records'));
+  const validate = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { await call('PATCH', '/api/settings', { language: choice }); client.setQueryData<Session>(['session'], { configured: true, signed_in: true, language_chosen: true }); } catch (x) { setError(messageOf(x)); setBusy(false); }
   };
-  return <main className="seul"><form onSubmit={valider} className="carte pile">
-    <div className="marque"><img src="/icon.svg" alt="" />Cartafol</div>
-    <h1>{t('Dans quelle langue ranger vos documents ?')}</h1>
-    <p className="discret">{t('Les domaines, l’espace de départ, et les titres écrits par l’IA seront dans cette langue, pour tout le monde. Le contenu de vos documents n’est pas traduit.')}</p>
-    <Champ label={t('Langue')}>{(p) => <ListeLangues {...p} autoFocus valeur={choix} choisir={setChoix} />}</Champ>
-    <div className="exemple" aria-live="polite">{exemple && <><span className="discret">{t('Par exemple')}</span><strong lang={choix}>{exemple.redaction.titre}</strong><span lang={choix}>{exemple.depart.domaines.slice(0, 5).map(([nom]) => nom).join(', ')}…</span></>}</div>
-    {erreur && <Alerte>{erreur}</Alerte>}
-    <button className="bouton plein" disabled={occupe}>{t('Commencer')}</button>
-    <p className="discret">{t('Ce choix se change plus tard, page « Moteur IA ». Les titres déjà écrits resteront tels quels.')}</p>
+  return <main className="alone"><form onSubmit={validate} className="card stack">
+    <div className="brand"><img src="/icon.svg" alt="" />Cartafol</div>
+    <h1>{t('Which language should your documents be filed in?')}</h1>
+    <p className="muted">{t('The categories, the starting space and the titles written by the AI will be in this language, for everyone. The content of your documents is not translated.')}</p>
+    <Field label={t('Language')}>{(p) => <LanguageList {...p} autoFocus value={choice} choose={setChoice} />}</Field>
+    <div className="example" aria-live="polite">{example && <><span className="muted">{t('For example')}</span><strong lang={choice}>{example.writing.title}</strong><span lang={choice}>{example.start.categories.slice(0, 5).map(([name]) => name).join(', ')}…</span></>}</div>
+    {error && <Notice>{error}</Notice>}
+    <button className="button filled" disabled={busy}>{t('Get started')}</button>
+    <p className="muted">{t('You can change this later on the “AI engine” page. Titles already written will stay as they are.')}</p>
   </form></main>;
 };
 
-const Lien = ({ vers, icone, actif, children, compte }: { vers: string; icone: NomIcone; actif: boolean; children: ReactNode; compte?: number }) =>
-  <Link href={vers} aria-current={actif ? 'page' : undefined} className="lien"><Icone nom={icone} /><span>{children}</span>{!!compte && <strong className="pastille">{compte}</strong>}</Link>;
+const NavLink = ({ to, icon, active, children, count }: { to: string; icon: IconName; active: boolean; children: ReactNode; count?: number }) =>
+  <Link href={to} aria-current={active ? 'page' : undefined} className="nav-link"><Icon name={icon} /><span>{children}</span>{!!count && <strong className="badge">{count}</strong>}</Link>;
 
-const Cadre = ({ children }: { children: ReactNode }) => {
-  const [lieu] = useLocation(), recherche = useSearch(), client = useQueryClient(), [ouvert, setOuvert] = useState(false), corps = useRef<HTMLElement>(null), premier = useRef(true);
-  const espaces = lieu === '/' || lieu === '/search' ? espacesDe(recherche).join() : '', domaines = useDomaines(espaces);
-  const etat = useQuery({ queryKey: ['etat'], queryFn: lire<{ a_verifier: number }>('/api/etat') });
-  // Un seul endroit surveille les lectures en cours et rafraîchit le reste quand elles avancent.
-  const envois = useQuery({ queryKey: ['envois'], queryFn: lire<Envoi[]>('/api/envois'), refetchInterval: (q) => (q.state.data?.some((e) => e.etat === 'en_cours') ? 1500 : 15_000) });
-  const signature = envois.data?.map((e) => `${e.id}${e.etat}${e.documents.map((d) => d.etat)}`).join();
-  const avant = useRef<string | undefined>(undefined);
+const Layout = ({ children }: { children: ReactNode }) => {
+  const [place] = useLocation(), search = useSearch(), client = useQueryClient(), [open, setOpen] = useState(false), body = useRef<HTMLElement>(null), first = useRef(true);
+  const spaces = place === '/' || place === '/search' ? spacesIn(search).join() : '', categories = useCategories(spaces);
+  const status = useQuery({ queryKey: ['status'], queryFn: read<{ to_review: number }>('/api/status') });
+  // A single place watches the readings in progress and refreshes the rest as they advance.
+  const uploads = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads'), refetchInterval: (q) => (q.state.data?.some((e) => e.status === 'reading') ? 1500 : 15_000) });
+  const signature = uploads.data?.map((e) => `${e.id}${e.status}${e.documents.map((d) => d.status)}`).join();
+  const before = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (avant.current !== undefined && avant.current !== signature) for (const k of ['documents', 'domaines', 'espaces', 'etat', 'recherche']) void client.invalidateQueries({ queryKey: [k] });
-    avant.current = signature;
+    if (before.current !== undefined && before.current !== signature) for (const k of ['documents', 'categories', 'spaces', 'status', 'search']) void client.invalidateQueries({ queryKey: [k] });
+    before.current = signature;
   }, [signature, client]);
-  useEffect(() => { if (premier.current) { premier.current = false; return; } scrollTo(0, 0); corps.current?.focus({ preventScroll: true }); }, [lieu]);
-  const choisi = lieu === '/' ? new URLSearchParams(recherche).get('domaine') : null, verifie = lieu === '/review' || (lieu.startsWith('/documents/') && new URLSearchParams(recherche).has('verifier'));
-  return <div className="cadre">
-    <a className="evitement" href="#contenu">{t('Aller au contenu')}</a>
-    <header className="barre"><Link href="/" className="marque"><img src="/icon.svg" alt="" />Cartafol</Link><button type="button" className="rond" aria-label={t('Menu')} aria-expanded={ouvert} aria-controls="navigation" onClick={() => setOuvert(!ouvert)}><Icone nom={ouvert ? 'close' : 'menu'} taille={24} />{!ouvert && !!etat.data?.a_verifier && <span className="point" />}</button></header>
-    <nav id="navigation" aria-label={t('Navigation principale')} className={ouvert ? 'ouvert' : ''} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setOuvert(false); }}>
-      <Link href="/" className="marque"><img src="/icon.svg" alt="" />Cartafol</Link>
-      <Lien vers="/" icone="files" actif={lieu === '/' && !choisi}>{t('Documents')}</Lien>
-      <Lien vers="/review" icone="flag" actif={verifie} compte={etat.data?.a_verifier ?? 0}>{t('À vérifier')}</Lien>
-      <Lien vers="/spaces" icone="spaces" actif={lieu === '/spaces'}>{t('Espaces')}</Lien>
-      <Lien vers="/engine" icone="chip" actif={lieu === '/engine'}>{t('Moteur IA')}</Lien>
-      <Lien vers="/phones" icone="phone" actif={lieu === '/phones'}>{t('Téléphones')}</Lien>
-      <Lien vers="/telegram" icone="chat" actif={lieu === '/telegram'}>Telegram</Lien>
-      <Lien vers="/agents" icone="plug" actif={lieu === '/agents'}>{t('Agents IA')}</Lien>
-      <Lien vers="/account" icone="user" actif={lieu === '/account'}>{t('Compte')}</Lien>
-      <div className="rangee entre domaines"><h2>{t('Domaines')}</h2><Link href="/domains" aria-label={t('Gérer les domaines')} aria-current={lieu === '/domains' ? 'page' : undefined}>{t('Gérer')}</Link></div>
-      {domaines.data?.filter((d) => d.documents || d.nom === choisi).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ domaine: d.nom, ...(espaces ? { espaces } : {}) })}`} className="domaine" aria-current={choisi === d.nom ? 'page' : undefined}><span>{d.nom}</span><span className="discret">{d.documents}</span></Link>)}
-      {domaines.data?.every((d) => !d.documents) && <p className="discret">{t('Ils apparaîtront ici avec leurs premiers documents.')}</p>}
+  useEffect(() => { if (first.current) { first.current = false; return; } scrollTo(0, 0); body.current?.focus({ preventScroll: true }); }, [place]);
+  const chosen = place === '/' ? new URLSearchParams(search).get('category') : null, reviewing = place === '/review' || (place.startsWith('/documents/') && new URLSearchParams(search).has('check'));
+  return <div className="layout">
+    <a className="skip-link" href="#content">{t('Skip to content')}</a>
+    <header className="topbar"><Link href="/" className="brand"><img src="/icon.svg" alt="" />Cartafol</Link><button type="button" className="round" aria-label={t('Menu')} aria-expanded={open} aria-controls="navigation" onClick={() => setOpen(!open)}><Icon name={open ? 'close' : 'menu'} size={24} />{!open && !!status.data?.to_review && <span className="dot" />}</button></header>
+    <nav id="navigation" aria-label={t('Main navigation')} className={open ? 'open' : ''} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setOpen(false); }}>
+      <Link href="/" className="brand"><img src="/icon.svg" alt="" />Cartafol</Link>
+      <NavLink to="/" icon="files" active={place === '/' && !chosen}>{t('Documents')}</NavLink>
+      <NavLink to="/review" icon="flag" active={reviewing} count={status.data?.to_review ?? 0}>{t('To review')}</NavLink>
+      <NavLink to="/spaces" icon="spaces" active={place === '/spaces'}>{t('Spaces')}</NavLink>
+      <NavLink to="/engine" icon="chip" active={place === '/engine'}>{t('AI engine')}</NavLink>
+      <NavLink to="/phones" icon="phone" active={place === '/phones'}>{t('Phones')}</NavLink>
+      <NavLink to="/telegram" icon="chat" active={place === '/telegram'}>Telegram</NavLink>
+      <NavLink to="/agents" icon="plug" active={place === '/agents'}>{t('AI agents')}</NavLink>
+      <NavLink to="/account" icon="user" active={place === '/account'}>{t('Account')}</NavLink>
+      <div className="row between categories"><h2>{t('Categories')}</h2><Link href="/categories" aria-label={t('Manage categories')} aria-current={place === '/categories' ? 'page' : undefined}>{t('Manage')}</Link></div>
+      {categories.data?.filter((d) => d.documents || d.name === chosen).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ category: d.name, ...(spaces ? { spaces } : {}) })}`} className="category" aria-current={chosen === d.name ? 'page' : undefined}><span>{d.name}</span><span className="muted">{d.documents}</span></Link>)}
+      {categories.data?.every((d) => !d.documents) && <p className="muted">{t('They will appear here with their first documents.')}</p>}
     </nav>
-    <main id="contenu" ref={corps} tabIndex={-1}>{children}</main>
+    <main id="content" ref={body} tabIndex={-1}>{children}</main>
   </div>;
 };
 
-const Verifier = () => {
-  usePage(t('À vérifier'));
-  const q = useQuery({ queryKey: ['documents', 'a_verifier'], queryFn: lire<{ documents: Resume[] }>('/api/documents?etat=a_verifier&limite=200'), staleTime: 0, refetchOnMount: 'always' });
-  if (q.error) return <Alerte>{messageDe(q.error)}</Alerte>;
+const Review = () => {
+  usePage(t('To review'));
+  const q = useQuery({ queryKey: ['documents', 'to_review'], queryFn: read<{ documents: Summary[] }>('/api/documents?status=to_review&limit=200'), staleTime: 0, refetchOnMount: 'always' });
+  if (q.error) return <Notice>{messageOf(q.error)}</Notice>;
   if (!q.data || q.isFetching) return null;
   const [d] = q.data.documents;
-  if (d) return <Redirect to={`/documents/${d.id}?verifier`} replace />;
-  return <div className="vide"><h1>{t('Rien à vérifier')}</h1><p>{t('Quand un document laisse un doute, la question apparaît ici.')}</p><Link href="/" className="bouton contour">{t('Voir les documents')}</Link></div>;
+  if (d) return <Redirect to={`/documents/${d.id}?check`} replace />;
+  return <div className="empty"><h1>{t('Nothing to review')}</h1><p>{t('When something about a document is unclear, the question appears here.')}</p><Link href="/" className="button outline">{t('See the documents')}</Link></div>;
 };
-const Introuvable = () => { usePage(t('Page introuvable')); return <div className="vide"><h1>{t('Cette page n’existe pas')}</h1><Link href="/" className="bouton contour">{t('Voir les documents')}</Link></div>; };
+const NotFound = () => { usePage(t('Page not found')); return <div className="empty"><h1>{t('This page does not exist')}</h1><Link href="/" className="button outline">{t('See the documents')}</Link></div>; };

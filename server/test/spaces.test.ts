@@ -1,174 +1,174 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
-import { basculerEspace, espacesValides } from '@cartafol/core/shared/spaces.ts';
-import { pdfDepuisImages } from '@cartafol/core/pdf.ts';
-import { fauxTelegram } from './fake-telegram.ts';
-import { demarrer, DIM, dossierTemporaire, fauxMoteur, jusqua, photos } from './helpers.ts';
+import { toggleSpace, validSpaces } from '@cartafol/core/shared/spaces.ts';
+import { pdfFromImages } from '@cartafol/core/pdf.ts';
+import { fakeTelegram } from './fake-telegram.ts';
+import { start, DIM, tempDir, fakeEngine, until, photos } from './helpers.ts';
 
-const menage: (() => unknown)[] = [];
-after(async () => { for (const f of menage) await f(); });
-const nouveau = async (env: Record<string, string> = {}, relier?: (lien: string) => void) => {
-  const dossier = dossierTemporaire(), s = await demarrer(dossier, fauxMoteur(), DIM, env, relier);
-  menage.push(async () => { await s.fermer(); fs.rmSync(dossier, { recursive: true, force: true }); });
-  const creer = async (nom: string): Promise<number> => { const r = await s.api('POST', '/api/espaces', { nom }); assert.equal(r.code, 201); return r.corps.find((e: any) => e.nom === nom).id; };
-  const titres = async (url: string) => (await s.api('GET', url)).corps.documents.map((d: any) => d.titre).sort();
-  const trouves = async (q: string, espaces = '') => (await s.api('GET', `/api/recherche?${new URLSearchParams({ q, espaces })}`)).corps.resultats.map((r: any) => r.document.titre).sort();
-  return { ...s, creer, titres, trouves };
+const cleanup: (() => unknown)[] = [];
+after(async () => { for (const f of cleanup) await f(); });
+const setup = async (env: Record<string, string> = {}, linked?: (link: string) => void) => {
+  const dir = tempDir(), s = await start(dir, fakeEngine(), DIM, env, linked);
+  cleanup.push(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const create = async (name: string): Promise<number> => { const r = await s.api('POST', '/api/spaces', { name }); assert.equal(r.code, 201); return r.body.find((e: any) => e.name === name).id; };
+  const titles = async (url: string) => (await s.api('GET', url)).body.documents.map((d: any) => d.title).sort();
+  const found = async (q: string, spaces = '') => (await s.api('GET', `/api/search?${new URLSearchParams({ q, spaces })}`)).body.results.map((r: any) => r.document.title).sort();
+  return { ...s, create, titles, found };
 };
-const FACTURE = 'Facture d’électricité de mars', GARANTIE = 'Garantie du lave-linge';
+const INVOICE = 'March electricity bill', WARRANTY = 'Washing machine warranty';
 
-test('choisir où chercher : aucun veut dire tous, à deux on bascule', () => {
-  assert.deepEqual(basculerEspace([], 2, [1, 2]), [2]);
-  assert.deepEqual(basculerEspace([2], 1, [1, 2]), [1]);
-  assert.deepEqual(basculerEspace([1], 1, [1, 2]), []);
-  assert.deepEqual(basculerEspace([3], 1, [1, 2, 3]), [1, 3]);
-  assert.deepEqual(basculerEspace([1, 3], 2, [1, 2, 3]), []);
-  assert.deepEqual(espacesValides([9, 3, 1], [1, 2, 3]), [1, 3]);
+test('choosing where to search: none means all, with two it switches', () => {
+  assert.deepEqual(toggleSpace([], 2, [1, 2]), [2]);
+  assert.deepEqual(toggleSpace([2], 1, [1, 2]), [1]);
+  assert.deepEqual(toggleSpace([1], 1, [1, 2]), []);
+  assert.deepEqual(toggleSpace([3], 1, [1, 2, 3]), [1, 3]);
+  assert.deepEqual(toggleSpace([1, 3], 2, [1, 2, 3]), []);
+  assert.deepEqual(validSpaces([9, 3, 1], [1, 2, 3]), [1, 3]);
 });
 
-test('un seul espace : rien ne le montre ; plusieurs : envoi, filtre, déplacement et annulation', async () => {
-  const s = await nouveau(), defaut = (await s.api('GET', '/api/espaces')).corps;
-  assert.deepEqual(defaut, [{ id: 1, nom: 'Par défaut', protege: 1, documents: 0 }]);
-  await s.envoyer(await photos(1, 2, 3));
-  await s.repos();
-  assert.equal((await s.api('GET', '/api/documents')).corps.documents[0].espace, null);
+test('a single space: nothing shows it; several: upload, filter, move and undo', async () => {
+  const s = await setup(), initial = (await s.api('GET', '/api/spaces')).body;
+  assert.deepEqual(initial, [{ id: 1, name: 'Default', built_in: 1, documents: 0 }]);
+  await s.send(await photos(1, 2, 3));
+  await s.idle();
+  assert.equal((await s.api('GET', '/api/documents')).body.documents[0].space, null);
 
-  const pro = await s.creer('Pro');
-  const e = (await s.envoyer(await photos(4, 5), { espace: String(pro) })).corps;
-  await s.repos();
-  assert.deepEqual((await s.api('GET', '/api/documents')).corps.documents.map((d: any) => [d.titre, d.espace]).sort(), [[FACTURE, 'Par défaut'], [GARANTIE, 'Pro']]);
-  assert.deepEqual(await s.titres(`/api/documents?espaces=${pro}`), [GARANTIE]);
-  assert.deepEqual(await s.titres(`/api/documents?espaces=1,${pro}`), [FACTURE, GARANTIE]);
-  assert.equal((await s.api('GET', '/api/documents?espaces=999')).code, 404);
-  assert.equal((await s.api('GET', '/api/documents?espaces=a')).code, 400);
+  const pro = await s.create('Pro');
+  const e = (await s.send(await photos(4, 5), { space: String(pro) })).body;
+  await s.idle();
+  assert.deepEqual((await s.api('GET', '/api/documents')).body.documents.map((d: any) => [d.title, d.space]).sort(), [[INVOICE, 'Default'], [WARRANTY, 'Pro']]);
+  assert.deepEqual(await s.titles(`/api/documents?spaces=${pro}`), [WARRANTY]);
+  assert.deepEqual(await s.titles(`/api/documents?spaces=1,${pro}`), [INVOICE, WARRANTY]);
+  assert.equal((await s.api('GET', '/api/documents?spaces=999')).code, 404);
+  assert.equal((await s.api('GET', '/api/documents?spaces=a')).code, 400);
 
-  // Par mot exact et par le sens, dans un espace puis dans tous.
-  assert.deepEqual(await s.trouves('électricité', '1'), [FACTURE]);
-  assert.equal((await s.trouves('électricité', String(pro))).includes(FACTURE), false);
-  assert.equal((await s.trouves('machine à laver', '1')).includes(GARANTIE), false);
-  assert.equal((await s.trouves('machine à laver')).includes(GARANTIE), true);
-  const domaines = async (espaces: string) => (await s.api('GET', `/api/domaines?espaces=${espaces}`)).corps.filter((d: any) => d.documents).map((d: any) => d.nom);
-  assert.deepEqual([await domaines('1'), await domaines(String(pro)), await domaines('')], [['Logement'], ['Achats'], ['Logement', 'Achats']]);
+  // By exact word and by meaning, in one space then in all of them.
+  assert.deepEqual(await s.found('electricity', '1'), [INVOICE]);
+  assert.equal((await s.found('electricity', String(pro))).includes(INVOICE), false);
+  assert.equal((await s.found('washer', '1')).includes(WARRANTY), false);
+  assert.equal((await s.found('washer')).includes(WARRANTY), true);
+  const categories = async (spaces: string) => (await s.api('GET', `/api/categories?spaces=${spaces}`)).body.filter((d: any) => d.documents).map((d: any) => d.name);
+  assert.deepEqual([await categories('1'), await categories(String(pro)), await categories('')], [['Housing'], ['Purchases'], ['Housing', 'Purchases']]);
 
-  // Changer d'espace, annuler, puis recouper : les pages restent là où leur document a été déplacé.
-  const [doc] = (await s.api('GET', `/api/envois/${e.id}`)).corps.documents;
-  const m = (await s.api('PATCH', `/api/documents/${doc.id}`, { espace: 1 })).corps;
-  assert.deepEqual([m.espace, m.espace_id, m.corrections.length], ['Par défaut', 1, 1]);
-  assert.equal((await s.api('POST', `/api/corrections/${m.corrections[0]}/annuler`)).corps.espace, 'Pro');
-  assert.equal((await s.api('PATCH', `/api/documents/${doc.id}`, { espace: 999 })).code, 404);
-  await s.api('PATCH', `/api/documents/${doc.id}`, { espace: 1 });
-  assert.equal((await s.api('POST', `/api/envois/${e.id}/recouper`, { coupes: [1, 2] })).code, 200);
-  await s.repos();
-  assert.deepEqual((await s.api('GET', `/api/envois/${e.id}`)).corps.documents.map((d: any) => d.espace), ['Par défaut', 'Par défaut']);
+  // Move to another space, undo, then split again: the pages stay where their document was moved.
+  const [doc] = (await s.api('GET', `/api/uploads/${e.id}`)).body.documents;
+  const m = (await s.api('PATCH', `/api/documents/${doc.id}`, { space: 1 })).body;
+  assert.deepEqual([m.space, m.space_id, m.corrections.length], ['Default', 1, 1]);
+  assert.equal((await s.api('POST', `/api/corrections/${m.corrections[0]}/undo`)).body.space, 'Pro');
+  assert.equal((await s.api('PATCH', `/api/documents/${doc.id}`, { space: 999 })).code, 404);
+  await s.api('PATCH', `/api/documents/${doc.id}`, { space: 1 });
+  assert.equal((await s.api('POST', `/api/uploads/${e.id}/split`, { splits: [1, 2] })).code, 200);
+  await s.idle();
+  assert.deepEqual((await s.api('GET', `/api/uploads/${e.id}`)).body.documents.map((d: any) => d.space), ['Default', 'Default']);
 });
 
-test('gérer les espaces : noms uniques, supprimer sans perdre de document ni d’envoi', async () => {
-  const s = await nouveau(), pro = await s.creer('Pro');
-  assert.equal((await s.api('POST', '/api/espaces', { nom: 'pro' })).code, 409);
-  assert.equal((await s.api('POST', '/api/espaces', { nom: ' ' })).code, 400);
-  assert.equal((await s.api('PATCH', '/api/espaces/1', { nom: 'Perso' })).corps[0].nom, 'Perso');
-  assert.equal((await s.api('PATCH', '/api/espaces/1', { nom: 'PRO' })).code, 409);
-  await s.envoyer(await photos(1), { espace: String(pro) });
-  await s.repos();
-  assert.equal((await s.api('DELETE', `/api/espaces/1?remplacement=${pro}`)).code, 409);
-  assert.equal((await s.api('DELETE', `/api/espaces/${pro}?remplacement=${pro}`)).code, 400);
-  assert.equal((await s.api('DELETE', `/api/espaces/${pro}`)).code, 400);
-  assert.deepEqual((await s.api('DELETE', `/api/espaces/${pro}?remplacement=1`)).corps, [{ id: 1, nom: 'Perso', protege: 1, documents: 1 }]);
-  // Un numéro ne ressert pas : un envoi préparé avant la suppression va dans l'espace par défaut, pas dans le nouveau.
-  const asso = await s.creer('Asso');
-  assert.notEqual(asso, pro);
-  const e = (await s.envoyer(await photos(4), { espace: String(pro) })).corps;
-  await s.repos();
-  assert.equal((await s.api('GET', `/api/envois/${e.id}`)).corps.documents[0].espace, 'Perso');
+test('managing spaces: unique names, deleting without losing a document or an upload', async () => {
+  const s = await setup(), pro = await s.create('Pro');
+  assert.equal((await s.api('POST', '/api/spaces', { name: 'pro' })).code, 409);
+  assert.equal((await s.api('POST', '/api/spaces', { name: ' ' })).code, 400);
+  assert.equal((await s.api('PATCH', '/api/spaces/1', { name: 'Home' })).body[0].name, 'Home');
+  assert.equal((await s.api('PATCH', '/api/spaces/1', { name: 'PRO' })).code, 409);
+  await s.send(await photos(1), { space: String(pro) });
+  await s.idle();
+  assert.equal((await s.api('DELETE', `/api/spaces/1?replacement=${pro}`)).code, 409);
+  assert.equal((await s.api('DELETE', `/api/spaces/${pro}?replacement=${pro}`)).code, 400);
+  assert.equal((await s.api('DELETE', `/api/spaces/${pro}`)).code, 400);
+  assert.deepEqual((await s.api('DELETE', `/api/spaces/${pro}?replacement=1`)).body, [{ id: 1, name: 'Home', built_in: 1, documents: 1 }]);
+  // An id is never reused: an upload prepared before the deletion goes to the default space, not to the new one.
+  const club = await s.create('Club');
+  assert.notEqual(club, pro);
+  const e = (await s.send(await photos(4), { space: String(pro) })).body;
+  await s.idle();
+  assert.equal((await s.api('GET', `/api/uploads/${e.id}`)).body.documents[0].space, 'Home');
 });
 
-test('téléphone : l’espace arrive avec la fin de l’envoi, une ancienne app marche toujours', async () => {
-  const s = await nouveau(), pro = await s.creer('Pro');
-  const envoyer = async (n: number, plus: object) => {
-    const id = crypto.randomUUID(), h = { authorization: `Bearer ${s.jeton}` };
-    await s.app.inject({ method: 'PUT', url: `/api/envois/${id}/pages/1`, headers: { ...h, 'content-type': 'application/octet-stream' }, payload: (await photos(n))[0]! });
-    assert.equal((await s.api('POST', `/api/envois/${id}/terminer`, { noms: ['page.png'], coupes: null, ...plus })).code, 202);
-    await s.repos();
-    return (await s.api('GET', `/api/envois/${id}`)).corps.documents[0].espace;
+test('phone: the space arrives at the end of the upload, and can be left out', async () => {
+  const s = await setup(), pro = await s.create('Pro');
+  const send = async (n: number, extra: object) => {
+    const id = crypto.randomUUID(), h = { authorization: `Bearer ${s.token}` };
+    await s.app.inject({ method: 'PUT', url: `/api/uploads/${id}/pages/1`, headers: { ...h, 'content-type': 'application/octet-stream' }, payload: (await photos(n))[0]! });
+    assert.equal((await s.api('POST', `/api/uploads/${id}/finish`, { names: ['page.png'], splits: null, ...extra })).code, 202);
+    await s.idle();
+    return (await s.api('GET', `/api/uploads/${id}`)).body.documents[0].space;
   };
-  assert.equal(await envoyer(1, { espace: pro }), 'Pro');
-  assert.equal(await envoyer(4, {}), 'Par défaut');
+  assert.equal(await send(1, { space: pro }), 'Pro');
+  assert.equal(await send(4, {}), 'Default');
 });
 
-test('l’espace de départ suit la langue tant que personne ne l’a renommé', async () => {
-  const s = await nouveau(), nom = async () => (await s.api('GET', '/api/espaces')).corps[0].nom;
-  await s.api('PATCH', '/api/reglages', { langue: 'en' });
-  assert.equal(await nom(), 'Default');
-  await s.api('PATCH', '/api/espaces/1', { nom: 'Perso' });
-  await s.api('PATCH', '/api/reglages', { langue: 'fr' });
-  assert.equal(await nom(), 'Perso');
+test('the starting space follows the language until someone renames it', async () => {
+  const s = await setup(), name = async () => (await s.api('GET', '/api/spaces')).body[0].name;
+  await s.api('PATCH', '/api/settings', { language: 'fr' });
+  assert.equal(await name(), 'Par défaut');
+  await s.api('PATCH', '/api/spaces/1', { name: 'Home' });
+  await s.api('PATCH', '/api/settings', { language: 'en' });
+  assert.equal(await name(), 'Home');
 });
 
-test('Telegram : l’espace se choisit avant « Terminé », se retient, se filtre et se change', async () => {
-  const tg = await fauxTelegram();
-  let lien = '';
-  const s = await nouveau(tg.env, (l) => { lien = l; });
-  menage.push(() => tg.fermer());
-  await jusqua(() => lien);
-  const moi = tg.compte(7), coches = (m: { boutons: { text: string }[] }) => m.boutons.map((x) => x.text).filter((x) => x.startsWith('✓')), message = (id: number) => moi.visibles().find((m) => m.id === id)!;
-  moi.ecrire(`/start ${lien.split('start=')[1]!}`);
-  await moi.lire(/Votre compte est relié/);
+test('Telegram: the space is chosen before "Done", remembered, used as a filter and changed', async () => {
+  const tg = await fakeTelegram();
+  let link = '';
+  const s = await setup(tg.env, (l) => { link = l; });
+  cleanup.push(() => tg.close());
+  await until(() => link);
+  const me = tg.account(7), ticked = (m: { buttons: { text: string }[] }) => m.buttons.map((x) => x.text).filter((x) => x.startsWith('✓')), message = (id: number) => me.visible().find((m) => m.id === id)!;
+  me.write(`/start ${link.split('start=')[1]!}`);
+  await me.read(/Your account is linked/);
 
-  // Un seul espace : aucune question.
-  moi.photo((await photos(1))[0]!);
-  const seul = await moi.lire(/1 fichier reçu/);
-  assert.doesNotMatch(seul.texte, /Espace/);
-  moi.toucher('Terminé', seul);
-  const c1 = await moi.lire(/Facture d’électricité/);
-  assert.match(c1.texte, /Rangé dans <b>Logement<\/b>$/);
-  assert.equal(c1.boutons.some((x) => x.text === 'Changer d’espace'), false);
+  // A single space: no question.
+  me.photo((await photos(1))[0]!);
+  const single = await me.read(/1 file received/);
+  assert.doesNotMatch(single.text, /Space/);
+  me.tap('Done', single);
+  const c1 = await me.read(/March electricity bill/);
+  assert.match(c1.text, /Filed in <b>Housing<\/b>$/);
+  assert.equal(c1.buttons.some((x) => x.text === 'Change space'), false);
 
-  // Plusieurs : même un PDF seul attend une réponse.
-  const pro = await s.creer('Pro');
-  moi.fichier(await pdfDepuisImages(await photos(4)), 'garantie.pdf');
-  const m = await moi.lire(/1 fichier reçu/, c1.id);
-  assert.match(m.texte, /Espace : <b>Par défaut<\/b>/);
-  assert.deepEqual(coches(m), ['✓ Par défaut']);
-  moi.toucher('Pro', m);
-  await jusqua(() => /Espace : <b>Pro<\/b>/.test(message(m.id).texte));
-  assert.deepEqual(coches(message(m.id)), ['✓ Pro']);
-  assert.equal(s.base.un<{ n: number }>('SELECT count(*) n FROM envoi')!.n, 1, 'rien ne part avant « Terminé »');
-  moi.toucher('Terminé', message(m.id));
-  const c2 = await moi.lire(/Garantie du lave-linge/, m.id);
-  if (/juste/.test(c2.texte)) { moi.toucher(c2.boutons[0]!.text, c2); await jusqua(() => /Rangé/.test(message(c2.id).texte)); }
-  assert.match(message(c2.id).texte, /Rangé dans <b>Achats<\/b>, espace <b>Pro<\/b>/);
+  // Several: even a PDF on its own waits for an answer.
+  const pro = await s.create('Pro');
+  me.file(await pdfFromImages(await photos(4)), 'warranty.pdf');
+  const m = await me.read(/1 file received/, c1.id);
+  assert.match(m.text, /Space: <b>Default<\/b>/);
+  assert.deepEqual(ticked(m), ['✓ Default']);
+  me.tap('Pro', m);
+  await until(() => /Space: <b>Pro<\/b>/.test(message(m.id).text));
+  assert.deepEqual(ticked(message(m.id)), ['✓ Pro']);
+  assert.equal(s.db.one<{ n: number }>('SELECT count(*) n FROM upload')!.n, 1, 'nothing is sent before "Done"');
+  me.tap('Done', message(m.id));
+  const c2 = await me.read(/Washing machine warranty/, m.id);
+  if (/Is that right/.test(c2.text)) { me.tap(c2.buttons[0]!.text, c2); await until(() => /Filed/.test(message(c2.id).text)); }
+  assert.match(message(c2.id).text, /Filed in <b>Purchases<\/b>, space <b>Pro<\/b>/);
 
-  // Le dernier choix est proposé la fois suivante.
-  moi.ecrire('/ajouter');
-  const m2 = await moi.lire(/Envoyez vos pages/, c2.id);
-  assert.deepEqual(coches(m2), ['✓ Pro']);
-  moi.toucher('Annuler', m2);
-  await jusqua(() => /Dossier annulé/.test(message(m2.id).texte));
+  // The last choice is suggested the next time.
+  me.write('/add');
+  const m2 = await me.read(/Send your pages/, c2.id);
+  assert.deepEqual(ticked(m2), ['✓ Pro']);
+  me.tap('Cancel', m2);
+  await until(() => /Batch cancelled/.test(message(m2.id).text));
 
-  // Recherche : partout, puis dans un espace, puis dans l'autre, puis partout.
-  moi.ecrire('lave-linge');
-  const r = await moi.lire(/1\. Garantie/, m2.id);
-  assert.match(r.texte, /Achats, Pro, page 1/);
-  assert.deepEqual(coches(r), ['✓ Tous les espaces']);
-  moi.toucher('Par défaut', r);
-  await jusqua(() => coches(message(r.id)).join() === '✓ Par défaut');
-  assert.doesNotMatch(message(r.id).texte, /Garantie/);
-  moi.toucher('Pro', message(r.id));
-  await jusqua(() => coches(message(r.id)).join() === '✓ Pro');
-  assert.match(message(r.id).texte, /Garantie/);
-  moi.toucher('Tous les espaces', message(r.id));
-  await jusqua(() => coches(message(r.id)).join() === '✓ Tous les espaces');
+  // Search: everywhere, then in one space, then in the other, then everywhere.
+  me.write('washing machine');
+  const r = await me.read(/1\. Washing machine/, m2.id);
+  assert.match(r.text, /Purchases, Pro, page 1/);
+  assert.deepEqual(ticked(r), ['✓ All spaces']);
+  me.tap('Default', r);
+  await until(() => ticked(message(r.id)).join() === '✓ Default');
+  assert.doesNotMatch(message(r.id).text, /warranty/);
+  me.tap('Pro', message(r.id));
+  await until(() => ticked(message(r.id)).join() === '✓ Pro');
+  assert.match(message(r.id).text, /warranty/);
+  me.tap('All spaces', message(r.id));
+  await until(() => ticked(message(r.id)).join() === '✓ All spaces');
 
-  // Déplacer un document, par les boutons puis par écrit.
-  moi.toucher('Changer d’espace', message(c2.id));
-  await jusqua(() => message(c2.id).boutons.some((x) => x.text === 'Par défaut'));
-  moi.toucher('Par défaut', message(c2.id));
-  await jusqua(() => /espace <b>Par défaut<\/b>/.test(message(c2.id).texte));
-  moi.ecrire('espace pro', { repondreA: c2.id });
-  assert.match((await moi.lire(/C’est corrigé/)).texte, /espace <b>Pro<\/b>/);
+  // Move a document, with the buttons then in writing.
+  me.tap('Change space', message(c2.id));
+  await until(() => message(c2.id).buttons.some((x) => x.text === 'Default'));
+  me.tap('Default', message(c2.id));
+  await until(() => /space <b>Default<\/b>/.test(message(c2.id).text));
+  me.write('space pro', { replyTo: c2.id });
+  assert.match((await me.read(/Corrected/)).text, /space <b>Pro<\/b>/);
 
-  // Supprimer l'espace choisi : la conversation suit.
-  await s.api('DELETE', `/api/espaces/${pro}?remplacement=1`);
-  assert.equal(s.base.un<{ e: number }>('SELECT espace_id e FROM telegram_compte')!.e, 1);
+  // Delete the chosen space: the chat follows.
+  await s.api('DELETE', `/api/spaces/${pro}?replacement=1`);
+  assert.equal(s.db.one<{ e: number }>('SELECT space_id e FROM telegram_account')!.e, 1);
 });

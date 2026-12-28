@@ -1,12 +1,12 @@
 /**
- * Choix des espaces où chercher. Aucun choisi veut dire tous.
- * Avec deux espaces, toucher l'autre bascule vers lui : les deux ensemble reviendraient à tous.
+ * Choice of the spaces to search. None chosen means all.
+ * With two spaces, tapping the other one switches to it: both together would mean all.
  */
-export const basculerEspace = (choisis: readonly number[], id: number, tous: readonly number[]): number[] => {
-  if (choisis.includes(id)) return choisis.filter((x) => x !== id);
-  if (tous.length === 2) return [id];
-  const n = tous.filter((x) => x === id || choisis.includes(x));
-  return n.length === tous.length ? [] : n;
+export const toggleSpace = (chosen: readonly number[], id: number, all: readonly number[]): number[] => {
+  if (chosen.includes(id)) return chosen.filter((x) => x !== id);
+  if (all.length === 2) return [id];
+  const n = all.filter((x) => x === id || chosen.includes(x));
+  return n.length === all.length ? [] : n;
 };
-/** Garde ceux qui existent encore, dans l'ordre d'affichage. */
-export const espacesValides = (choisis: readonly number[], tous: readonly number[]) => tous.filter((x) => choisis.includes(x));
+/** Keeps those that still exist, in display order. */
+export const validSpaces = (chosen: readonly number[], all: readonly number[]) => all.filter((x) => chosen.includes(x));

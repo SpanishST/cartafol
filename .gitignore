@@ -1,6 +1,6 @@
 node_modules/
 .env
-# Papiers personnels et ce qui en est tiré : jamais dans Git
+# Personal papers and what is made from them: never in Git
 bench/data/
 bench/results/
 data/

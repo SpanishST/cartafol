@@ -1,45 +1,45 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Base } from './database.ts';
-import { maintenant } from './documents.ts';
-import { Refus } from './operations.ts';
+import type { Database } from './database.ts';
+import { now } from './documents.ts';
+import { Refusal } from './operations.ts';
 
-const LIEN_MS = 10 * 60_000;
-const empreinte = (t: string) => createHash('sha256').update(t).digest('hex');
-export type Appareil = { id: number; nom: string; relie_le: string; vu_le: string };
+const LINK_MS = 10 * 60_000;
+const hash = (t: string) => createHash('sha256').update(t).digest('hex');
+export type Device = { id: number; name: string; linked_at: string; last_seen_at: string };
 
-/** Téléphones reliés : chacun a son jeton, gardé sous forme d'empreinte et révocable seul. */
-export const creerAppareils = (b: Base) => {
-  // En mémoire : un code oublié disparaît au redémarrage.
+/** Linked phones: each has its own token, kept as a hash and revocable on its own. */
+export const createDevices = (b: Database) => {
+  // In memory: a forgotten code disappears on restart.
   const codes = new Map<string, number>();
-  const relier = (nom: string) => {
-    const jeton = randomBytes(32).toString('base64url'), t = maintenant();
-    const id = Number(b.faire('INSERT INTO appareil (nom, empreinte, relie_le, vu_le) VALUES (?, ?, ?, ?)', nom, empreinte(jeton), t, t).lastInsertRowid);
-    return { id, jeton };
+  const pair = (name: string) => {
+    const token = randomBytes(32).toString('base64url'), t = now();
+    const id = Number(b.run('INSERT INTO device (name, hash, linked_at, last_seen_at) VALUES (?, ?, ?, ?)', name, hash(token), t, t).lastInsertRowid);
+    return { id, token };
   };
   return {
-    lister: () => b.tous<Appareil>('SELECT id, nom, relie_le, vu_le FROM appareil ORDER BY relie_le, id'),
-    creerCode() {
+    list: () => b.all<Device>('SELECT id, name, linked_at, last_seen_at FROM device ORDER BY linked_at, id'),
+    createCode() {
       const t = Date.now();
-      for (const [c, fin] of codes) if (fin < t) codes.delete(c);
+      for (const [c, end] of codes) if (end < t) codes.delete(c);
       const code = randomBytes(16).toString('base64url');
-      codes.set(empreinte(code), t + LIEN_MS);
-      return { code, expire: new Date(t + LIEN_MS).toISOString() };
+      codes.set(hash(code), t + LINK_MS);
+      return { code, expires_at: new Date(t + LINK_MS).toISOString() };
     },
-    relier,
-    relierParCode(code: string, nom: string) {
-      const e = empreinte(code), fin = codes.get(e);
+    pair,
+    pairByCode(code: string, name: string) {
+      const e = hash(code), end = codes.get(e);
       codes.delete(e);
-      if (!fin || fin < Date.now()) throw new Refus(401, 'Ce code a déjà servi ou a expiré. Affichez-en un nouveau.');
-      return relier(nom);
+      if (!end || end < Date.now()) throw new Refusal(401, 'This code has already been used or has expired. Show a new one.');
+      return pair(name);
     },
-    /** Numéro du téléphone qui présente ce jeton. */
-    reconnaitre(jeton: string): number | null {
-      const a = b.un<{ id: number; vu_le: string }>('SELECT id, vu_le FROM appareil WHERE empreinte = ?', empreinte(jeton));
+    /** Id of the phone that presents this token. */
+    recognize(token: string): number | null {
+      const a = b.one<{ id: number; last_seen_at: string }>('SELECT id, last_seen_at FROM device WHERE hash = ?', hash(token));
       if (!a) return null;
-      if (Date.now() - Date.parse(a.vu_le) > 60_000) b.faire('UPDATE appareil SET vu_le = ? WHERE id = ?', maintenant(), a.id);
+      if (Date.now() - Date.parse(a.last_seen_at) > 60_000) b.run('UPDATE device SET last_seen_at = ? WHERE id = ?', now(), a.id);
       return a.id;
     },
-    retirer(id: number) { if (!b.faire('DELETE FROM appareil WHERE id = ?', id).changes) throw new Refus(404, 'Téléphone inconnu.'); },
+    remove(id: number) { if (!b.run('DELETE FROM device WHERE id = ?', id).changes) throw new Refusal(404, 'Unknown phone.'); },
   };
 };
-export type Appareils = ReturnType<typeof creerAppareils>;
+export type Devices = ReturnType<typeof createDevices>;

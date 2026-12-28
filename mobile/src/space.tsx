@@ -1,28 +1,28 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import type { Espace } from '../../core/src/shared/contract.ts';
-import { LIRE_ESPACES } from './document.ts';
+import type { Space } from '../../core/src/shared/contract.ts';
+import { SPACES_QUERY } from './document.ts';
 import { t } from './logic/i18n.ts';
-import { retenirEspace } from './native/api.ts';
-import { Bouton, Pastille, Question, Texte } from './ui.tsx';
+import { rememberSpace } from './native/api.ts';
+import { Button, Chip, Question, Txt } from './ui.tsx';
 
-/** Les espaces à toucher, dans l'écran des pages prêtes et la correction. */
-export const ChoixEspace = ({ espaces, choisi, choisir }: { espaces: Espace[]; choisi: number | null; choisir: (id: number) => void }) => <View style={{ gap: 8 }}><Texte gras taille={15}>{t('Espace')}</Texte>
-  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{espaces.map((e) => <Pastille key={e.id} titre={e.nom} actif={e.id === choisi} onPress={() => choisir(e.id)} />)}</View></View>;
+/** The spaces to tap, in the "pages ready" screen and when correcting. */
+export const SpaceChoice = ({ spaces, chosen, choose }: { spaces: Space[]; chosen: number | null; choose: (id: number) => void }) => <View style={{ gap: 8 }}><Txt bold size={15}>{t('Space')}</Txt>
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{spaces.map((e) => <Chip key={e.id} title={e.name} active={e.id === chosen} onPress={() => choose(e.id)} />)}</View></View>;
 
-type Reponse = { espace: number | null } | null;
-const Contexte = createContext<() => Promise<Reponse>>(async () => ({ espace: null }));
-/** Demande l'espace d'un envoi qui part sans passer par un écran. Rend null si l'utilisateur renonce ; ne demande rien s'il n'y a qu'un espace. */
-export const useDemanderEspace = () => useContext(Contexte);
-export const FournisseurEspace = ({ children }: { children: ReactNode }) => {
-  const client = useQueryClient(), [question, poser] = useState<{ espaces: Espace[]; repondre: (r: Reponse) => void } | null>(null);
-  const demander = async (): Promise<Reponse> => {
-    // Serveur muet et rien en mémoire : l'envoi ne doit pas attendre, il ira dans l'espace par défaut.
-    const espaces = await Promise.race([client.ensureQueryData(LIRE_ESPACES).catch(() => []), new Promise<Espace[]>((r) => { setTimeout(() => r([]), 5000); })]);
-    return espaces.length < 2 ? { espace: null } : new Promise((repondre) => poser({ espaces, repondre }));
+type Reply = { space: number | null } | null;
+const Context = createContext<() => Promise<Reply>>(async () => ({ space: null }));
+/** Asks for the space of an upload that leaves without going through a screen. Returns null if the user gives up; asks nothing if there is only one space. */
+export const useAskSpace = () => useContext(Context);
+export const SpaceProvider = ({ children }: { children: ReactNode }) => {
+  const client = useQueryClient(), [question, setQuestion] = useState<{ spaces: Space[]; reply: (r: Reply) => void } | null>(null);
+  const ask = async (): Promise<Reply> => {
+    // Silent server and nothing in memory: the upload must not wait, it will go to the default space.
+    const spaces = await Promise.race([client.ensureQueryData(SPACES_QUERY).catch(() => []), new Promise<Space[]>((r) => { setTimeout(() => r([]), 5000); })]);
+    return spaces.length < 2 ? { space: null } : new Promise((reply) => setQuestion({ spaces, reply }));
   };
-  const finir = (r: Reponse) => { question?.repondre(r); poser(null); };
-  return <Contexte.Provider value={demander}>{children}
-    <Question ouverte={!!question} titre={t('Dans quel espace ?')} fermer={() => finir(null)}>{question?.espaces.map((e) => <Bouton key={e.id} genre="contour" titre={e.nom} onPress={() => { retenirEspace(e.id); finir({ espace: e.id }); }} />)}</Question></Contexte.Provider>;
+  const finish = (r: Reply) => { question?.reply(r); setQuestion(null); };
+  return <Context.Provider value={ask}>{children}
+    <Question open={!!question} title={t('Which space?')} close={() => finish(null)}>{question?.spaces.map((e) => <Button key={e.id} variant="outline" title={e.name} onPress={() => { rememberSpace(e.id); finish({ space: e.id }); }} />)}</Question></Context.Provider>;
 };

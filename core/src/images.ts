@@ -3,18 +3,18 @@ import { createRequire } from 'node:module';
 import { createCanvas } from '@napi-rs/canvas';
 import sharp from 'sharp';
 import { msg } from './messages.ts';
-import { ErreurTraduisible } from './shared/i18n.ts';
+import { TranslatableError } from './shared/i18n.ts';
 
-const COTE_MAX = 2000;
-const PAGES_MAX = 300;
+const MAX_SIDE = 2000;
+const MAX_PAGES = 300;
 const pdfjs = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
-const ressource = (d: string) => path.join(pdfjs, d).replaceAll('\\', '/') + '/';
+const resource = (d: string) => path.join(pdfjs, d).replaceAll('\\', '/') + '/';
 
-export class FormatRefuse extends ErreurTraduisible {}
+export class UnsupportedFormat extends TranslatableError {}
 export type Format = 'jpg' | 'png' | 'webp' | 'pdf';
 
-/** Le format est lu dans le contenu, jamais dans le nom du fichier. */
-export const reconnaitre = (b: Buffer): Format | null => {
+/** The format is read from the content, never from the file name. */
+export const recognize = (b: Buffer): Format | null => {
   if (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpg';
   if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
   if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
@@ -22,37 +22,37 @@ export const reconnaitre = (b: Buffer): Format | null => {
   return null;
 };
 
-const normaliser = (image: Buffer) =>
-  sharp(image).rotate().resize({ width: COTE_MAX, height: COTE_MAX, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).toBuffer();
+const normalize = (image: Buffer) =>
+  sharp(image).rotate().resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).toBuffer();
 
-const pagesDuPdf = async (pdfBrut: Buffer): Promise<Buffer[]> => {
+const pdfPages = async (rawPdf: Buffer): Promise<Buffer[]> => {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const tache = getDocument({ data: new Uint8Array(pdfBrut), verbosity: 0, standardFontDataUrl: ressource('standard_fonts'), cMapUrl: ressource('cmaps'), cMapPacked: true, wasmUrl: ressource('wasm'), iccUrl: ressource('iccs') });
+  const task = getDocument({ data: new Uint8Array(rawPdf), verbosity: 0, standardFontDataUrl: resource('standard_fonts'), cMapUrl: resource('cmaps'), cMapPacked: true, wasmUrl: resource('wasm'), iccUrl: resource('iccs') });
   try {
-    const pdf = await tache.promise;
-    if (pdf.numPages > PAGES_MAX) throw new FormatRefuse(msg('PDF de {n} pages, le maximum est {max}.', { n: pdf.numPages, max: PAGES_MAX }));
+    const pdf = await task.promise;
+    if (pdf.numPages > MAX_PAGES) throw new UnsupportedFormat(msg('This PDF has {n} pages, the maximum is {max}.', { n: pdf.numPages, max: MAX_PAGES }));
     const pages: Buffer[] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
       const base = page.getViewport({ scale: 1 });
-      const vue = page.getViewport({ scale: COTE_MAX / Math.max(base.width, base.height) });
-      const toile = createCanvas(Math.ceil(vue.width), Math.ceil(vue.height));
-      await page.render({ canvas: toile as unknown as HTMLCanvasElement, viewport: vue }).promise;
-      pages.push(await normaliser(toile.toBuffer('image/png')));
+      const view = page.getViewport({ scale: MAX_SIDE / Math.max(base.width, base.height) });
+      const canvas = createCanvas(Math.ceil(view.width), Math.ceil(view.height));
+      await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport: view }).promise;
+      pages.push(await normalize(canvas.toBuffer('image/png')));
       page.cleanup();
     }
     return pages;
   } catch (e) {
-    if (e instanceof FormatRefuse) throw e;
-    const nom = e instanceof Error ? e.name : '';
-    throw new FormatRefuse(nom === 'PasswordException' ? msg('PDF protégé par un mot de passe.') : msg('PDF illisible.'));
-  } finally { await tache.destroy(); }
+    if (e instanceof UnsupportedFormat) throw e;
+    const name = e instanceof Error ? e.name : '';
+    throw new UnsupportedFormat(name === 'PasswordException' ? msg('This PDF is protected by a password.') : msg('This PDF cannot be read.'));
+  } finally { await task.destroy(); }
 };
 
-/** Pages prêtes pour le modèle et l'affichage : redressées selon l'EXIF, réduites, en JPEG. */
-export const preparer = async (fichier: Buffer): Promise<Buffer[]> => {
-  const format = reconnaitre(fichier);
-  if (!format) throw new FormatRefuse(msg('Format non pris en charge. Utilisez JPEG, PNG, WebP ou PDF.'));
-  if (format === 'pdf') return pagesDuPdf(fichier);
-  try { return [await normaliser(fichier)]; } catch { throw new FormatRefuse(msg('Image illisible.')); }
+/** Pages ready for the model and for display: upright according to EXIF, reduced, as JPEG. */
+export const prepare = async (file: Buffer): Promise<Buffer[]> => {
+  const format = recognize(file);
+  if (!format) throw new UnsupportedFormat(msg('Unsupported format. Use JPEG, PNG, WebP or PDF.'));
+  if (format === 'pdf') return pdfPages(file);
+  try { return [await normalize(file)]; } catch { throw new UnsupportedFormat(msg('This image cannot be read.')); }
 };
