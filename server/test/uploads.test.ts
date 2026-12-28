@@ -120,6 +120,12 @@ test('deleting a document erases its files and its index', async () => {
   await s.send(await photos(1, 4));
   await s.idle();
   assert.equal(files(s.dir), 4);
+  // Reduced images are made on request, kept, and go away with their page.
+  const thumbnail = async () => { const r = await s.api('GET', '/api/pages/1/image?width=160'); assert.equal(r.code, 200); return r.body as Buffer; };
+  const [a, b] = await Promise.all([thumbnail(), thumbnail()]);
+  assert.deepEqual([a, await thumbnail()], [b, b]);
+  assert.equal((await s.api('GET', '/api/pages/1/image?width=480')).code, 200);
+  assert.equal(files(s.dir), 6);
   assert.equal((await s.api('DELETE', '/api/documents/1')).code, 204);
   assert.equal(files(s.dir), 2);
   assert.equal((await s.api('DELETE', '/api/documents/2')).code, 204);

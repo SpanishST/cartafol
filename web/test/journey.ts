@@ -82,6 +82,14 @@ try {
     await p.locator('.docs').getByText('18 March 2026').waitFor();
     assert.equal(await p.locator('.docs').getByText('€').count(), 0, 'amounts belong to the document page, not to the list');
     await inspect('documents');
+    const views = p.getByRole('group', { name: 'View' }), loaded = (images: string) => until(() => p.locator(images).evaluateAll((l) => l.length === 6 && l.every((i) => { i.scrollIntoView(); return (i as HTMLImageElement).naturalWidth > 0; })));
+    await views.getByRole('button', { name: 'Grid' }).click(); await loaded('.tiles img'); await inspect('documents-grid');
+    // Kept for the next visit.
+    await p.reload(); await loaded('.tiles img');
+    await views.getByRole('button', { name: 'Preview' }).click(); await loaded('.results img');
+    await p.locator('.results').getByText('Use from 14 January to 15 March').waitFor(); await inspect('documents-preview');
+    await p.locator('.results').getByText('March electricity bill').click(); await p.waitForURL(/documents\/\d+/); await p.goBack();
+    await views.getByRole('button', { name: 'List' }).click(); assert.equal(await p.locator('.docs tbody tr').count(), 6);
   });
 
   await step('duplicate and unreadable file', async () => {

@@ -27,6 +27,9 @@ const SHAPES = {
   cut: <><Circle cx="6.5" cy="7" r="2.5" /><Circle cx="6.5" cy="17" r="2.5" /><Path d="M8.700 8.300L20 16M8.700 15.700L20 8" /></>,
   upload: <Path d="M12 16V5M7.500 9L12 4.500 16.500 9M5 19.500h14" />, flag: <Path d="M6 21V4h11l-2.500 4L17 12H6" />,
   photo: <><Rect x="4" y="5" width="16" height="14" rx="2" /><Circle cx="9" cy="10" r="1.6" /><Path d="M4.500 17l5-4.500 3.500 3 3-2.500 4 3.500" /></>,
+  list: <Path d="M4 7h16M4 12h16M4 17h16" />,
+  preview: <><Rect x="4" y="4.500" width="6" height="6" rx="1" /><Rect x="4" y="13.500" width="6" height="6" rx="1" /><Path d="M13.500 6h7M13.500 9h4.500M13.500 15h7M13.500 18h4.500" /></>,
+  grid: <><Rect x="4" y="4" width="6.500" height="6.500" rx="1" /><Rect x="13.500" y="4" width="6.500" height="6.500" rx="1" /><Rect x="4" y="13.500" width="6.500" height="6.500" rx="1" /><Rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1" /></>,
   files: <><Path d="M8 3h8l4 4v10H8z" /><Path d="M8 7H4v14h12v-4" /></>,
 };
 export type IconName = keyof typeof SHAPES;

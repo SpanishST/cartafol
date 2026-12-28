@@ -8,7 +8,6 @@ import type { Session } from '@cartafol/core/shared/contract.ts';
 import { msg } from '@cartafol/core/messages.ts';
 import { pickLanguage } from '@cartafol/core/shared/i18n.ts';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import sharp from 'sharp';
 import { z } from 'zod';
 import { monthlySpending, adminRoutes, type Services } from './api-admin.ts';
 import { agentRoutes } from './api-agents.ts';
@@ -213,7 +212,7 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
     rep.header('Cache-Control', 'private, no-cache').header('ETag', etag);
     if (req.headers['if-none-match'] === etag) return rep.code(304).send();
     rep.type('image/jpeg');
-    if (width) return rep.send(await sharp(store.absolute(p.image)).resize({ width: Number(width), withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer());
+    if (width) return rep.send(await store.thumbnail(p.image, width === '160' ? 160 : 480));
     return rep.send(fs.createReadStream(store.absolute(p.image)));
   });
   app.delete('/api/pages/:id/crop', async (req) => document(await ops.undoCrop(validate(IdParams, req.params).id)));

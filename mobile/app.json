@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cartafol",
     "slug": "cartafol",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "scheme": "cartafol",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -10,7 +10,7 @@
     "ios": { "bundleIdentifier": "fr.cartafol.app" },
     "android": {
       "package": "fr.cartafol.app",
-      "versionCode": 6,
+      "versionCode": 7,
       "allowBackup": false,
       "adaptiveIcon": { "foregroundImage": "./assets/icon-foreground.png", "monochromeImage": "./assets/icon-monochrome.png", "backgroundColor": "#2438B8" },
       "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]

@@ -22,6 +22,8 @@ const SHAPES = {
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.500 6h.01M4.500 12h.01M4.500 18h.01" /></>,
   sliders: <><path d="M4 7h9.500M18.500 7H20M4 17h1.500M10.500 17H20" /><circle cx="16" cy="7" r="2.500" /><circle cx="8" cy="17" r="2.500" /></>,
+  preview: <><rect x="4" y="4.500" width="6" height="6" rx="1" /><rect x="4" y="13.500" width="6" height="6" rx="1" /><path d="M13.500 6h7M13.500 9h4.500M13.500 15h7M13.500 18h4.500" /></>,
+  grid: <><rect x="4" y="4" width="6.500" height="6.500" rx="1" /><rect x="13.500" y="4" width="6.500" height="6.500" rx="1" /><rect x="4" y="13.500" width="6.500" height="6.500" rx="1" /><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
 };
 export type IconName = keyof typeof SHAPES;

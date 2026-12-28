@@ -5,6 +5,7 @@ import { call, read, type Upload, type Summary } from './api.ts';
 import { Notice, AddButton, spacesIn, SpaceFilter, Icon, messageOf, useToast, usePage, Thumbnail } from './common.tsx';
 import { useCategories } from './categories.tsx';
 import { rich, t } from './i18n.tsx';
+import { DocumentList, useView, ViewChoice } from './views.tsx';
 import { formatDay, highlight, describeReason, nameContains, namesOf, typeset } from '../../core/src/shared/text.ts';
 
 const BATCH = 50;
@@ -62,6 +63,7 @@ const InProgress = () => {
 export const Documents = () => {
   const address = useSearch(), categories = new URLSearchParams(address).getAll('category'), category = namesOf(categories), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
   usePage(category || t('Documents'));
+  const [view, setView] = useView();
   const filter = (c: string[], n: number[]) => { const p = params({}, c, n.join()); go(p ? `/?${p}` : '/', { replace: true }); };
   // The list stays on screen when the space changes, not when the category changes.
   const list = useInfiniteQuery({ queryKey: ['documents', 'list', categories.join('\n'), spaces], initialPageParam: 0, queryFn: ({ pageParam }) => call<{ total: number; documents: Summary[] }>('GET', `/api/documents?${params({ limit: String(BATCH), offset: String(pageParam) }, categories, spaces)}`), getNextPageParam: (d, p) => (p.length * BATCH < d.total ? p.length * BATCH : undefined), placeholderData: (d, q) => (q?.queryKey[2] === categories.join('\n') ? d : undefined) });
@@ -76,12 +78,10 @@ export const Documents = () => {
     <InProgress />
     {!category && !!doubts.data?.total && <section aria-labelledby="t-doubts"><div className="row between"><h2 id="t-doubts">{t('One document to review|{n} documents to review', { n: doubts.data.total })}</h2>{doubts.data.total > 4 && <Link href="/review">{t('Review all')}</Link>}</div>
       <div className="doubts">{doubts.data.documents.map((d) => <Link key={d.id} href={`/documents/${d.id}?check`} className="card item"><Thumbnail page={d.first_page} /><span className="stack tight"><strong>{d.title}</strong><span><mark>{describeReason(d.reasons[0] ?? '')}</mark></span></span></Link>)}</div></section>}
-    <section aria-labelledby="t-all"><h1 id="t-all" className="medium">{category || t('All documents')}</h1>
+    <section aria-labelledby="t-all"><div className="row between"><h1 id="t-all" className="medium">{category || t('All documents')}</h1>{!!documents?.length && <ViewChoice view={view} change={setView} />}</div>
       {list.error && <Notice>{messageOf(list.error)}</Notice>}
       {documents && !documents.length && (category || spaces || !uploads.data?.length) && <div className="card empty"><p>{spaces || categories.length > 1 ? t('No documents here yet.') : category ? t('No documents in this category yet.') : t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')}</p>{category || spaces ? <Link href="/">{t('See all documents')}</Link> : <AddButton className="filled" />}</div>}
-      {!!documents?.length && <div className="table"><table className="docs"><thead><tr><th scope="col">{t('Document')}</th><th scope="col">{t('Sender')}</th><th scope="col">{t('Category')}</th><th scope="col">{t('Date')}</th></tr></thead>
-        <tbody>{documents.map((d) => <tr key={d.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a') && !getSelection()?.toString()) go(`/documents/${d.id}`); }}>
-          <th scope="row"><Link href={`/documents/${d.id}`}>{d.title}</Link></th><td data-empty={!d.sender || undefined}>{d.sender}</td><td>{[d.category, d.space].filter(Boolean).join(', ')}</td><td data-empty={!d.date || undefined}>{d.date && formatDay(d.date)}</td></tr>)}</tbody></table></div>}
+      {!!documents?.length && <DocumentList documents={documents} view={view} />}
       {list.hasNextPage && <button type="button" className="button outline more" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('See more ({n} document)|See more ({n} documents)', { n: total - documents!.length })}</button>}
     </section></>;
 };

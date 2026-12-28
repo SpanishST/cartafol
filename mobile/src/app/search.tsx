@@ -9,7 +9,7 @@ import { useCategories, useSpaces } from '../document.ts';
 import { t } from '../logic/i18n.ts';
 import { call, messageOf } from '../native/api.ts';
 import { IconButton, C, Screen, Icon, Info, FONTS, Chip, Question, TextField, rich, Txt, Heading, useGoBack, useTheme, Thumbnail } from '../ui.tsx';
-import { DocumentRow } from './index.tsx';
+import { DocumentList, ViewChoice } from '../views.tsx';
 
 /** From this many categories, a field finds one by its name. */
 const MANY = 8;
@@ -41,12 +41,12 @@ export default function Search() {
     <View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 6, backgroundColor: C.background }}><IconButton name="arrow" label={t('Back')} onPress={goBack} /><TextInput accessibilityLabel={t('Search')} autoFocus value={typed} onChangeText={(v) => { setTyped(v); if (!v) setQ(''); }} onSubmitEditing={() => setQ(typed.trim())} returnKeyType="search" placeholder={t('A word, or a description')} placeholderTextColor={C.grey} style={{ flex: 1, minHeight: 50, paddingHorizontal: 16, borderWidth: 1.5, borderColor: C.accent, borderRadius: 14, backgroundColor: C.surface, fontFamily: FONTS.normal, fontSize: 16, color: C.ink }} /></View></View>
     {spaces.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -24, marginTop: 10 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}><Chip title={t('All spaces')} active={!chosen.length} onPress={() => setWanted([])} />{spaces.map((e) => <Chip key={e.id} title={e.name} active={chosen.includes(e.id)} onPress={() => setWanted(toggleSpace(chosen, e.id, numbers))} />)}</ScrollView>}
     {!!all.data?.length && <View style={{ flexDirection: 'row', marginTop: 10 }}><CategoryFilter all={all.data} chosen={categories} change={setCategories} /></View>}
-    <Heading size={19} style={{ marginTop: 22, marginBottom: 12 }} accessibilityLiveRegion="polite">{error ? t('The search failed') : n === undefined ? t('Searching…') : n ? t('{n} document|{n} documents', { n }) : t('No documents found')}</Heading>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 18, marginBottom: 12, minHeight: 48 }}><Heading size={19} style={{ flexShrink: 1 }} accessibilityLiveRegion="polite">{error ? t('The search failed') : n === undefined ? t('Searching…') : n ? t('{n} document|{n} documents', { n }) : t('No documents found')}</Heading>{!q && !!n && <ViewChoice />}</View>
     {error && <Info tone="error">{messageOf(error)}</Info>}
     {q && found.data && !found.data.by_meaning && <Info>{t('Exact word search only: the search model is not answering.')}</Info>}
     {q ? found.data?.results.map(({ document: d, page, excerpt }) => <Pressable key={d.id} accessibilityRole="button" onPress={() => r.push(`/document/${d.id}`)} style={({ pressed }) => ({ flexDirection: 'row', gap: 14, paddingVertical: 16, borderTopWidth: 1, borderColor: C.line, opacity: pressed ? 0.6 : 1 })}><Thumbnail page={d.first_page} w={44} h={60} />
       <View style={{ flex: 1, gap: 3 }}><Txt bold>{d.title}</Txt><Txt size={14} muted>{[d.sender, d.category, d.space, d.date && formatDay(d.date)].filter(Boolean).join(', ')}</Txt><Txt size={15} style={{ marginTop: 4 }}>{rich(t('Page {page}: “<e>excerpt</e>”', { page }), { e: () => highlight(excerpt, q).map((x, i) => (x.m ? <Text key={i} style={{ backgroundColor: C.highlighted }}>{x.t}</Text> : x.t)) })}</Txt></View></Pressable>)
-      : list.data?.documents.map((d) => <DocumentRow key={d.id} d={d} />)}
+      : list.data && <DocumentList documents={list.data.documents} />}
     {!q && list.data && list.data.total > list.data.documents.length && <Txt size={15} muted style={{ marginTop: 12 }}>{t('Here are the 100 most recent. Search to find the others.')}</Txt>}
   </Screen>;
 }

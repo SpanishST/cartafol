@@ -132,6 +132,13 @@ try {
     assert.equal((await documents()).total, before + 1);
     await tap('See my documents');
   });
+  await step('views: list, preview, grid', async () => {
+    await view('Latest documents'); await tap('Grid'); await photo('view-grid'); await tap('List'); await photo('view-list'); await tap('Grid');
+    sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await view('Latest documents', 30_000);
+    // The buttons come with the documents, soon after the title: not at the next refresh, 20 seconds later.
+    await view('Grid', 8000); await until(() => /content-desc="Grid"[^>]* selected="true"/.test(sh('uiautomator dump /sdcard/ui.xml && cat /sdcard/ui.xml')), 15_000);
+    await tap('Preview'); await photo('view-preview');
+  });
   await step('search', async () => {
     await tap('What are you looking for?'); await write('Search', 'electricity'); sh('input keyevent 66');
     await view(/^\d+ documents?$/); await closeKeyboard(); await photo('search');

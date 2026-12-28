@@ -66,6 +66,7 @@ try {
     await p.getByRole('heading', { name: /à vérifier$/ }).waitFor();
     await p.locator('.docs').getByText('18 mars 2026').waitFor();
     await inspect('documents');
+    for (const v of ['Preview##view', 'Grid##view', 'List##view'] as const) { await button(t(v)).click(); if (v !== 'List##view') await inspect(`documents-${v.split('##')[0]}`); }
     await link(/^À vérifier/).click();
     for (let again = true; again;) {
       await p.locator('.question').waitFor();

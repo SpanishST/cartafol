@@ -2,7 +2,7 @@ import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@
 import * as Network from 'expo-network';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -21,7 +21,9 @@ focusManager.setEventListener((notify) => { const l = AppState.addEventListener(
 export default function Root() {
   const l = useServerLink(), language = useLanguage(), dark = useTheme();
   useEffect(() => { tidyKept(); return watch(); }, []);
-  useEffect(() => { client.clear(); }, [l?.token]);
+  // Another server: nothing of the previous one stays. Not on launch, and never with client.clear(): it drops the requests the screens have just made, and they stay empty.
+  const token = useRef(l?.token);
+  useEffect(() => { if (token.current === l?.token) return; token.current = l?.token; client.removeQueries({ type: 'inactive' }); void client.resetQueries(); }, [l?.token]);
   // The server writes its questions and errors in the language of the request.
   useEffect(() => { void client.invalidateQueries(); }, [language]);
   return <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider><QueryClientProvider client={client}><ToastProvider><SpaceProvider>
