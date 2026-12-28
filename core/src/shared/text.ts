@@ -35,6 +35,10 @@ export const describeReason = (r: string) => {
 };
 
 const simple = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** Whether a name contains what is typed, regardless of accents. */
+export const nameContains = (name: string, typed: string) => simple(name).includes(simple(typed.trim()));
+/** The chosen categories in a few words. Beyond three, their number is enough. */
+export const namesOf = (categories: readonly string[]) => (categories.length > 3 ? t('{n} categories', { n: categories.length }) : categories.join(', '));
 /** Cuts a text into pieces, marking the searched words regardless of accents. */
 export const highlight = (text: string, q: string): { t: string; m: boolean }[] => {
   const words = new Set((simple(q).match(/[\p{L}\p{N}]+/gu) ?? []).filter((m) => m.length > 2 || /\d/.test(m)));

@@ -66,11 +66,12 @@ export const TextField = ({ label, error, help, style, ...p }: { label: string; 
   {error ? <Txt size={14} color={C.red} accessibilityLiveRegion="polite">{typeset(error)}</Txt> : help ? <Txt size={14} muted>{typeset(help)}</Txt> : null}</View>;
 export const Chip = ({ title, active, onPress }: { title: string; active: boolean; onPress: () => void }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[s.chip, active ? { backgroundColor: C.ink, borderColor: C.ink } : { borderColor: C.border }]}><Text style={{ fontFamily: FONTS.medium, fontSize: 15, color: active ? C.onInk : C.ink }}>{title}</Text></Pressable>;
 /** A question asked on top of the screen. Touching beside it means giving up. */
-export const Question = ({ open, title, close, children }: { open: boolean; title: string; close: () => void; children: ReactNode }) => <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
+/** `done`: what is tapped applies at once, there is nothing to cancel. */
+export const Question = ({ open, title, close, done, children }: { open: boolean; title: string; close: () => void; done?: boolean; children: ReactNode }) => <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
   <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(15,21,19,0.55)' }}><Pressable accessible={false} importantForAccessibility="no" onPress={close} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
     <View accessibilityViewIsModal style={{ maxHeight: '80%', padding: 22, gap: 16, borderRadius: 20, backgroundColor: C.dialog }}><Heading size={22}>{title}</Heading>
-      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10 }}>{children}</ScrollView>
-      <Button variant="plain" small title={t('Cancel')} onPress={close} /></View></View>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10 }}>{children}</ScrollView>
+      <Button variant="plain" small title={done ? t('Done') : t('Cancel')} onPress={close} /></View></View>
 </Modal>;
 /** A button that opens the list: it can get long. */
 export const LanguageChoice = () => {

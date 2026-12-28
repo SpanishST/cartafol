@@ -52,6 +52,8 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue, lo
   const ready = (id: number) => { const d = document(id); if (d.status === 'reading') throw new Refusal(409, 'This document is still being read, try again in a moment.'); return d; };
   const categoryId = (name: string | undefined) => { if (name === undefined) return null; const d = categoryByName(b, name); if (!d) throw new Refusal(404, 'Unknown category: {name}.', { name }); return d.id; };
 
+  /** Category ids as JSON for an SQL filter, or null for all of them. */
+  const categoryFilter = (names: string[] | undefined) => (names?.length ? JSON.stringify(names.map(categoryId)) : null);
   /** Space ids as JSON for an SQL filter, or null for all of them. */
   const spaceFilter = (ids: number[] | undefined) => { if (!ids?.length) return null; for (const id of ids) spaceExists(id); return JSON.stringify(ids); };
   const spaceExists = (id: number) => { if (!b.one('SELECT 1 FROM space WHERE id = ?', id)) throw new Refusal(404, 'This space no longer exists.'); };
@@ -156,12 +158,12 @@ export const createOperations = (b: Database, store: FileStore, queue: Queue, lo
   };
 
   return {
-    uploadStatus, document, categoryId, spaceFilter, receive, correct, undo,
+    uploadStatus, document, categoryId, categoryFilter, spaceFilter, receive, correct, undo,
     /** From the most recent to the oldest. Without a requested status: everything that has been read. `from` and `to` apply to the date of the document, or to the date it was added if it has none. */
-    list(f: { category: number | null; spaces: string | null; status: Row['status'] | null; from?: string | null; to?: string | null; limit: number; offset: number }) {
+    list(f: { categories: string | null; spaces: string | null; status: Row['status'] | null; from?: string | null; to?: string | null; limit: number; offset: number }) {
       const day = 'coalesce(d.date, substr(d.created_at, 1, 10))';
-      const filter = `(?1 IS NULL OR d.category_id = ?1) AND CASE WHEN ?2 IS NULL THEN d.status <> 'reading' ELSE d.status = ?2 END AND (?3 IS NULL OR d.space_id IN (SELECT value FROM json_each(?3))) AND (?4 IS NULL OR ${day} >= ?4) AND (?5 IS NULL OR ${day} <= ?5)`;
-      const p = [f.category, f.status, f.spaces, f.from ?? null, f.to ?? null];
+      const filter = `(?1 IS NULL OR d.category_id IN (SELECT value FROM json_each(?1))) AND CASE WHEN ?2 IS NULL THEN d.status <> 'reading' ELSE d.status = ?2 END AND (?3 IS NULL OR d.space_id IN (SELECT value FROM json_each(?3))) AND (?4 IS NULL OR ${day} >= ?4) AND (?5 IS NULL OR ${day} <= ?5)`;
+      const p = [f.categories, f.status, f.spaces, f.from ?? null, f.to ?? null];
       return { total: b.one<{ n: number }>(`SELECT count(*) n FROM document d WHERE ${filter}`, ...p)!.n, documents: b.all<Row>(`${DOCUMENT} WHERE ${filter} ORDER BY ${day} DESC, d.id DESC LIMIT ?6 OFFSET ?7`, ...p, f.limit, f.offset).map(present) };
     },
     /** Uploads to follow: being read, or failed. The most recent first. */

@@ -135,6 +135,10 @@ try {
   await step('search', async () => {
     await tap('What are you looking for?'); await write('Search', 'electricity'); sh('input keyevent 66');
     await view(/^\d+ documents?$/); await closeKeyboard(); await photo('search');
+    // Several categories at once, in a list that can hold thirty.
+    await tap(/^All categories/); await tap('Housing'); await tap('Purchases'); await photo('search-categories'); await tap('Done');
+    await view(/^Housing, Purchases/); await view(/^\d+ documents?$/); await photo('search-filtered');
+    await tap(/^Housing, Purchases/); await tap('All categories'); await tap('Done'); await view(/^All categories/);
   });
   const power = ds.find((d) => /lectricit/i.test(d.title))!;
   await step('open, see the passage, zoom', async () => {

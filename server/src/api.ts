@@ -31,6 +31,8 @@ export const validate = <T>(schema: z.ZodType<T>, v: unknown): T => { const r = 
 export const IdParams = z.object({ id: z.coerce.number().int().positive() });
 /** "1,3": only these spaces. Absent or empty: all of them. */
 export const Spaces = z.string().regex(/^(\d+(,\d+)*)?$/, 'write space numbers such as 1,3').transform((v) => (v ? v.split(',').map(Number) : [])).optional();
+/** Category names, one parameter each: "category=Housing&category=Health". Absent: all of them. */
+const Categories = z.union([z.string(), z.array(z.string())]).transform((v) => [v].flat()).optional();
 /** Receives the files of a form and creates the upload. `read` takes its settings from the other fields. */
 export const receiveForm = async (req: FastifyRequest, ops: Operations, read: (fields: Record<string, unknown>) => { id: string; splits: number[] | null; space?: number | null | undefined }) => {
   const fields: Record<string, unknown> = {}, intake = ops.receive();
@@ -128,7 +130,7 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
   /** Forgotten password: only possible with the token, so with access to the server. */
   app.delete('/api/account', async (req, rep) => { if (!req.byToken) throw new Refusal(403, 'Only available with the access token.'); sessions.forget(); log.warning('access', 'Password cleared from the server'); rep.code(204); });
 
-  const { uploadStatus, categoryId, spaceFilter } = ops;
+  const { uploadStatus, categoryFilter, spaceFilter } = ops;
   const document = (id: number) => { const d = ops.document(id); return { ...d, question: nextQuestion(d) }; };
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/status', async () => ({
@@ -173,8 +175,8 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
   });
 
   app.get('/api/documents', async (req) => {
-    const q = validate(z.object({ category: z.string().optional(), spaces: Spaces, status: z.enum(['reading', 'filed', 'to_review']).optional(), limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0) }), req.query);
-    return ops.list({ category: categoryId(q.category), spaces: spaceFilter(q.spaces), status: q.status ?? null, limit: q.limit, offset: q.offset });
+    const q = validate(z.object({ category: Categories, spaces: Spaces, status: z.enum(['reading', 'filed', 'to_review']).optional(), limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0) }), req.query);
+    return ops.list({ categories: categoryFilter(q.category), spaces: spaceFilter(q.spaces), status: q.status ?? null, limit: q.limit, offset: q.offset });
   });
   app.get('/api/documents/:id', async (req) => document(validate(IdParams, req.params).id));
 
@@ -222,8 +224,8 @@ export const createApi = async (c: Services & { store: FileStore; sessions: Sess
   });
 
   app.get('/api/search', async (req) => {
-    const q = validate(z.object({ q: z.string().trim().min(1).max(500), category: z.string().optional(), spaces: Spaces, limit: z.coerce.number().int().min(1).max(50).default(10) }), req.query);
-    const { by_meaning, results } = await search(b, engine, log, q.q, { category: categoryId(q.category), spaces: spaceFilter(q.spaces), limit: q.limit });
+    const q = validate(z.object({ q: z.string().trim().min(1).max(500), category: Categories, spaces: Spaces, limit: z.coerce.number().int().min(1).max(50).default(10) }), req.query);
+    const { by_meaning, results } = await search(b, engine, log, q.q, { categories: categoryFilter(q.category), spaces: spaceFilter(q.spaces), limit: q.limit });
     return { by_meaning, results: results.map((r) => ({ page: r.page, excerpt: excerpt(r.excerpt, q.q), document: present(b.one<Row>(`${DOCUMENT} WHERE d.id = ?`, r.document)!) })) };
   });
 

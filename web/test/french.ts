@@ -94,6 +94,7 @@ try {
   await step('search, categories', async () => {
     await p.goto(`${address}/search?q=warranty`); await p.locator('.results li').first().waitFor(); await inspect('search');
     await p.goto(`${address}/search?q=zzzz&category=Santé`); await p.locator('h1').getByText(/document/).waitFor(); await inspect('search-empty');
+    await p.goto(`${address}/?category=Banque&category=Achats`); await p.locator('.docs tbody a').first().waitFor(); await inspect('documents-categories');
     await p.getByRole('link', { name: t('Manage categories') }).click(); await p.getByLabel(t('Name')).fill('Car'); await p.getByLabel(t('What goes in it')).fill('Servicing, car insurance'); await button(t('Find documents that belong here')).click();
     await p.getByRole('button', { name: /^Créer/ }).waitFor(); await inspect('categories');
     await button('Modifier Logement').click(); await inspect('category-edit'); await p.getByRole('dialog').getByRole('button', { name: t('Delete') }).click(); await inspect('category-delete'); await p.keyboard.press('Escape');
@@ -104,7 +105,25 @@ try {
     await p.goto(`${address}/?spaces=2`); await p.getByText(t('No documents here yet.')).waitFor(); await inspect('space-empty');
     await p.goto(`${address}/search?q=zzzz&spaces=2`); await p.getByText('cherchez partout').waitFor(); await inspect('space-search');
     await link(t('Documents')).click(); await p.locator('.docs tbody a').first().waitFor(); await inspect('space-list'); await p.locator('.docs tbody a').first().click(); await p.getByLabel(t('Space'), { exact: true }).waitFor(); await inspect('space-document');
-    await s.api('DELETE', '/api/spaces/2?replacement=1');
+  });
+  await step('thirty categories', async () => {
+    for (let i = 1; i <= 30; i++) {
+      s.db.run('INSERT INTO category (id, name, description, position) VALUES (?, ?, ?, ?)', 100 + i, i % 7 ? `Dossier ${i}` : `Copropriété et travaux de la résidence secondaire ${i}`, 'x', 100 + i);
+      s.db.run("INSERT INTO document (id, upload_id, created_at, title, category_id, status, space_id) SELECT ?, upload_id, created_at, ?, ?, 'filed', 1 FROM document ORDER BY id LIMIT 1", 1000 + i, `Papier ${i}`, 100 + i);
+    }
+    await p.goto(address); const filter = p.getByRole('group', { name: t('Filter by category') }), box = (name: string | RegExp) => filter.getByRole('checkbox', { name });
+    await filter.getByRole('button').click(); await box(/^Dossier 30/).waitFor(); await inspect('many-categories');
+    assert.deepEqual(await p.locator('a.category').evaluateAll((l) => l.filter((x) => x.scrollHeight > x.clientHeight).map((x) => x.textContent)), [], 'a long name overlaps its neighbours in the menu');
+    await filter.getByRole('searchbox').fill('COPROPRIETE'); await until(async () => (await box(/./).count()) === 4);
+    for (const i of [7, 14]) await box(new RegExp(`secondaire ${i} `)).check();
+    await inspect('many-categories-found');
+    await filter.getByRole('searchbox').fill('zzz'); await filter.getByText(t('No category has this name.')).waitFor();
+    await filter.getByRole('searchbox').fill('dossier 1'); for (const i of [1, 10]) await box(new RegExp(`^Dossier ${i} `)).check();
+    await p.locator('h1').getByText('4 domaines').waitFor(); assert.equal(await p.locator('.docs tbody tr').count(), 4);
+    await p.keyboard.press('Escape'); await inspect('many-categories-chosen');
+    await p.goto(`${address}/search?q=warranty`); await filter.getByRole('button').click(); await inspect('many-categories-search');
+    s.db.run('DELETE FROM document WHERE id > 1000'); s.db.run('DELETE FROM category WHERE id > 100');
+    await s.api('DELETE', '/api/spaces/2?replacement=1'); await p.goto(address);
   });
   await step('engine, language of the records', async () => {
     await button(t('Settings')).click(); await link(t('AI engine')).click(); await p.getByLabel(t('Key'), { exact: true }).fill('sk-test-1234'); await button(t('Save and test')).first().click();

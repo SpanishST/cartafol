@@ -347,6 +347,9 @@ export default {
     'Search##title': 'Busca',
     'Filter by category': 'Filtrar por categoría',
     'All categories': 'Todas as categorías',
+    'Find a category': 'Buscar unha categoría',
+    'No category has this name.': 'Ningunha categoría se chama así.',
+    '{n} categories': '{n} categorías',
     'What are you looking for?': 'Que buscas?',
     'The search failed': 'A busca fallou',
     'Searching…': 'Buscando…',
@@ -715,7 +718,6 @@ export default {
     'Text read, filing in progress': 'Texto lido, clasificando',
     // --- Search
     'A word, or a description': 'Unha palabra ou unha descrición',
-    'All': 'Todo',
     'Here are the 100 most recent. Search to find the others.': 'Estes son os 100 máis recentes. Busca para atopar os demais.',
     // --- Document
     'Share': 'Compartir',

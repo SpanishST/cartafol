@@ -342,6 +342,9 @@ export default {
     'Search##title': 'Recherche',
     'Filter by category': 'Filtrer par domaine',
     'All categories': 'Tous les domaines',
+    'Find a category': 'Trouver un domaine',
+    'No category has this name.': 'Aucun domaine ne porte ce nom.',
+    '{n} categories': '{n} domaines',
     'What are you looking for?': 'Que cherchez-vous ?',
     'The search failed': 'La recherche a échoué',
     'Searching…': 'Recherche…',
@@ -710,7 +713,6 @@ export default {
     'Text read, filing in progress': 'Texte lu, classement en cours',
     // --- Search
     'A word, or a description': 'Un mot, ou une description',
-    'All': 'Tout',
     'Here are the 100 most recent. Search to find the others.': 'Voici les 100 plus récents. Cherchez pour trouver les autres.',
     // --- Document
     'Share': 'Partager',

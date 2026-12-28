@@ -30,11 +30,11 @@ export const similar = (b: Database, id: number, limit = 3): number[] => {
   return b.all<{ d: number }>('SELECT p.document_id d FROM (SELECT id, distance FROM meaning WHERE v MATCH ?1 AND k = ?2 AND id IN (SELECT min(p.id) FROM passage p JOIN document d ON d.id = p.document_id WHERE d.id <> ?3 AND d.space_id = (SELECT space_id FROM document WHERE id = ?3) GROUP BY d.id)) s JOIN passage p ON p.id = s.id WHERE s.distance < ?4 ORDER BY s.distance', v, limit, id, similarDistance(b)).map((x) => x.d);
 };
 
-/** Exact words and meaning, fused. If the engine does not answer quickly, search by words is enough. The local model needs a few seconds when it was asleep. `spaces`: ids as JSON, null for all of them. */
-export const search = async (b: Database, engine: Engine, log: Log, q: string, { category = null as number | null, spaces = null as string | null, limit = 10, delayMs = localModel(b) ? 8000 : 4000 } = {}): Promise<{ by_meaning: boolean; results: Found[] }> => {
-  const filter = "SELECT p.id FROM passage p JOIN document d ON d.id = p.document_id WHERE d.status <> 'reading' AND (?1 IS NULL OR d.category_id = ?1) AND (?3 IS NULL OR d.space_id IN (SELECT value FROM json_each(?3)))";
+/** Exact words and meaning, fused. If the engine does not answer quickly, search by words is enough. The local model needs a few seconds when it was asleep. `categories` and `spaces`: ids as JSON, null for all of them. */
+export const search = async (b: Database, engine: Engine, log: Log, q: string, { categories = null as string | null, spaces = null as string | null, limit = 10, delayMs = localModel(b) ? 8000 : 4000 } = {}): Promise<{ by_meaning: boolean; results: Found[] }> => {
+  const filter = "SELECT p.id FROM passage p JOIN document d ON d.id = p.document_id WHERE d.status <> 'reading' AND (?1 IS NULL OR d.category_id IN (SELECT value FROM json_each(?1))) AND (?3 IS NULL OR d.space_id IN (SELECT value FROM json_each(?3)))";
   const fts = ftsQuery(q);
-  const byWords = fts ? b.all<{ id: number }>(`SELECT rowid id FROM words WHERE words MATCH ?2 AND rowid IN (${filter}) ORDER BY bm25(words) LIMIT 50`, category, fts, spaces).map((l) => l.id) : [];
+  const byWords = fts ? b.all<{ id: number }>(`SELECT rowid id FROM words WHERE words MATCH ?2 AND rowid IN (${filter}) ORDER BY bm25(words) LIMIT 50`, categories, fts, spaces).map((l) => l.id) : [];
 
   // The words searched for stay out of the log.
   let answered = false;
@@ -43,7 +43,7 @@ export const search = async (b: Database, engine: Engine, log: Log, q: string, {
     engine.embed([q], 'query').then((r) => { answered = true; return r.vectors[0] ?? null; }, (e: unknown) => { if (answered) return null; answered = true; return without(reasonOf(e).reason); }),
     wait(delayMs, null, { ref: false }).then(() => { if (answered) return null; answered = true; return without(msg('No answer after {n} second.|No answer after {n} seconds.', { n: delayMs / 1000 })); }),
   ]);
-  const byMeaning = vector ? b.all<{ id: number }>(`SELECT id FROM meaning WHERE v MATCH ?2 AND k = 50 AND id IN (${filter}) ORDER BY distance`, category, toBytes(vector), spaces).map((l) => l.id) : [];
+  const byMeaning = vector ? b.all<{ id: number }>(`SELECT id FROM meaning WHERE v MATCH ?2 AND k = 50 AND id IN (${filter}) ORDER BY distance`, categories, toBytes(vector), spaces).map((l) => l.id) : [];
 
   // A single result per document, with its best passage.
   const results = new Map<number, Found>();

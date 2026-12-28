@@ -102,7 +102,7 @@ const Layout = ({ children }: { children: ReactNode }) => {
     before.current = signature;
   }, [signature, client]);
   useEffect(() => { if (first.current) { first.current = false; return; } scrollTo(0, 0); body.current?.focus({ preventScroll: true }); }, [place]);
-  const chosen = place === '/' ? new URLSearchParams(search).get('category') : null, reviewing = place === '/review' || (place.startsWith('/documents/') && new URLSearchParams(search).has('check'));
+  const chosen = place === '/' ? new URLSearchParams(search).getAll('category') : [], reviewing = place === '/review' || (place.startsWith('/documents/') && new URLSearchParams(search).has('check'));
   return <div className="layout">
     <a className="skip-link" href="#content">{t('Skip to content')}</a>
     <header className="topbar"><Link href="/" className="brand"><img src="/icon.svg" alt="" />Cartafol</Link><button type="button" className="round" aria-label={t('Menu')} aria-expanded={open} aria-controls="navigation" onClick={() => setOpen(!open)}><Icon name={open ? 'close' : 'menu'} size={24} />{!open && !!(status.data?.to_review || errors) && <span className="dot" />}</button></header>
@@ -121,7 +121,7 @@ const Layout = ({ children }: { children: ReactNode }) => {
       </div>
       <NavLink to="/account" icon="user" active={place === '/account'}>{t('Account')}</NavLink>
       <div className="row between categories"><h2>{t('Categories')}</h2><Link href="/categories" aria-label={t('Manage categories')} aria-current={place === '/categories' ? 'page' : undefined}>{t('Manage')}</Link></div>
-      {categories.data?.filter((d) => d.documents || d.name === chosen).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ category: d.name, ...(spaces ? { spaces } : {}) })}`} className="category" aria-current={chosen === d.name ? 'page' : undefined}><span>{d.name}</span><span className="muted">{d.documents}</span></Link>)}
+      {categories.data?.filter((d) => d.documents || chosen.includes(d.name)).map((d) => <Link key={d.id} href={`/?${new URLSearchParams({ category: d.name, ...(spaces ? { spaces } : {}) })}`} className="category" aria-current={chosen.includes(d.name) ? (chosen.length === 1 ? 'page' : 'true') : undefined}><span>{d.name}</span><span className="muted">{d.documents}</span></Link>)}
       {categories.data?.every((d) => !d.documents) && <p className="muted">{t('They will appear here with their first documents.')}</p>}
     </nav>
     <main id="content" ref={body} tabIndex={-1}>{children}</main>

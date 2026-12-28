@@ -1,20 +1,45 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { call, read, type Upload, type Summary } from './api.ts';
 import { Notice, AddButton, spacesIn, SpaceFilter, Icon, messageOf, useToast, usePage, Thumbnail } from './common.tsx';
 import { useCategories } from './categories.tsx';
 import { rich, t } from './i18n.tsx';
-import { formatDay, highlight, describeReason, typeset } from '../../core/src/shared/text.ts';
+import { formatDay, highlight, describeReason, nameContains, namesOf, typeset } from '../../core/src/shared/text.ts';
 
 const BATCH = 50;
 
-/** The filters of an address, without the empty ones. */
-const filters = (category: string | null, spaces: string) => ({ ...(category ? { category } : {}), ...(spaces ? { spaces } : {}) });
+/** The parameters of an address with its filters: one "category" for each chosen category, and "spaces" if some are chosen. */
+const params = (base: Record<string, string>, categories: string[], spaces: string) => new URLSearchParams([...Object.entries(base), ...categories.map((c) => ['category', c]), ...(spaces ? [['spaces', spaces]] : [])]).toString();
 
-const SearchBar = ({ start = '', category = null, spaces, withAdd = true }: { start?: string; category?: string | null; spaces: string; withAdd?: boolean }) => {
+/** From this many categories, a field finds one by its name. */
+const MANY = 8;
+/** One button that opens the list to tick: there can be thirty categories. Those without any document stay out. */
+const CategoryFilter = ({ chosen, spaces, change }: { chosen: string[]; spaces: number[]; change: (c: string[]) => void }) => {
+  const [open, setOpen] = useState(false), [typed, setTyped] = useState(''), box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
+  const all = useCategories(spaces.join()).data?.filter((d) => d.documents || chosen.includes(d.name)) ?? [], shown = all.filter((d) => nameContains(d.name, typed));
+  useEffect(() => {
+    if (!open) return;
+    const leave = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false); }, on = ['pointerdown', 'focusin'];
+    for (const x of on) document.addEventListener(x, leave);
+    return () => { for (const x of on) document.removeEventListener(x, leave); };
+  }, [open]);
+  if (!all.length) return null;
+  return <div ref={box} role="group" aria-label={t('Filter by category')} className="picker" onKeyDown={(e) => { if (e.key === 'Escape' && open) { setOpen(false); button.current?.focus(); } }}>
+    <button ref={button} type="button" className={chosen.length ? 'chosen' : ''} aria-expanded={open} onClick={() => { setTyped(''); setOpen(!open); }}><span>{namesOf(chosen) || t('All categories')}</span><Icon name="next" size={16} /></button>
+    {open && <div className="options">
+      {all.length >= MANY && <input type="search" aria-label={t('Find a category')} placeholder={t('Find a category')} value={typed} onChange={(e) => setTyped(e.target.value)} />}
+      <ul>{!typed.trim() && <li><label><input type="checkbox" checked={!chosen.length} onChange={() => change([])} /><span>{t('All categories')}</span></label></li>}
+        {shown.map((d) => <li key={d.id}><label><input type="checkbox" checked={chosen.includes(d.name)} onChange={() => change(chosen.includes(d.name) ? chosen.filter((c) => c !== d.name) : [...chosen, d.name])} /><span>{d.name}</span><span className="muted">{d.documents}</span></label></li>)}</ul>
+      {!shown.length && <p className="muted">{t('No category has this name.')}</p>}</div>}</div>;
+};
+/** The spaces and the categories to look in, several of each if needed. */
+const Filters = ({ categories, spaces, change }: { categories: string[]; spaces: number[]; change: (categories: string[], spaces: number[]) => void }) =>
+  <div className="filter-bar"><SpaceFilter chosen={spaces} change={(n) => change(categories, n)} /><CategoryFilter chosen={categories} spaces={spaces} change={(c) => change(c, spaces)} /></div>;
+
+const SearchBar = ({ start = '', categories, spaces, withAdd = true }: { start?: string; categories: string[]; spaces: string; withAdd?: boolean }) => {
   const [q, setQ] = useState(start), [, go] = useLocation();
-  const search = (e: FormEvent) => { e.preventDefault(); if (q.trim()) go(`/search?${new URLSearchParams({ q: q.trim(), ...filters(category, spaces) })}`); };
+  const search = (e: FormEvent) => { e.preventDefault(); if (q.trim()) go(`/search?${params({ q: q.trim() }, categories, spaces)}`); };
   return <div className="search"><form role="search" onSubmit={search}>
     <div className="search-box"><Icon name="search" size={22} /><input type="search" aria-label={t('Search')} placeholder={t('Describe what you are looking for, or type an exact word')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
     <button className="button filled top">{t('Search')}</button></form>{withAdd && <AddButton />}</div>;
@@ -35,25 +60,25 @@ const InProgress = () => {
 };
 
 export const Documents = () => {
-  const address = useSearch(), category = new URLSearchParams(address).get('category'), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
-  usePage(category ?? t('Documents'));
-  const toSpaces = (n: number[]) => { const p = new URLSearchParams(filters(category, n.join())).toString(); go(p ? `/?${p}` : '/', { replace: true }); };
+  const address = useSearch(), categories = new URLSearchParams(address).getAll('category'), category = namesOf(categories), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
+  usePage(category || t('Documents'));
+  const filter = (c: string[], n: number[]) => { const p = params({}, c, n.join()); go(p ? `/?${p}` : '/', { replace: true }); };
   // The list stays on screen when the space changes, not when the category changes.
-  const list = useInfiniteQuery({ queryKey: ['documents', 'list', category, spaces], initialPageParam: 0, queryFn: ({ pageParam }) => call<{ total: number; documents: Summary[] }>('GET', `/api/documents?${new URLSearchParams({ limit: String(BATCH), offset: String(pageParam), ...filters(category, spaces) })}`), getNextPageParam: (d, p) => (p.length * BATCH < d.total ? p.length * BATCH : undefined), placeholderData: (d, q) => (q?.queryKey[2] === category ? d : undefined) });
-  const doubts = useQuery({ queryKey: ['documents', 'doubts', spaces], queryFn: read<{ total: number; documents: Summary[] }>(`/api/documents?${new URLSearchParams({ status: 'to_review', limit: '4', ...filters(null, spaces) })}`), enabled: !category });
+  const list = useInfiniteQuery({ queryKey: ['documents', 'list', categories.join('\n'), spaces], initialPageParam: 0, queryFn: ({ pageParam }) => call<{ total: number; documents: Summary[] }>('GET', `/api/documents?${params({ limit: String(BATCH), offset: String(pageParam) }, categories, spaces)}`), getNextPageParam: (d, p) => (p.length * BATCH < d.total ? p.length * BATCH : undefined), placeholderData: (d, q) => (q?.queryKey[2] === categories.join('\n') ? d : undefined) });
+  const doubts = useQuery({ queryKey: ['documents', 'doubts', spaces], queryFn: read<{ total: number; documents: Summary[] }>(`/api/documents?${params({ status: 'to_review', limit: '4' }, [], spaces)}`), enabled: !category });
   const status = useQuery({ queryKey: ['status'], queryFn: read<{ key_present: boolean }>('/api/status') });
   const uploads = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads') });
   const documents = list.data?.pages.flatMap((p) => p.documents), total = list.data?.pages[0]?.total ?? 0;
   return <>
-    <SearchBar key={category} category={category} spaces={spaces} />
-    <SpaceFilter chosen={chosen} change={toSpaces} />
+    <SearchBar categories={categories} spaces={spaces} />
+    <Filters categories={categories} spaces={chosen} change={filter} />
     {status.data?.key_present === false && <Notice tone="info"><span>{rich(t('The key for the model that will read your documents is missing. <a>Enter it now</a>'), { a: (x) => <Link href="/engine">{x}</Link> })}</span></Notice>}
     <InProgress />
     {!category && !!doubts.data?.total && <section aria-labelledby="t-doubts"><div className="row between"><h2 id="t-doubts">{t('One document to review|{n} documents to review', { n: doubts.data.total })}</h2>{doubts.data.total > 4 && <Link href="/review">{t('Review all')}</Link>}</div>
       <div className="doubts">{doubts.data.documents.map((d) => <Link key={d.id} href={`/documents/${d.id}?check`} className="card item"><Thumbnail page={d.first_page} /><span className="stack tight"><strong>{d.title}</strong><span><mark>{describeReason(d.reasons[0] ?? '')}</mark></span></span></Link>)}</div></section>}
-    <section aria-labelledby="t-all"><h1 id="t-all" className="medium">{category ?? t('All documents')}</h1>
+    <section aria-labelledby="t-all"><h1 id="t-all" className="medium">{category || t('All documents')}</h1>
       {list.error && <Notice>{messageOf(list.error)}</Notice>}
-      {documents && !documents.length && (category || spaces || !uploads.data?.length) && <div className="card empty"><p>{spaces ? t('No documents here yet.') : category ? t('No documents in this category yet.') : t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')}</p>{category || spaces ? <Link href="/">{t('See all documents')}</Link> : <AddButton className="filled" />}</div>}
+      {documents && !documents.length && (category || spaces || !uploads.data?.length) && <div className="card empty"><p>{spaces || categories.length > 1 ? t('No documents here yet.') : category ? t('No documents in this category yet.') : t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')}</p>{category || spaces ? <Link href="/">{t('See all documents')}</Link> : <AddButton className="filled" />}</div>}
       {!!documents?.length && <div className="table"><table className="docs"><thead><tr><th scope="col">{t('Document')}</th><th scope="col">{t('Sender')}</th><th scope="col">{t('Category')}</th><th scope="col">{t('Date')}</th></tr></thead>
         <tbody>{documents.map((d) => <tr key={d.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a') && !getSelection()?.toString()) go(`/documents/${d.id}`); }}>
           <th scope="row"><Link href={`/documents/${d.id}`}>{d.title}</Link></th><td data-empty={!d.sender || undefined}>{d.sender}</td><td>{[d.category, d.space].filter(Boolean).join(', ')}</td><td data-empty={!d.date || undefined}>{d.date && formatDay(d.date)}</td></tr>)}</tbody></table></div>}
@@ -63,19 +88,17 @@ export const Documents = () => {
 
 export const Search = () => {
   const address = useSearch(), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
-  const p = new URLSearchParams(address), q = p.get('q') ?? '', category = p.get('category');
+  const p = new URLSearchParams(address), q = p.get('q') ?? '', categories = p.getAll('category'), category = namesOf(categories);
   usePage(q || t('Search##title'));
-  const r = useQuery({ queryKey: ['search', q, category, spaces], enabled: !!q, placeholderData: keepPreviousData, queryFn: read<{ by_meaning: boolean; results: { page: number; excerpt: string; document: Summary }[] }>(`/api/search?${new URLSearchParams({ q, limit: '20', ...filters(category, spaces) })}`) });
-  const categories = useCategories(spaces);
-  const link = (d: string | null, e = spaces) => `/search?${new URLSearchParams({ q, ...filters(d, e) })}`;
+  const r = useQuery({ queryKey: ['search', q, categories, spaces], enabled: !!q, placeholderData: keepPreviousData, queryFn: read<{ by_meaning: boolean; results: { page: number; excerpt: string; document: Summary }[] }>(`/api/search?${params({ q, limit: '20' }, categories, spaces)}`) });
+  const link = (c: string[], e = spaces) => `/search?${params({ q }, c, e)}`;
   const n = r.data?.results.length ?? 0;
   return <>
-    <SearchBar key={q} start={q} category={category} spaces={spaces} withAdd={false} />
-    <SpaceFilter chosen={chosen} change={(n) => go(link(category, n.join()), { replace: true })} />
-    <nav aria-label={t('Filter by category')} className="filters"><Link href={link(null)} replace aria-current={!category ? 'true' : undefined}>{t('All categories')}</Link>{categories.data?.filter((d) => d.documents || d.name === category).map((d) => <Link key={d.id} replace href={link(d.name)} aria-current={category === d.name ? 'true' : undefined}>{d.name}</Link>)}</nav>
+    <SearchBar key={q} start={q} categories={categories} spaces={spaces} withAdd={false} />
+    <Filters categories={categories} spaces={chosen} change={(c, n) => go(link(c, n.join()), { replace: true })} />
     <h1 className="medium" aria-live="polite">{!q ? t('What are you looking for?') : r.error ? t('The search failed') : !r.data ? t('Searching…') : n ? (category ? t('{n} document in {category}|{n} documents in {category}', { n, category }) : t('{n} document|{n} documents', { n })) : t('No documents found')}</h1>
     {r.error && <Notice>{messageOf(r.error)}</Notice>}
     {r.data && !r.data.by_meaning && <Notice tone="info">{t('Exact word search only: the search model is not answering.')}</Notice>}
-    {r.data && !n && <p>{spaces ? rich(t('Try other words, or <a>search everywhere</a>.'), { a: (x) => <Link href={link(null, '')}>{x}</Link> }) : category ? rich(t('Try other words, or <a>search in all categories</a>.'), { a: (x) => <Link href={link(null)}>{x}</Link> }) : t('Try other words.')}</p>}
+    {r.data && !n && <p>{spaces ? rich(t('Try other words, or <a>search everywhere</a>.'), { a: (x) => <Link href={link([], '')}>{x}</Link> }) : category ? rich(t('Try other words, or <a>search in all categories</a>.'), { a: (x) => <Link href={link([])}>{x}</Link> }) : t('Try other words.')}</p>}
     <ul className={`results ${r.isPlaceholderData ? 'stale' : ''}`}>{r.data?.results.map(({ document: d, page, excerpt }) => <li key={d.id}><Link href={`/documents/${d.id}?page=${page}`} className="card item"><Thumbnail page={d.first_page} size="medium" /><span className="stack tight"><strong className="big">{d.title}</strong><span className="muted">{[d.sender, d.category, d.space, d.date && formatDay(d.date)].filter(Boolean).join(', ')}</span><span className="excerpt">{rich(t('Page {page}: “<e>excerpt</e>”', { page }), { e: () => highlight(excerpt, q).map((x, i) => (x.m ? <mark key={i}>{x.t}</mark> : x.t)) })}</span></span></Link></li>)}</ul></>;
 };

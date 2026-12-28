@@ -20,7 +20,14 @@ test('by meaning and by exact word, regardless of accents', async () => {
 
 test('filter by category', async () => {
   assert.deepEqual((await search('washing machine', '&category=Housing')).results.map((r: any) => r.document.category), ['Housing']);
+  // Several at once, in the search and in the list.
+  const found = async (categories: string) => (await search('washing machine', categories)).results.map((r: any) => r.document.category).sort();
+  assert.deepEqual(await found('&category=Housing&category=Purchases'), ['Housing', 'Purchases']);
+  assert.deepEqual(await found('&category=Health&category=Purchases'), ['Purchases']);
+  const total = async (categories: string) => (await s.api('GET', `/api/documents?${categories}`)).body.total;
+  assert.deepEqual([await total(''), await total('category=Housing'), await total('category=Housing&category=Purchases')], [2, 1, 2]);
   assert.equal((await s.api('GET', '/api/search?q=x&category=Nothing')).code, 404);
+  assert.equal((await s.api('GET', '/api/search?q=x&category=Housing&category=Nothing')).code, 404);
 });
 
 test('engine down: search by words goes on', async () => {

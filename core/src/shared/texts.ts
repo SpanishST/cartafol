@@ -330,6 +330,9 @@ export const TEXTS = [
   'Search##title',
   'Filter by category',
   'All categories',
+  'Find a category',
+  'No category has this name.',
+  '{n} categories',
   'What are you looking for?',
   'The search failed',
   'Searching…',
@@ -697,7 +700,6 @@ export const TEXTS = [
   'Text read, filing in progress',
   // --- Search
   'A word, or a description',
-  'All',
   'Here are the 100 most recent. Search to find the others.',
   // --- Document
   'Share',

@@ -68,6 +68,7 @@ export const createMcpServer = ({ b, engine, ops, store, agents, stop, log }: Se
     if (!d) throw new Refusal(404, 'Unknown category: {name}. Your categories: {categories}.', { name, categories: all.map((x) => x.name).join(', ') });
     return d;
   };
+  const inCategory = (name: string | undefined) => { const d = category(name); return d ? ops.categoryFilter([d.name]) : null; };
   const space = (name: string | undefined) => {
     if (name === undefined) return undefined;
     const all = listSpaces(b), e = all.find((x) => simple(x.name) === simple(name));
@@ -93,13 +94,13 @@ export const createMcpServer = ({ b, engine, ops, store, agents, stop, log }: Se
   tool('search_documents', 'Search documents', false, 'Search the user\'s documents by words and by meaning, best match first. "broken washing machine" can find its warranty. Each result has the passage that matched. The last results may be unrelated: judge from the passage.',
     z.strictObject({ query: z.string().trim().min(1).max(500), category: Category, space: Space, limit: z.int().min(1).max(20).default(8) }),
     async (p) => {
-      const { by_meaning, results } = await search(b, engine, log, p.query, { category: category(p.category)?.id ?? null, spaces: filter(p.space), limit: p.limit });
+      const { by_meaning, results } = await search(b, engine, log, p.query, { categories: inCategory(p.category), spaces: filter(p.space), limit: p.limit });
       return text({ ...(by_meaning ? {} : { note: 'Search by meaning is unavailable right now: only exact words were matched. Try other words.' }), results: results.map((r) => ({ document: summarize(present(b.one<Row>(`${DOCUMENT} WHERE d.id = ?`, r.document)!)), page: r.page, passage: r.excerpt })) });
     });
   tool('list_documents', 'List documents', false, 'List documents, most recent first, optionally by category, period or status. Use it for "my latest documents", "everything about health in 2025", or "what needs my attention" (status to_review). To look for a subject, use search_documents.',
     z.strictObject({ category: Category, space: Space, status: z.enum(['filed', 'to_review', 'reading']).optional().describe('to_review: Cartafol has a doubt the user should settle. Without a status: everything already read'), from: Day.optional().describe('YYYY-MM-DD, included. Compared with the document date, or the day it was added if it has none'), to: Day.optional().describe('YYYY-MM-DD, included'), limit: z.int().min(1).max(100).default(20), offset: z.int().min(0).default(0) }),
     (p) => {
-      const { total, documents } = ops.list({ category: category(p.category)?.id ?? null, spaces: filter(p.space), status: p.status ?? null, from: p.from ?? null, to: p.to ?? null, limit: p.limit, offset: p.offset });
+      const { total, documents } = ops.list({ categories: inCategory(p.category), spaces: filter(p.space), status: p.status ?? null, from: p.from ?? null, to: p.to ?? null, limit: p.limit, offset: p.offset });
       return text({ total, documents: documents.map(summarize) });
     });
   tool('get_document', 'Read a document', false, 'Read one document: its details, the values extracted from it, and the full text of its pages. A long document comes in parts: call again with first_page set to next_page. If "question" is present, Cartafol is unsure: ask the user, then answer with update_document.',
