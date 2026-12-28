@@ -7,8 +7,7 @@ import { useCategories } from './categories.tsx';
 import { rich, t } from './i18n.tsx';
 import { DocumentList, useView, ViewChoice } from './views.tsx';
 import { formatDay, highlight, describeReason, nameContains, namesOf, typeset } from '../../core/src/shared/text.ts';
-
-const BATCH = 50;
+import { BATCH, gather, nextOffset } from '../../core/src/shared/views.ts';
 
 /** The parameters of an address with its filters: one "category" for each chosen category, and "spaces" if some are chosen. */
 const params = (base: Record<string, string>, categories: string[], spaces: string) => new URLSearchParams([...Object.entries(base), ...categories.map((c) => ['category', c]), ...(spaces ? [['spaces', spaces]] : [])]).toString();
@@ -60,17 +59,31 @@ const InProgress = () => {
     </li>; })}</ul></section>;
 };
 
+/** Loads what follows a little before the reader gets there. The button stays for the keyboard, and to try again after a failure. */
+const More = ({ n, busy, ready, load }: { n: number; busy: boolean; ready: boolean; load: () => void }) => {
+  const button = useRef<HTMLButtonElement>(null), next = useRef(load);
+  next.current = load;
+  // Watched again after each batch: on a tall screen, one may not be enough.
+  useEffect(() => {
+    if (!ready) return;
+    const o = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecting)) next.current(); }, { rootMargin: '800px 0px' });
+    o.observe(button.current!);
+    return () => o.disconnect();
+  }, [n, ready]);
+  return <button ref={button} type="button" className="button outline more" disabled={busy} onClick={load}>{t('See more ({n} document)|See more ({n} documents)', { n })}</button>;
+};
+
 export const Documents = () => {
   const address = useSearch(), categories = new URLSearchParams(address).getAll('category'), category = namesOf(categories), chosen = spacesIn(address), spaces = chosen.join(), [, go] = useLocation();
   usePage(category || t('Documents'));
   const [view, setView] = useView();
   const filter = (c: string[], n: number[]) => { const p = params({}, c, n.join()); go(p ? `/?${p}` : '/', { replace: true }); };
   // The list stays on screen when the space changes, not when the category changes.
-  const list = useInfiniteQuery({ queryKey: ['documents', 'list', categories.join('\n'), spaces], initialPageParam: 0, queryFn: ({ pageParam }) => call<{ total: number; documents: Summary[] }>('GET', `/api/documents?${params({ limit: String(BATCH), offset: String(pageParam) }, categories, spaces)}`), getNextPageParam: (d, p) => (p.length * BATCH < d.total ? p.length * BATCH : undefined), placeholderData: (d, q) => (q?.queryKey[2] === categories.join('\n') ? d : undefined) });
+  const list = useInfiniteQuery({ queryKey: ['documents', 'list', categories.join('\n'), spaces], initialPageParam: 0, queryFn: ({ pageParam }) => call<{ total: number; documents: Summary[] }>('GET', `/api/documents?${params({ limit: String(BATCH), offset: String(pageParam) }, categories, spaces)}`), getNextPageParam: nextOffset, placeholderData: (d, q) => (q?.queryKey[2] === categories.join('\n') ? d : undefined) });
   const doubts = useQuery({ queryKey: ['documents', 'doubts', spaces], queryFn: read<{ total: number; documents: Summary[] }>(`/api/documents?${params({ status: 'to_review', limit: '4' }, [], spaces)}`), enabled: !category });
   const status = useQuery({ queryKey: ['status'], queryFn: read<{ key_present: boolean }>('/api/status') });
   const uploads = useQuery({ queryKey: ['uploads'], queryFn: read<Upload[]>('/api/uploads') });
-  const documents = list.data?.pages.flatMap((p) => p.documents), total = list.data?.pages[0]?.total ?? 0;
+  const documents = list.data && gather(list.data.pages), total = list.data?.pages.at(-1)?.total ?? 0, cut = list.isFetchNextPageError;
   return <>
     <SearchBar categories={categories} spaces={spaces} />
     <Filters categories={categories} spaces={chosen} change={filter} />
@@ -79,10 +92,11 @@ export const Documents = () => {
     {!category && !!doubts.data?.total && <section aria-labelledby="t-doubts"><div className="row between"><h2 id="t-doubts">{t('One document to review|{n} documents to review', { n: doubts.data.total })}</h2>{doubts.data.total > 4 && <Link href="/review">{t('Review all')}</Link>}</div>
       <div className="doubts">{doubts.data.documents.map((d) => <Link key={d.id} href={`/documents/${d.id}?check`} className="card item"><Thumbnail page={d.first_page} /><span className="stack tight"><strong>{d.title}</strong><span><mark>{describeReason(d.reasons[0] ?? '')}</mark></span></span></Link>)}</div></section>}
     <section aria-labelledby="t-all"><div className="row between"><h1 id="t-all" className="medium">{category || t('All documents')}</h1>{!!documents?.length && <ViewChoice view={view} change={setView} />}</div>
-      {list.error && <Notice>{messageOf(list.error)}</Notice>}
+      {list.error && !cut && <Notice>{messageOf(list.error)}</Notice>}
       {documents && !documents.length && (category || spaces || !uploads.data?.length) && <div className="card empty"><p>{spaces || categories.length > 1 ? t('No documents here yet.') : category ? t('No documents in this category yet.') : t('No documents yet. Add a photo or a PDF, or drop your files anywhere on this page.')}</p>{category || spaces ? <Link href="/">{t('See all documents')}</Link> : <AddButton className="filled" />}</div>}
       {!!documents?.length && <DocumentList documents={documents} view={view} />}
-      {list.hasNextPage && <button type="button" className="button outline more" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('See more ({n} document)|See more ({n} documents)', { n: total - documents!.length })}</button>}
+      {cut && <Notice>{messageOf(list.error)}</Notice>}
+      {list.hasNextPage && <More n={total - documents!.length} busy={list.isFetchingNextPage} ready={!list.isFetching && !list.isPlaceholderData && !cut} load={() => void list.fetchNextPage()} />}
     </section></>;
 };
 

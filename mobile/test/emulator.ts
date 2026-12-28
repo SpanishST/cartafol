@@ -11,7 +11,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { pdfFromImages } from '../../core/src/pdf.ts';
 import fr from '../../core/src/shared/locales/fr.ts';
-import { start, tempDir, until } from '../../server/test/helpers.ts';
+import { addOldPapers, start, tempDir, until } from '../../server/test/helpers.ts';
 import { draw, fakeModel } from '../../web/test/papers.ts';
 
 const APP = 'fr.cartafol.app', screenshots = process.env.SCREENSHOTS, apk = process.argv[2], serial = process.env.TEST_DEVICE ?? 'emulator-5554';
@@ -138,6 +138,13 @@ try {
     // The buttons come with the documents, soon after the title: not at the next refresh, 20 seconds later.
     await view('Grid', 8000); await until(() => /content-desc="Grid"[^>]* selected="true"/.test(sh('uiautomator dump /sdcard/ui.xml && cat /sdcard/ui.xml')), 15_000);
     await tap('Preview'); await photo('view-preview');
+  });
+  await step('a long list: the rest arrives on the way down', async () => {
+    const remove = addOldPapers(s.db, 120);
+    await tap('What are you looking for?'); await closeKeyboard(); await view(`${ds.length + 121} documents`);
+    // More than the first two batches: the oldest is in the third.
+    for (let i = 0; !screen().some((n) => matches(n, 'Old paper 1')); i++) { assert.ok(i < 60, 'the end of the list never comes'); for (let k = 0; k < 3; k++) sh('input swipe 540 2000 540 500 120'); }
+    await photo('long-list'); remove(); await back();
   });
   await step('search', async () => {
     await tap('What are you looking for?'); await write('Search', 'electricity'); sh('input keyevent 66');

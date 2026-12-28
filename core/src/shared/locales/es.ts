@@ -727,7 +727,6 @@ export default {
     'Text read, filing in progress': 'Texto leído, clasificando',
     // --- Search
     'A word, or a description': 'Una palabra o una descripción',
-    'Here are the 100 most recent. Search to find the others.': 'Estos son los 100 más recientes. Busca para encontrar los demás.',
     // --- Document
     'Share': 'Compartir',
     'Read the document': 'Leer el documento',

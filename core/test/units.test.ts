@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { check } from '../src/harness.ts';
 import { splitText, fuse, ftsQuery } from '../src/search.ts';
+import { BATCH, gather, nextOffset } from '../src/shared/views.ts';
 
 const pages = ['# Perrin Garage\n\n| Total | **1 389,00 €** |\n\non 1[illegible] February 2026, customer’s copy'];
 const field = (kind: 'date' | 'amount' | 'other', value: string, quote: string) => check({ key: 'x', kind, value, page: 1, quote }, pages);
@@ -30,4 +31,12 @@ test('search: FTS query without dangerous syntax', () => {
 });
 test('fusion: a document ranked well in both lists comes first', () => {
   assert.deepEqual(fuse([['a', 'b', 'b'], ['b', 'c']]), ['b', 'a', 'c']);
+});
+test('batches: they follow each other until the total, and a document pushed down comes once', () => {
+  const batch = (from: number, total: number) => ({ total, documents: Array.from({ length: Math.min(BATCH, total - from) }, (_, i) => ({ id: from + i })) });
+  const one = batch(0, 120), two = batch(BATCH, 120), three = batch(2 * BATCH, 120);
+  assert.deepEqual([nextOffset(one, [one]), nextOffset(two, [one, two]), nextOffset(three, [one, two, three])], [BATCH, 2 * BATCH, undefined]);
+  assert.equal(nextOffset(batch(0, BATCH), [batch(0, BATCH)]), undefined);
+  assert.equal(gather([one, two, three]).length, 120);
+  assert.deepEqual(gather([{ total: 3, documents: [{ id: 1 }, { id: 2 }] }, { total: 3, documents: [{ id: 2 }, { id: 3 }] }]).map((d) => d.id), [1, 2, 3]);
 });

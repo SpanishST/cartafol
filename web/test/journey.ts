@@ -10,7 +10,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { chromium, type Page } from 'playwright-core';
 import { fakeTelegram, TOKEN } from '../../server/test/fake-telegram.ts';
 import { fakeModelSite } from '../../server/test/fake-model.ts';
-import { start, tempDir, until } from '../../server/test/helpers.ts';
+import { addOldPapers, start, tempDir, until } from '../../server/test/helpers.ts';
 import { createInspector } from './inspect.ts';
 import { draw, fakeModel } from './papers.ts';
 
@@ -211,6 +211,25 @@ try {
     await found.getByText('Washing machine warranty').waitFor();
     await p.goto(`${address}/search?q=zzzz&category=Other`);
     await p.locator('h1').waitFor();
+  });
+
+  await step('a long list: the rest arrives on the way down, the button tries again', async () => {
+    const remove = addOldPapers(s.db, 160), { total } = (await s.api('GET', '/api/documents')).body, items = p.locator('section[aria-labelledby=t-all] a[href^="/documents/"]');
+    await p.goto(address); await items.first().waitFor();
+    assert.equal(await items.count(), 50, 'nothing more before going down');
+    const down = () => p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await until(async () => { await down(); return await items.count() >= 100; }, 8000);
+    // The server refuses the next batch: what is there stays, and the button asks again.
+    const next = /offset=150/;
+    await p.route(next, (r) => r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"Not now."}' }));
+    await until(async () => { await down(); return await p.getByText('Not now.').count() === 1; }, 8000);
+    assert.equal(await items.count(), 150);
+    await inspect('list-cut');
+    await p.unroute(next); await button(/^See more/).click();
+    await until(async () => { await down(); return await items.count() === total; }, 8000);
+    assert.equal(await button(/^See more/).count(), 0);
+    await p.getByText('Old paper 1', { exact: true }).waitFor();
+    remove(); await p.goto(address); await items.first().waitFor();
   });
 
   await step('categories: create with suggestions, edit, delete', async () => {

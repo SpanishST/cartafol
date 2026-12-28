@@ -709,7 +709,6 @@ export const TEXTS = [
   'Text read, filing in progress',
   // --- Search
   'A word, or a description',
-  'Here are the 100 most recent. Search to find the others.',
   // --- Document
   'Share',
   'Read the document',

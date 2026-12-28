@@ -6,6 +6,7 @@ import { NO_USAGE, type Engine } from '@cartafol/core/engine.ts';
 import sharp from 'sharp';
 import { readConfig } from '../src/config.ts';
 import type { LocalModel } from '../src/local-models.ts';
+import type { Database } from '../src/database.ts';
 import { createServer } from '../src/server.ts';
 
 export const DIM = 8;
@@ -76,3 +77,12 @@ export const until = async (condition: () => unknown, ms = 30_000) => {
   for (const end = Date.now() + ms; ; await wait(10)) { if (await condition()) return; if (Date.now() > end) throw new Error('Timed out.'); }
 };
 export const photos = (...n: number[]) => Promise.all(n.map(photo));
+/** Many old documents, copies of a real one, to go down a long list. Returns what removes them. */
+export const addOldPapers = (db: Database, n: number) => {
+  const { id } = db.one<{ id: number }>("SELECT document_id id FROM page WHERE document_id IN (SELECT id FROM document WHERE status <> 'reading') ORDER BY document_id LIMIT 1")!;
+  for (let i = 1; i <= n; i++) {
+    const copy = Number(db.run("INSERT INTO document (upload_id, created_at, title, category_id, date, status, space_id) SELECT upload_id, created_at, ?, category_id, '1990-01-01', 'filed', space_id FROM document WHERE id = ?", `Old paper ${i}`, id).lastInsertRowid);
+    db.run('INSERT INTO page (upload_id, file_id, number, image, content, document_id, position) SELECT upload_id, file_id, ?, image, content, ?, 1 FROM page WHERE document_id = ? ORDER BY position LIMIT 1', 100_000 + copy, copy, id);
+  }
+  return () => { db.run("DELETE FROM document WHERE title LIKE 'Old paper %'"); };
+};

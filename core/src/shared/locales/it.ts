@@ -728,7 +728,6 @@ export default {
     'Text read, filing in progress': 'Testo letto, classificazione in corso',
     // --- Search
     'A word, or a description': 'Una parola o una descrizione',
-    'Here are the 100 most recent. Search to find the others.': 'Ecco i 100 più recenti. Cerca per trovare gli altri.',
     // --- Document
     'Share': 'Condividi',
     'Read the document': 'Leggi il documento',
