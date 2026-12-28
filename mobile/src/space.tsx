@@ -19,8 +19,9 @@ export const SpaceProvider = ({ children }: { children: ReactNode }) => {
   useTheme();
   const client = useQueryClient(), [question, setQuestion] = useState<{ spaces: Space[]; reply: (r: Reply) => void } | null>(null);
   const ask = async (): Promise<Reply> => {
-    // Silent server and nothing in memory: the upload must not wait, it will go to the default space.
-    const spaces = await Promise.race([client.ensureQueryData(SPACES_QUERY).catch(() => []), new Promise<Space[]>((r) => { setTimeout(() => r([]), 5000); })]);
+    // Silent server: the upload must not wait, what the phone knows is enough. Without anything, it will go to the default space.
+    const known = () => client.getQueryData<{ list: Space[] }>(SPACES_QUERY.queryKey)?.list ?? [];
+    const spaces = await Promise.race([client.fetchQuery(SPACES_QUERY).then((d) => d.list, known), new Promise<Space[]>((r) => { setTimeout(() => r(known()), 5000); })]);
     return spaces.length < 2 ? { space: null } : new Promise((reply) => setQuestion({ spaces, reply }));
   };
   const finish = (r: Reply) => { question?.reply(r); setQuestion(null); };
