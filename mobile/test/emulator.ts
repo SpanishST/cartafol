@@ -48,57 +48,7 @@ const openLink = (l: string) => sh(`am start -W -a android.intent.action.VIEW -d
 const noEnglish = async (name: string) => {
   const own = (await s.api('GET', '/api/documents?limit=50')).body.documents.flatMap((d: any) => [d.title, d.sender, d.category]).filter(Boolean) as string[];
   const keys = Object.entries(fr.texts).filter(([key, text]) => key !== text).flatMap(([key]) => key.split('##')[0]!.split('|')).filter((x) => /\p{L}{3}/u.test(x.replace(/\{\w+\}/g, '')))
-    .map((x) => new RegExp(`^${x.replace(/<\/?\w>/g, '').replace(/[.*+?^$()[\]\\|]/g, '\\  const keys = new Set(Object.entries(en.texts).filter(([fr, en]) => fr !== en).map(([fr]) => fr.split('##')[0]!));
-').replace(/\{\w+\}/g, '.+')}/**
- * Journey through the app installed in an Android emulator, against the real server and a fake model.
- * node mobile/test/emulator.ts <apk>: the emulator must be running; SCREENSHOTS=folder keeps a picture of each screen.
- */
-import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
-import { chromium } from 'playwright-core';
-import { pdfFromImages } from '../../core/src/pdf.ts';
-import fr from '../../core/src/shared/locales/fr.ts';
-import { start, tempDir, until } from '../../server/test/helpers.ts';
-import { draw, fakeModel } from '../../web/test/papers.ts';
-
-const APP = 'fr.cartafol.app', screenshots = process.env.SCREENSHOTS, apk = process.argv[2], serial = process.env.TEST_DEVICE ?? 'emulator-5554';
-if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
-const adb = (...a: string[]) => execFileSync('adb', ['-s', serial, ...a], { maxBuffer: 50e6 });
-const sh = (c: string) => adb('shell', c).toString();
-type UiNode = { text: string; label: string; className: string; x: number; y: number; top: number; bottom: number; active: boolean };
-const decode = (t: string) => t.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[\u00a0\u202f]/g, ' ');
-const screen = (): UiNode[] => {
-  let xml = '';
-  try { sh('uiautomator dump /sdcard/ui.xml'); xml = sh('cat /sdcard/ui.xml'); } catch { return []; }
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, a]) => {
-    const v = (k: string) => decode(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(a!)?.[1] ?? ''), b = v('bounds').match(/\d+/g)!.map(Number) as [number, number, number, number];
-    return { text: v('text'), label: v('content-desc'), className: v('class'), x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, top: b[1], bottom: b[3], active: v('enabled') === 'true' };
-  });
-};
-const matches = (n: UiNode, q: string | RegExp) => [n.text, n.label].some((t) => t && (typeof q === 'string' ? t === q : q.test(t)));
-const view = async (q: string | RegExp, ms = 15_000): Promise<UiNode> => {
-  let l: UiNode[] = [];
-  for (const end = Date.now() + ms; Date.now() < end; await wait(150)) { l = screen(); const n = l.find((x) => matches(x, q) && x.bottom > x.top); if (n) return n; }
-  throw new Error(`Not found: ${q}\nOn screen: ${l.map((n) => n.text || n.label).filter(Boolean).join(' | ')}`);
-};
-const gone = async (q: string | RegExp) => { await until(() => { const l = screen(); return l.length > 0 && !l.some((n) => matches(n, q)); }); };
-const tap = async (q: string | RegExp, ms?: number) => { const n = await view(q, ms); sh(`input tap ${n.x} ${n.y}`); await wait(400); };
-const toggle = async (label: string) => { let n: UiNode | undefined; await until(() => (n = screen().find((x) => /Switch/.test(x.className) && matches(x, label))), 15_000); sh(`input tap ${n!.x} ${n!.y}`); await wait(400); };
-const scrollDown = async (q: string | RegExp, rounds = 6) => { for (let i = 0; i < rounds; i++) { const n = screen().find((x) => matches(x, q)); if (n && n.y < 2000) return n; sh('input swipe 540 1500 540 800 300'); await wait(500); } return view(q, 1000); };
-const write = async (label: string, t: string) => { let n: UiNode | undefined; await until(() => { n = screen().find((x) => /EditText/.test(x.className) && matches(x, label)); return n; }, 15_000); sh(`input tap ${n!.x} ${n!.y}`); await wait(400); sh('input keyevent KEYCODE_MOVE_END'); sh(`input keyevent ${Array(40).fill('67').join(' ')}`); sh(`input text '${t.replace(/ /g, '%s')}'`); await wait(300); };
-const back = async () => { sh('input keyevent 4'); await wait(600); };
-const closeKeyboard = async () => { if (/mInputShown=true/.test(sh('dumpsys input_method'))) await back(); };
-const photo = async (name: string) => { if (!screenshots) return; await wait(500); fs.writeFileSync(path.join(screenshots, `${name}.png`), adb('exec-out', 'screencap', '-p')); };
-const network = (on: boolean) => { sh(`cmd connectivity airplane-mode ${on ? 'disable' : 'enable'}`); };
-const openLink = (l: string) => sh(`am start -W -a android.intent.action.VIEW -d '${l}' ${APP}`);
-/** No text of the app left in English while it runs in another language. The words of the sample documents are ignored. */
-const noEnglish = async (name: string) => {
-  const own = (await s.api('GET', '/api/documents?limit=50')).body.documents.flatMap((d: any) => [d.title, d.sender, d.category]).filter(Boolean) as string[];
-));
+    .map((x) => new RegExp(`^${x.replace(/<\/?\w>/g, '').replace(/[.*+?^$()[\]\\|]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`));
   assert.deepEqual(screen().flatMap((n) => [n.text, n.label]).filter((x) => keys.some((k) => k.test(x)) && !own.includes(x)), [], name);
 };
 const step = async (name: string, f: () => Promise<unknown>) => { const t = Date.now(); try { await f(); console.log(`✔ ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); } catch (e) { console.log(`✖ ${name}`); await photo('failed'); throw e; } };

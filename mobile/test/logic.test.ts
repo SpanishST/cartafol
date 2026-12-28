@@ -6,20 +6,22 @@ import { LOCALES } from '../../core/src/shared/translations.ts';
 import { toText } from '../src/logic/i18n.ts';
 import { parseContent } from '../src/logic/content.ts';
 import { batchFromFrench, linkFromFrench } from '../src/logic/french-storage.ts';
-import { createQueue, type Batch, type Reply, type Network } from '../src/logic/queue.ts';
+import { createQueue, type Batch, type Network, type Queue, type Reply } from '../src/logic/queue.ts';
 import { chosenSpace } from '../src/logic/spaces.ts';
 import { parseAddress, parseCode } from '../src/logic/link.ts';
 import { compare, parseDate, fill } from '../src/logic/form.ts';
 
 const batch = (id: string, n = 3, extra: Partial<Batch> = {}): Batch => ({ id, created_at: new Date().toISOString(), pages: Array.from({ length: n }, (_, i) => ({ file: `${id}/${i + 1}`, name: `page ${i + 1}.jpg`, sent: false })), splits: null, status: 'waiting', error: null, duplicates: [], tracked: true, ...extra });
+/** The phone's disk and the server, kept in memory. */
+type World = { disk: Map<string, Batch>; erased: string[]; pages: string[]; received: Set<string>; paired: boolean; before(step: string): Promise<Reply | void>; network: Network; open(): Queue };
 const world = (o: { paired?: boolean } = {}) => {
   const disk = new Map<string, Batch>(), erased: string[] = [], pages: string[] = [], received = new Set<string>();
-  const m = {
-    disk, erased, pages, paired: o.paired ?? true, before: async (_: string): Promise<Reply | void> => {},
+  const m: World = {
+    disk, erased, pages, paired: o.paired ?? true, before: async () => {},
     network: {
       async page(id, n) { const r = await m.before(`page ${id}/${n}`); if (r) return r; pages.push(`${id}/${n}`); received.add(`${id}/${n}`); return { code: 204, body: null }; },
       async finish(id, { names }) { const r = await m.before(`finish ${id}`); if (r) return r; const missing = names.map((_, i) => i + 1).filter((n) => !received.has(`${id}/${n}`)); return missing.length ? { code: 409, body: { missing } } : { code: 202, body: { id, duplicates: [] } }; },
-    } satisfies Network,
+    },
     received,
     open: () => createQueue({ list: async () => structuredClone([...disk.values()]), write: async (l) => { disk.set(l.id, structuredClone(l)); }, erasePages: async (l) => { erased.push(l.id); }, remove: async (l) => { disk.delete(l.id); } }, () => (m.paired ? m.network : null)),
   };

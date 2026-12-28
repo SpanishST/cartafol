@@ -22,6 +22,7 @@
     "core",
     "server",
     "bench",
-    "web/test"
+    "web/test",
+    "mobile/test"
   ]
 }
