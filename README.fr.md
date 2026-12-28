@@ -207,7 +207,15 @@ Les pages, le texte lu et les recherches sont envoyés au service d'IA que vous 
 
 Le modèle d'embeddings peut passer par un autre service, avec sa propre adresse et sa propre clé : page « Moteur IA », « Recherche par le sens », « Un autre service ». Par défaut, c'est le même que pour la lecture. Ce service reçoit le texte de vos documents et vos recherches, jamais les images.
 
-Avec « Sur ce serveur », la recherche par le sens se passe de service et de clé : Cartafol télécharge une seule fois [EmbeddingGemma](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) (219 Mo, sous les [conditions de Gemma](https://ai.google.dev/gemma/terms)) dans son dossier de données et le fait tourner sur le processeur, avec environ 450 Mo de mémoire. Les rapports d'utilisation qu'ONNX Runtime envoie à Microsoft sont coupés. Sur 65 recherches d'essai dans des papiers inventés, le bon document arrive en premier 59 fois, contre 63 avec le modèle en ligne par défaut. La lecture des documents passe toujours par le modèle choisi plus haut.
+Avec « Sur ce serveur », la recherche par le sens se passe de service et de clé : Cartafol télécharge une seule fois un modèle depuis Hugging Face dans son dossier de données et le fait tourner sur le processeur. Trois au choix :
+
+| Modèle | Téléchargement | Mémoire | Une page pleine, sur 2 cœurs | Bon document en premier |
+|---|---|---|---|---|
+| [Multilingual E5 Small](https://huggingface.co/Xenova/multilingual-e5-small) | 135 Mo | 450 Mo | 0,3 s | 45 sur 65 |
+| [EmbeddingGemma 300M](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX), recommandé | 219 Mo | 450 Mo | 2 s | 59 sur 65 |
+| [EmbeddingGemma 300M, non compressé](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) | 1,3 Go | 750 Mo | 2 s | 61 sur 65 |
+
+La dernière colonne vient de 65 recherches d'essai dans des papiers inventés ; le modèle en ligne par défaut en réussit 63. EmbeddingGemma est soumis aux [conditions de Gemma](https://ai.google.dev/gemma/terms). La mémoire est rendue après 30 minutes sans recherche. Les rapports d'utilisation qu'ONNX Runtime envoie à Microsoft sont coupés. La lecture des documents passe toujours par le modèle choisi plus haut.
 
 Avec OpenRouter, Cartafol le demande déjà à chaque envoi : il n'accepte que les fournisseurs déclarés sans conservation des données (`zdr`) et sans collecte (`data_collection: deny`). Ce sont des engagements des fournisseurs, pas une garantie technique : pour les papiers les plus sensibles, préférer un modèle local.
 

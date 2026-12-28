@@ -4,40 +4,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { EngineUnavailable, NO_USAGE, type Engine, type Use } from '@cartafol/core/engine.ts';
+import { EngineUnavailable, NO_USAGE, type Engine } from '@cartafol/core/engine.ts';
 import { msg } from '@cartafol/core/messages.ts';
 import { errorMessage, TranslatableError, type Message } from '@cartafol/core/shared/i18n.ts';
-
-export type LocalModel = {
-  id: string; dimensions: number; maxTokens: number;
-  /** Repository on Hugging Face, at a fixed revision: the files checked are those that were tested. */
-  repository: string; revision: string; files: { path: string; size: number; sha256: string }[];
-  /** What the model expects before a text. */
-  prefix: Record<Use, string>;
-};
-
-/** Chosen by measuring: on invented French papers it finds far better than the multilingual E5 models, in about 450 MB of memory. */
-export const LOCAL_MODEL: LocalModel = {
-  id: 'embeddinggemma-300m-q4', dimensions: 768, maxTokens: 2048,
-  repository: 'onnx-community/embeddinggemma-300m-ONNX', revision: '5090578d9565bb06545b4552f76e6bc2c93e4a66',
-  files: [
-    { path: 'tokenizer.json', size: 20_323_312, sha256: '4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47' },
-    { path: 'tokenizer_config.json', size: 1_156_830, sha256: '3ca953eea6c3c9fcda9cf3df22949ff18b216f7c74bd6459230f3f1013953f3a' },
-    { path: 'onnx/model_q4.onnx', size: 519_322, sha256: 'ad1dfee81a70f7944b9b9d1cc6e48075b832881cf33fab2f2b248be78f3f0043' },
-    { path: 'onnx/model_q4.onnx_data', size: 196_725_760, sha256: '599962c3143b040de2dd05e5975be3e9091dd067cacc6a8f7186e3203bab9e02' },
-  ],
-  prefix: { query: 'task: search result | query: ', document: 'title: none | text: ' },
-};
+import type { LocalModel } from './local-models.ts';
 
 export type LocalState = { state: 'absent' | 'installing' | 'ready'; done: number; total: number; error: Message | null };
 type Job = { text: string; resolve: (v: Float32Array) => void; reject: (e: Error) => void };
+export type WorkerOptions = { dir: string } & Pick<LocalModel, 'graph' | 'output' | 'maxTokens'>;
 export type WorkerReply = { ready: true } | { vector: Float32Array } | { error: string; loading: boolean };
 
 /** Search by meaning computed on this server. The model lives in its own process: the computation would block the server, and stopping it gives the memory back. */
-export const createLocalSearch = (dataDir: string, o: { source: string; model?: LocalModel; worker?: string; idleMs?: number }) => {
-  const model = o.model ?? LOCAL_MODEL, dir = path.join(dataDir, 'models', model.id), total = model.files.reduce((s, f) => s + f.size, 0);
+export const createLocalSearch = (dataDir: string, model: LocalModel, o: { source: string; worker?: string; idleMs?: number }) => {
+  const dir = path.join(dataDir, 'models', model.id), total = model.files.reduce((s, f) => s + f.size, 0);
   const complete = () => model.files.every((f) => fs.statSync(path.join(dir, f.path), { throwIfNoEntry: false })?.size === f.size);
-  let ready = complete(), done = 0, error: Message | null = null, installing: { finished: Promise<void>; abort: AbortController } | null = null;
+  let ready = complete(), done = 0, error: Message | null = null, installing: { finished: Promise<void>; abort: AbortController } | null = null, removing = Promise.resolve();
 
   const download = async (signal: AbortSignal) => {
     for (const f of model.files) {
@@ -61,11 +42,11 @@ export const createLocalSearch = (dataDir: string, o: { source: string; model?: 
     if (installing) return installing.finished;
     done = 0; error = null;
     const abort = new AbortController();
-    const finished = download(abort.signal).then(() => { ready = true; }, (e: Error) => {
+    const finished = removing.then(() => download(abort.signal)).then(() => { ready = true; }, (e: Error) => {
       const cause = (e.cause as { code?: string } | undefined)?.code;
       if (!abort.signal.aborted) error = msg('The model could not be downloaded: {detail}', { detail: cause ?? errorMessage(e) });
       throw error ? new EngineUnavailable(error) : e;
-    }).finally(() => { installing = null; });
+    }).finally(() => { if (installing?.abort === abort) installing = null; });
     installing = { finished, abort };
     return finished;
   };
@@ -76,7 +57,7 @@ export const createLocalSearch = (dataDir: string, o: { source: string; model?: 
   const failAll = (e: Error) => { const jobs = [...(running ? [running] : []), ...waiting]; running = null; waiting = []; for (const j of jobs) j.reject(e); };
   const open = () => {
     // ONNX Runtime reports its use to Microsoft by default. This turns it off, and only counts if set before the process starts.
-    const c = fork(o.worker ?? path.join(import.meta.dirname, 'embedding-worker.ts'), [dir, String(model.maxTokens)], { env: { ...process.env, ORT_DISABLE_TELEMETRY: '1' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    const c = fork(o.worker ?? path.join(import.meta.dirname, 'embedding-worker.ts'), [JSON.stringify({ dir, graph: model.graph, output: model.output, maxTokens: model.maxTokens } satisfies WorkerOptions)], { env: { ...process.env, ORT_DISABLE_TELEMETRY: '1' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     c.on('message', (r: WorkerReply) => {
       if (c !== child) return;
       if ('ready' in r) loaded = true;
@@ -113,7 +94,11 @@ export const createLocalSearch = (dataDir: string, o: { source: string; model?: 
     model, install, embed,
     state: (): LocalState => ({ state: installing ? 'installing' : ready ? 'ready' : 'absent', done: ready ? total : done, total, error }),
     /** Stops everything and frees the disk. */
-    async remove() { await stop(); ready = false; error = null; await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
+    remove() {
+      const stopped = stop();
+      ready = false; error = null; installing = null;
+      return (removing = Promise.all([removing, stopped]).then(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })));
+    },
     stop: () => stop(),
   };
   async function stop() {

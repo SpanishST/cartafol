@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { NO_USAGE, type Engine } from '@cartafol/core/engine.ts';
 import sharp from 'sharp';
 import { readConfig } from '../src/config.ts';
-import type { LocalModel } from '../src/local-search.ts';
+import type { LocalModel } from '../src/local-models.ts';
 import { createServer } from '../src/server.ts';
 
 export const DIM = 8;
@@ -54,7 +54,7 @@ export const fakeEngine = (): FakeEngine => {
   return f;
 };
 
-export const start = async (dir: string, engine: Engine, dim = DIM, env: Record<string, string> = {}, onLink?: (link: string) => void, localSearch?: { model: LocalModel; worker: string }) => {
+export const start = async (dir: string, engine: Engine, dim = DIM, env: Record<string, string> = {}, onLink?: (link: string) => void, localSearch?: { models: LocalModel[]; worker: string }) => {
   const s = await createServer(readConfig({ CARTAFOL_DATA: dir, SEARCH_DIMENSIONS: String(dim), ...env }), { engine, delayMs: 20, ...(onLink ? { onLink } : {}), ...(localSearch ? { localSearch } : {}) });
   const api = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => {
     const r = await s.app.inject({ method, url, headers: { authorization: `Bearer ${s.token}` }, ...(payload ? { payload } : {}) });

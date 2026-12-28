@@ -303,11 +303,15 @@ try {
     await by_meaning.getByText('Gemma terms of use').waitFor(); await inspect('engine-local');
     await by_meaning.getByRole('button', { name: 'Install and test' }).click();
     await by_meaning.getByText(/^Downloading/).waitFor(); await inspect('engine-local-download');
+    await by_meaning.getByRole('button', { name: 'Cancel' }).click();
+    await by_meaning.getByRole('radio', { name: /Multilingual E5 Small/ }).check(); assert.equal(await by_meaning.getByText('Gemma terms of use').count(), 0);
+    await by_meaning.getByRole('button', { name: 'Install and test' }).click(); await by_meaning.getByText(/^Downloading/).waitFor();
     await p.reload(); await by_meaning.getByText(/^Downloading/).waitFor();
     release(); await by_meaning.getByText(/passages? indexed|No documents to index/).waitFor();
     await by_meaning.getByRole('button', { name: 'Save and test' }).click();
     await by_meaning.getByText('search by meaning works').waitFor(); await inspect('engine-local-ready');
-    assert.equal((await s.api('GET', '/api/settings')).body.search_url, 'local');
+    await by_meaning.getByText('In use').waitFor();
+    { const { search_url, local_model } = (await s.api('GET', '/api/settings')).body; assert.deepEqual([search_url, local_model], ['local', 'multilingual-e5-small']); }
     await by_meaning.getByLabel('Service', { exact: true }).selectOption('same');
     await by_meaning.getByRole('button', { name: 'Save and test' }).click();
     await by_meaning.getByText('search by meaning works').waitFor();

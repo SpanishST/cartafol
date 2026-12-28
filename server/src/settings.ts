@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Database } from './database.ts';
 import type { Config } from './config.ts';
 
-export const EDITABLE = ['CARTAFOL_LANGUAGE', 'OPENROUTER_URL', 'OPENROUTER_API_KEY', 'MODEL', 'TEXT_MODEL', 'REASONING', 'SEARCH_MODEL', 'SEARCH_URL', 'SEARCH_API_KEY', 'MONTHLY_BUDGET', 'TELEGRAM_TOKEN', 'TELEGRAM_DELETE_PHOTOS'] as const;
+export const EDITABLE = ['CARTAFOL_LANGUAGE', 'OPENROUTER_URL', 'OPENROUTER_API_KEY', 'MODEL', 'TEXT_MODEL', 'REASONING', 'SEARCH_MODEL', 'SEARCH_URL', 'SEARCH_LOCAL_MODEL', 'SEARCH_API_KEY', 'MONTHLY_BUDGET', 'TELEGRAM_TOKEN', 'TELEGRAM_DELETE_PHOTOS'] as const;
 type Key = (typeof EDITABLE)[number];
 export type Settings = Pick<Config, Key>;
 const SECRETS = new Set<Key>(['OPENROUTER_API_KEY', 'SEARCH_API_KEY', 'TELEGRAM_TOKEN']);

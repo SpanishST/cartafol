@@ -12,6 +12,7 @@ import { renameCategory, translateStart } from './default-categories.ts';
 import { categoryByName, spaces, listCategories, listSpaces } from './documents.ts';
 import { toText, t } from './i18n.ts';
 import { draw } from './link.ts';
+import { LOCAL_IDS } from './local-models.ts';
 import { Refusal, type Operations } from './operations.ts';
 import { searchByMeaning } from './search.ts';
 import type { LocalChoice } from './server.ts';
@@ -83,8 +84,8 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
 
   // --- AI engine
   const view = () => {
-    const c = settings.read(), i = b.one<{ total: number; done: number }>('SELECT count(*) total, coalesce(sum(indexed), 0) done FROM passage')!, l = localSearch.state();
-    return { language: c.CARTAFOL_LANGUAGE ?? 'en' as const, url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, model: c.MODEL, text_model: c.TEXT_MODEL, reasoning: c.REASONING, search_model: c.SEARCH_MODEL, search_url: c.SEARCH_URL ?? '', search_key: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, limit: c.MONTHLY_BUDGET, spent: monthlySpending(b), index: i, local_search: { ...l, error: l.error && toText(new TranslatableError(l.error)) }, to_reenter: settings.unreadable() };
+    const c = settings.read(), i = b.one<{ total: number; done: number }>('SELECT count(*) total, coalesce(sum(indexed), 0) done FROM passage')!;
+    return { language: c.CARTAFOL_LANGUAGE ?? 'en' as const, url: c.OPENROUTER_URL, key: c.OPENROUTER_API_KEY ? c.OPENROUTER_API_KEY.slice(-4) : null, model: c.MODEL, text_model: c.TEXT_MODEL, reasoning: c.REASONING, search_model: c.SEARCH_MODEL, search_url: c.SEARCH_URL ?? '', search_key: c.SEARCH_URL && c.SEARCH_API_KEY ? c.SEARCH_API_KEY.slice(-4) : null, limit: c.MONTHLY_BUDGET, spent: monthlySpending(b), index: i, local_model: c.SEARCH_LOCAL_MODEL, local_models: localSearch.models().map((m) => ({ id: m.id, memory_mb: m.memoryMb, state: m.state, done: m.done, total: m.total, error: m.error && toText(new TranslatableError(m.error)) })), to_reenter: settings.unreadable() };
   };
   app.get('/api/settings', async () => view());
   app.patch('/api/settings', async (req) => {
@@ -107,8 +108,14 @@ export const adminRoutes = (app: FastifyInstance, { b, engine, queue, ops, setti
     return view();
   });
   app.post('/api/settings/index', async () => { syncIndex(true); queue.resume(); return view(); });
-  /** Answers at once: the download is followed in `local_search`, and the change applies when it ends. */
-  app.post('/api/settings/local-search', async () => { localSearch.choose(); await Promise.resolve(); return view(); });
+  /** Answers at once: the download is followed in `local_models`, and the change applies when it ends. */
+  app.post('/api/settings/local-search', async (req) => {
+    const { model } = validate(z.strictObject({ model: z.enum(LOCAL_IDS).optional() }), req.body ?? {});
+    localSearch.choose(model ?? settings.read().SEARCH_LOCAL_MODEL);
+    await Promise.resolve();
+    return view();
+  });
+  app.delete('/api/settings/local-search', async () => { await localSearch.cancel(); return view(); });
   const testSearch = () => engine.embed(['test'], 'query').then(() => null, (e: Error) => toText(e));
   app.post('/api/settings/test-search', async () => ({ error: await testSearch() }));
   /** Reads the sample invoice with the saved settings, without keeping anything. */

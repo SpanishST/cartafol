@@ -207,7 +207,15 @@ Pages, the text read and searches are sent to the AI service you choose. Two goo
 
 The embedding model can use a different service, with its own address and key: “AI engine” page, “Search by meaning”, “Another service”. By default it uses the same one as reading. That service receives the text of your documents and your searches, never the images.
 
-With “On this server”, search by meaning needs no service and no key: Cartafol downloads [EmbeddingGemma](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) once (219 MB, under the [Gemma terms](https://ai.google.dev/gemma/terms)) into its data folder and runs it on the processor, with about 450 MB of memory. The usage reports that ONNX Runtime sends to Microsoft are turned off. In 65 test searches among invented papers, the right document came first 59 times, against 63 with the default online model. Reading documents still uses the model you chose above.
+With “On this server”, search by meaning needs no service and no key: Cartafol downloads a model once from Hugging Face into its data folder and runs it on the processor. Three to choose from:
+
+| Model | Download | Memory | A full page, on 2 cores | Right document first |
+|---|---|---|---|---|
+| [Multilingual E5 Small](https://huggingface.co/Xenova/multilingual-e5-small) | 135 MB | 450 MB | 0.3 s | 45 out of 65 |
+| [EmbeddingGemma 300M](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX), recommended | 219 MB | 450 MB | 2 s | 59 out of 65 |
+| [EmbeddingGemma 300M, uncompressed](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) | 1.3 GB | 750 MB | 2 s | 61 out of 65 |
+
+The last column comes from 65 test searches among invented papers; the default online model gets 63. EmbeddingGemma is subject to the [Gemma terms](https://ai.google.dev/gemma/terms). The memory is given back after 30 minutes without a search. The usage reports that ONNX Runtime sends to Microsoft are turned off. Reading documents still uses the model you chose above.
 
 With OpenRouter, Cartafol already asks for this on each request: it only accepts providers that declare they retain no data (`zdr`) and collect none (`data_collection: deny`). These are commitments from the providers, not a technical guarantee: for your most sensitive papers, use a local model.
 

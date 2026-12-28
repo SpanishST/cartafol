@@ -3,6 +3,7 @@ import path from 'node:path';
 import { CODES } from '@cartafol/core/shared/i18n.ts';
 import { z } from 'zod';
 import { explain, t } from './i18n.ts';
+import { LOCAL_IDS, RECOMMENDED } from './local-models.ts';
 
 export const root = path.resolve(import.meta.dirname, '../..');
 const Env = z.object({
@@ -22,6 +23,8 @@ const Env = z.object({
   SEARCH_URL: z.literal('local').or(z.url()).optional(),
   SEARCH_API_KEY: z.string().default(''),
   SEARCH_DIMENSIONS: z.coerce.number().int().positive().default(1024),
+  /** With SEARCH_URL=local: one of the models of local-models.ts. */
+  SEARCH_LOCAL_MODEL: z.enum(LOCAL_IDS).default(RECOMMENDED),
   /** Where the local search model is downloaded from. */
   HF_ENDPOINT: z.url().default('https://huggingface.co'),
   MONTHLY_BUDGET: z.coerce.number().nonnegative().default(5),

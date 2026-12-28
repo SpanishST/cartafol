@@ -2,10 +2,11 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { Engine } from '@cartafol/core/engine.ts';
 import { fuse, toBytes, ftsQuery } from '@cartafol/core/search.ts';
 import type { Database } from './database.ts';
-import { LOCAL_MODEL } from './local-search.ts';
+import { LOCAL_MODELS } from './local-models.ts';
 import { cut } from './questions.ts';
 
-const isLocal = (b: Database) => !!b.signature()?.includes(`"${LOCAL_MODEL.id}"`);
+/** The local model that filled the index, if it is one. */
+const localModel = (b: Database) => { const s = b.signature(), { id } = s ? JSON.parse(s) as { id: string } : { id: '' }; return LOCAL_MODELS.find((m) => m.id === id); };
 
 export type Found = { document: number; page: number; excerpt: string };
 
@@ -17,7 +18,7 @@ export const searchByMeaning = async (b: Database, engine: Engine, text: string,
 };
 
 /** Beyond this, two documents usually have nothing in common. To be adjusted with use. Each model has its own scale. */
-const similarDistance = (b: Database) => (isLocal(b) ? 0.5 : 0.45);
+const similarDistance = (b: Database) => localModel(b)?.similarDistance ?? 0.45;
 /** Documents of the same space whose title and description resemble those of `id`. */
 export const similar = (b: Database, id: number, limit = 3): number[] => {
   // The first passage of a document holds its title and description.
@@ -27,7 +28,7 @@ export const similar = (b: Database, id: number, limit = 3): number[] => {
 };
 
 /** Exact words and meaning, fused. If the engine does not answer quickly, search by words is enough. The local model needs a few seconds when it was asleep. `spaces`: ids as JSON, null for all of them. */
-export const search = async (b: Database, engine: Engine, q: string, { category = null as number | null, spaces = null as string | null, limit = 10, delayMs = isLocal(b) ? 8000 : 4000 } = {}): Promise<{ by_meaning: boolean; results: Found[] }> => {
+export const search = async (b: Database, engine: Engine, q: string, { category = null as number | null, spaces = null as string | null, limit = 10, delayMs = localModel(b) ? 8000 : 4000 } = {}): Promise<{ by_meaning: boolean; results: Found[] }> => {
   const filter = "SELECT p.id FROM passage p JOIN document d ON d.id = p.document_id WHERE d.status <> 'reading' AND (?1 IS NULL OR d.category_id = ?1) AND (?3 IS NULL OR d.space_id IN (SELECT value FROM json_each(?3)))";
   const fts = ftsQuery(q);
   const byWords = fts ? b.all<{ id: number }>(`SELECT rowid id FROM words WHERE words MATCH ?2 AND rowid IN (${filter}) ORDER BY bm25(words) LIMIT 50`, category, fts, spaces).map((l) => l.id) : [];
